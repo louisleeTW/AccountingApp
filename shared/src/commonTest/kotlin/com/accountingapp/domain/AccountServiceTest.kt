@@ -1,0 +1,192 @@
+package com.accountingapp.domain
+
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.Currency
+import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.account.InterestRate
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AccountServiceTest {
+    private val service = AccountService(InMemoryAccountRepository())
+
+    @Test
+    fun createdAccountIsActiveTwdWithTrimmedName() {
+        val account = service.create(name = "  玉山活存 ", type = AccountType.CURRENT, initialBalance = 10_000)
+
+        assertEquals("玉山活存", account.name)
+        assertEquals(AccountType.CURRENT, account.type)
+        assertEquals(Currency.TWD, account.currency)
+        assertEquals(10_000, account.initialBalance)
+        assertEquals(false, account.archived)
+        assertEquals(account, service.get(account.id))
+    }
+
+    @Test
+    fun allThreeAccountTypesCanBeCreated() {
+        service.create("活存", AccountType.CURRENT, 0)
+        service.create("定存", AccountType.FIXED_DEPOSIT, 0)
+        service.create("現金", AccountType.CASH, 0)
+
+        assertEquals(
+            setOf(AccountType.CURRENT, AccountType.FIXED_DEPOSIT, AccountType.CASH),
+            service.list(includeArchived = true).map { it.type }.toSet(),
+        )
+    }
+
+    @Test
+    fun blankNameIsRejected() {
+        val error = assertFailsWith<DomainException> { service.create("   ", AccountType.CASH, 0) }
+
+        assertEquals(DomainError.NameRequired, error.error)
+    }
+
+    @Test
+    fun nameLongerThanTwentyCharactersIsRejected() {
+        val error = assertFailsWith<DomainException> { service.create("a".repeat(21), AccountType.CASH, 0) }
+
+        assertEquals(DomainError.NameTooLong, error.error)
+        service.create("a".repeat(20), AccountType.CASH, 0)
+    }
+
+    @Test
+    fun duplicateNameIgnoresCaseAndSpacesAndIncludesArchivedAccounts() {
+        val wallet = service.create("Wallet", AccountType.CASH, 0)
+        service.archive(wallet.id)
+
+        val error = assertFailsWith<DomainException> { service.create(" wallet ", AccountType.CURRENT, 0) }
+
+        assertEquals(DomainError.DuplicateName, error.error)
+    }
+
+    @Test
+    fun initialBalanceMustBeWithinInputRange() {
+        service.create("下限", AccountType.CASH, -999_999_999)
+        service.create("上限", AccountType.CASH, 999_999_999)
+
+        val error = assertFailsWith<DomainException> { service.create("超出", AccountType.CASH, 1_000_000_000) }
+
+        assertEquals(DomainError.AmountOutOfRange, error.error)
+    }
+
+    @Test
+    fun fixedDepositKeepsMaturityDateAndRateAsNotes() {
+        val account = service.create(
+            name = "一年定存",
+            type = AccountType.FIXED_DEPOSIT,
+            initialBalance = 100_000,
+            maturityDate = CalendarDate(2027, 10, 30),
+            interestRate = InterestRate.parse("1.75"),
+        )
+
+        assertEquals(CalendarDate(2027, 10, 30), account.maturityDate)
+        assertEquals("1.75", account.interestRate.toString())
+        assertEquals(100_000, account.initialBalance)
+    }
+
+    @Test
+    fun maturityDateAndRateAreOptionalForFixedDeposit() {
+        val account = service.create("定存", AccountType.FIXED_DEPOSIT, 0)
+
+        assertNull(account.maturityDate)
+        assertNull(account.interestRate)
+    }
+
+    @Test
+    fun nonFixedDepositDropsMaturityDateAndRate() {
+        val account = service.create(
+            name = "活存",
+            type = AccountType.CURRENT,
+            initialBalance = 0,
+            maturityDate = CalendarDate(2027, 1, 1),
+            interestRate = InterestRate.parse("1"),
+        )
+
+        assertNull(account.maturityDate)
+        assertNull(account.interestRate)
+    }
+
+    @Test
+    fun interestRateAllowsZeroToHundredWithTwoDecimals() {
+        assertEquals("0", InterestRate.parse("0").toString())
+        assertEquals("100", InterestRate.parse("100").toString())
+        assertEquals("1.5", InterestRate.parse("1.50").toString())
+        assertEquals(DomainError.RateOutOfRange, assertFailsWith<DomainException> { InterestRate.parse("100.01") }.error)
+        assertEquals(DomainError.RateOutOfRange, assertFailsWith<DomainException> { InterestRate.parse("-1") }.error)
+        assertEquals(DomainError.RateTooManyDecimals, assertFailsWith<DomainException> { InterestRate.parse("1.234") }.error)
+    }
+
+    @Test
+    fun updateChangesNameAndNotesButNotType() {
+        val account = service.create("定存", AccountType.FIXED_DEPOSIT, 5_000)
+
+        val updated = service.update(
+            id = account.id,
+            name = "台銀定存",
+            initialBalance = 6_000,
+            maturityDate = CalendarDate(2027, 5, 1),
+            interestRate = InterestRate.parse("2"),
+        )
+
+        assertEquals("台銀定存", updated.name)
+        assertEquals(AccountType.FIXED_DEPOSIT, updated.type)
+        assertEquals(6_000, updated.initialBalance)
+        assertEquals(CalendarDate(2027, 5, 1), service.get(account.id)?.maturityDate)
+    }
+
+    @Test
+    fun updateMayKeepOwnNameButNotTakeAnotherAccountName() {
+        val a = service.create("A", AccountType.CASH, 0)
+        service.create("B", AccountType.CASH, 0)
+
+        service.update(a.id, name = "a", initialBalance = 0)
+        val error = assertFailsWith<DomainException> { service.update(a.id, name = "b", initialBalance = 0) }
+
+        assertEquals(DomainError.DuplicateName, error.error)
+    }
+
+    @Test
+    fun archivedAccountCannotBeEdited() {
+        val account = service.create("舊帳戶", AccountType.CASH, 0)
+        service.archive(account.id)
+
+        val error = assertFailsWith<DomainException> { service.update(account.id, "新名稱", 0) }
+
+        assertEquals(DomainError.AccountArchived, error.error)
+    }
+
+    @Test
+    fun missingAccountCannotBeEdited() {
+        val error = assertFailsWith<DomainException> { service.update("missing", "x", 0) }
+
+        assertEquals(DomainError.AccountNotFound, error.error)
+    }
+
+    @Test
+    fun archiveAndUnarchiveFollowTheStateRules() {
+        val account = service.create("帳戶", AccountType.CASH, 300)
+
+        assertTrue(service.archive(account.id).archived)
+        assertEquals(DomainError.AccountArchived, assertFailsWith<DomainException> { service.archive(account.id) }.error)
+        assertEquals(false, service.unarchive(account.id).archived)
+        assertEquals(DomainError.AccountNotArchived, assertFailsWith<DomainException> { service.unarchive(account.id) }.error)
+        assertEquals(300, service.get(account.id)?.initialBalance)
+    }
+
+    @Test
+    fun listHidesArchivedByDefaultAndSortsActiveFirstThenByName() {
+        val c = service.create("C", AccountType.CASH, 0)
+        service.create("B", AccountType.CASH, 0)
+        service.create("A", AccountType.CASH, 0)
+        service.archive(c.id)
+        val z = service.create("Z", AccountType.CASH, 0)
+        service.archive(z.id)
+
+        assertEquals(listOf("A", "B"), service.list().map { it.name })
+        assertEquals(listOf("A", "B", "C", "Z"), service.list(includeArchived = true).map { it.name })
+    }
+}
