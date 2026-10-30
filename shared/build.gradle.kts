@@ -1,12 +1,21 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.sqldelight)
 }
 
 kotlin {
     jvm()
+    android {
+        namespace = "com.accountingapp.shared"
+        compileSdk = 36
+        minSdk = 26
+    }
 
     sourceSets {
+        androidMain.dependencies {
+            implementation(libs.sqldelight.android.driver)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
