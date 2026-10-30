@@ -1,0 +1,165 @@
+package com.accountingapp.data
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.category.Category
+import com.accountingapp.domain.category.CategoryRepository
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.transaction.Transaction
+import com.accountingapp.domain.transaction.TransactionRepository
+import com.accountingapp.domain.transaction.TransactionType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/** Behavior that every [AccountRepository] implementation must have. */
+abstract class AccountRepositoryContract {
+    abstract fun newRepository(): AccountRepository
+
+    private val fixedDeposit = Account(
+        id = "account-1",
+        name = "台銀定存",
+        type = AccountType.FIXED_DEPOSIT,
+        initialBalance = -1_500,
+        maturityDate = CalendarDate(2027, 2, 28),
+        interestRate = InterestRate.parse("1.65"),
+        archived = true,
+    )
+    private val cash = Account(id = "account-2", name = "錢包", type = AccountType.CASH, initialBalance = 999_999_999)
+
+    @Test
+    fun missingAccountIsNull() {
+        assertNull(newRepository().get("account-404"))
+    }
+
+    @Test
+    fun savedAccountReadsBackWithAllFields() {
+        val repository = newRepository()
+
+        repository.save(fixedDeposit)
+        repository.save(cash)
+
+        assertEquals(fixedDeposit, repository.get("account-1"))
+        assertEquals(cash, repository.get("account-2"))
+        assertEquals(listOf(fixedDeposit, cash), repository.getAll())
+    }
+
+    @Test
+    fun saveWithSameIdReplacesTheAccountAndKeepsItsPlace() {
+        val repository = newRepository()
+        repository.save(fixedDeposit)
+        repository.save(cash)
+        val edited = fixedDeposit.copy(name = "台銀定存二", maturityDate = null, interestRate = null, archived = false)
+
+        repository.save(edited)
+
+        assertEquals(edited, repository.get("account-1"))
+        assertEquals(listOf(edited, cash), repository.getAll())
+    }
+}
+
+/** Behavior that every [CategoryRepository] implementation must have. */
+abstract class CategoryRepositoryContract {
+    abstract fun newRepository(): CategoryRepository
+
+    private val food = Category(id = "category-1", type = CategoryType.EXPENSE, name = "餐飲", createdOrder = 1)
+    private val salary = Category(id = "category-2", type = CategoryType.INCOME, name = "薪資", enabled = false, createdOrder = 2)
+
+    @Test
+    fun missingCategoryIsNull() {
+        assertNull(newRepository().get("category-404"))
+    }
+
+    @Test
+    fun savedCategoryReadsBackWithAllFields() {
+        val repository = newRepository()
+
+        repository.save(food)
+        repository.save(salary)
+
+        assertEquals(salary, repository.get("category-2"))
+        assertEquals(listOf(food, salary), repository.getAll())
+    }
+
+    @Test
+    fun saveWithSameIdReplacesTheCategory() {
+        val repository = newRepository()
+        repository.save(food)
+        repository.save(salary)
+        val renamed = food.copy(name = "外食", enabled = false)
+
+        repository.save(renamed)
+
+        assertEquals(listOf(renamed, salary), repository.getAll())
+    }
+}
+
+/** Behavior that every [TransactionRepository] implementation must have. */
+abstract class TransactionRepositoryContract {
+    abstract fun newRepository(): TransactionRepository
+
+    private val expense = Transaction(
+        id = "transaction-1",
+        type = TransactionType.EXPENSE,
+        date = CalendarDate(2026, 10, 31),
+        amount = 120,
+        accountId = "account-1",
+        categoryId = "category-1",
+        note = "午餐 便當",
+        createdOrder = 1,
+    )
+    private val transfer = Transaction(
+        id = "transaction-2",
+        type = TransactionType.TRANSFER,
+        date = CalendarDate(2026, 11, 1),
+        amount = 999_999_999,
+        accountId = "account-1",
+        toAccountId = "account-2",
+        createdOrder = 2,
+    )
+
+    @Test
+    fun missingTransactionIsNull() {
+        assertNull(newRepository().get("transaction-404"))
+    }
+
+    @Test
+    fun savedTransactionsReadBackWithAllFields() {
+        val repository = newRepository()
+
+        repository.save(expense)
+        repository.save(transfer)
+
+        assertEquals(expense, repository.get("transaction-1"))
+        assertEquals(transfer, repository.get("transaction-2"))
+        assertEquals(listOf(expense, transfer), repository.getAll())
+    }
+
+    @Test
+    fun saveWithSameIdReplacesTheTransaction() {
+        val repository = newRepository()
+        repository.save(expense)
+        repository.save(transfer)
+        val edited = expense.copy(amount = 80, date = CalendarDate(2026, 10, 30), note = "")
+
+        repository.save(edited)
+
+        assertEquals(listOf(edited, transfer), repository.getAll())
+    }
+
+    @Test
+    fun deleteRemovesOnlyThatTransactionAndIgnoresMissingIds() {
+        val repository = newRepository()
+        repository.save(expense)
+        repository.save(transfer)
+
+        repository.delete("transaction-1")
+        repository.delete("transaction-404")
+
+        assertNull(repository.get("transaction-1"))
+        assertEquals(listOf(transfer), repository.getAll())
+    }
+}

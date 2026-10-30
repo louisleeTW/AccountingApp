@@ -1,0 +1,80 @@
+-- Rows keep their first insert order (rowid). A save is INSERT OR IGNORE, then UPDATE, in one transaction:
+-- the default SQLite 3.18 dialect (Android API 26) has no UPSERT, and INSERT OR REPLACE would change the rowid.
+
+CREATE TABLE account (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    initial_balance INTEGER NOT NULL,
+    maturity_date TEXT,
+    interest_rate TEXT,
+    archived INTEGER NOT NULL,
+    currency TEXT NOT NULL
+);
+
+CREATE TABLE category (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    created_order INTEGER NOT NULL
+);
+
+CREATE TABLE record (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL,
+    date TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    account_id TEXT NOT NULL,
+    to_account_id TEXT,
+    category_id TEXT,
+    note TEXT NOT NULL,
+    created_order INTEGER NOT NULL
+);
+
+selectAccount:
+SELECT * FROM account WHERE id = ?;
+
+selectAllAccounts:
+SELECT * FROM account ORDER BY rowid;
+
+insertAccountIfMissing:
+INSERT OR IGNORE INTO account (id, name, type, initial_balance, maturity_date, interest_rate, archived, currency)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+updateAccount:
+UPDATE account SET name = :name, type = :type, initial_balance = :initial_balance, maturity_date = :maturity_date,
+    interest_rate = :interest_rate, archived = :archived, currency = :currency
+WHERE id = :id;
+
+selectCategory:
+SELECT * FROM category WHERE id = ?;
+
+selectAllCategories:
+SELECT * FROM category ORDER BY rowid;
+
+insertCategoryIfMissing:
+INSERT OR IGNORE INTO category (id, type, name, enabled, created_order)
+VALUES (?, ?, ?, ?, ?);
+
+updateCategory:
+UPDATE category SET type = :type, name = :name, enabled = :enabled, created_order = :created_order
+WHERE id = :id;
+
+selectRecord:
+SELECT * FROM record WHERE id = ?;
+
+selectAllRecords:
+SELECT * FROM record ORDER BY rowid;
+
+insertRecordIfMissing:
+INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRecord:
+UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
+    to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order
+WHERE id = :id;
+
+deleteRecord:
+DELETE FROM record WHERE id = ?;
