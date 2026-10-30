@@ -8,7 +8,7 @@ import com.accountingapp.domain.fail
 /** Categories cannot be deleted and their type cannot change. */
 class CategoryService(
     private val repository: CategoryRepository,
-    private val newId: () -> String = SequentialIds("category"),
+    private val newId: () -> String = SequentialIds("category") { repository.getAll().map { it.id } },
 ) {
     fun get(id: String): Category? = repository.get(id)
 

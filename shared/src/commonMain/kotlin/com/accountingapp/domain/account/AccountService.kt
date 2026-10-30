@@ -9,7 +9,7 @@ import com.accountingapp.domain.fail
 
 class AccountService(
     private val repository: AccountRepository,
-    private val newId: () -> String = SequentialIds("account"),
+    private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
 ) {
     fun get(id: String): Account? = repository.get(id)
 

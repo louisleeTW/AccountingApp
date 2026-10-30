@@ -13,7 +13,7 @@ class TransactionService(
     private val repository: TransactionRepository,
     private val accounts: AccountRepository,
     private val categories: CategoryRepository,
-    private val newId: () -> String = SequentialIds("transaction"),
+    private val newId: () -> String = SequentialIds("transaction") { repository.getAll().map { it.id } },
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 

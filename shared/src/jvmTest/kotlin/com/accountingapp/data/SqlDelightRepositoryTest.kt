@@ -72,4 +72,48 @@ class SqlDelightPersistenceTest {
         assertEquals(750, balances.totalAssets())
         secondDriver.close()
     }
+
+    @Test
+    fun newRecordsAfterReopeningTheDatabaseFileGetIdsThatDoNotCollideWithStoredRows() {
+        // Arrange: first app start stores one row of each kind.
+        val firstDriver = openDriver()
+        AccountingDatabase.Schema.create(firstDriver)
+        val first = AccountingDatabase(firstDriver)
+        val firstAccounts = AccountService(SqlDelightAccountRepository(first))
+        val firstCategories = CategoryService(SqlDelightCategoryRepository(first))
+        val firstTransactions = TransactionService(
+            SqlDelightTransactionRepository(first),
+            SqlDelightAccountRepository(first),
+            SqlDelightCategoryRepository(first),
+        )
+        val wallet = firstAccounts.create("錢包", AccountType.CASH, 1_000)
+        val food = firstCategories.add(CategoryType.EXPENSE, "餐飲")
+        val lunch = firstTransactions.add(
+            TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 10, 30), 250, wallet.id, categoryId = food.id),
+        )
+        firstDriver.close()
+
+        // Act: second app start with new services creates new rows.
+        val secondDriver = openDriver()
+        val second = AccountingDatabase(secondDriver)
+        val accounts = AccountService(SqlDelightAccountRepository(second))
+        val categories = CategoryService(SqlDelightCategoryRepository(second))
+        val transactions = TransactionService(
+            SqlDelightTransactionRepository(second),
+            SqlDelightAccountRepository(second),
+            SqlDelightCategoryRepository(second),
+        )
+        val bank = accounts.create("銀行", AccountType.CASH, 5_000)
+        val transport = categories.add(CategoryType.EXPENSE, "交通")
+        val bus = transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 10, 31), 30, bank.id, categoryId = transport.id),
+        )
+
+        // Assert: old rows are unchanged and every new row is stored beside them.
+        assertEquals(listOf(wallet, bank), SqlDelightAccountRepository(second).getAll())
+        assertEquals(listOf(food, transport), SqlDelightCategoryRepository(second).getAll())
+        assertEquals(listOf(lunch, bus), SqlDelightTransactionRepository(second).getAll())
+        assertEquals(5_720, BalanceService(SqlDelightAccountRepository(second), SqlDelightTransactionRepository(second)).totalAssets())
+        secondDriver.close()
+    }
 }
