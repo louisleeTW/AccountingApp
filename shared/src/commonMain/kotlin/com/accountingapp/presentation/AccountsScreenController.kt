@@ -1,5 +1,6 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
@@ -23,9 +24,9 @@ class AccountsScreenController(
         name: String,
         type: AccountType,
         balanceText: String,
-        maturityDateText: String = "",
+        maturityDate: CalendarDate? = null,
         interestRateText: String = "",
-    ): AddAccountResult = onIo { it.add(name, type, balanceText, maturityDateText, interestRateText) }
+    ): AddAccountResult = onIo { it.add(name, type, balanceText, maturityDate, interestRateText) }
 
     private suspend fun <T> onIo(block: (AccountsScreenModel) -> T): T = withContext(io) {
         mutex.withLock { block(model ?: open().also { model = it }) }

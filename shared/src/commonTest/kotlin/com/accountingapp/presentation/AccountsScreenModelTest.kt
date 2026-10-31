@@ -72,7 +72,7 @@ class AccountsScreenModelTest {
 
     @Test
     fun fixedDepositIsSavedWithMaturityDateAndInterestRate() {
-        val result = model.add("台銀定存", AccountType.FIXED_DEPOSIT, "100,000", maturityDateText = "2027/03/31", interestRateText = "1.65")
+        val result = model.add("台銀定存", AccountType.FIXED_DEPOSIT, "100,000", maturityDate = CalendarDate(2027, 3, 31), interestRateText = "1.65")
 
         val saved = assertIs<AddAccountResult.Saved>(result)
         assertEquals(CalendarDate(2027, 3, 31), saved.account.maturityDate)
@@ -82,7 +82,7 @@ class AccountsScreenModelTest {
 
     @Test
     fun fixedDepositWithBlankOptionalFieldsIsSavedWithoutThem() {
-        val result = model.add("台銀定存", AccountType.FIXED_DEPOSIT, "0", maturityDateText = " ", interestRateText = "")
+        val result = model.add("台銀定存", AccountType.FIXED_DEPOSIT, "0", maturityDate = null, interestRateText = "")
 
         val saved = assertIs<AddAccountResult.Saved>(result)
         assertNull(saved.account.maturityDate)
@@ -109,21 +109,8 @@ class AccountsScreenModelTest {
     }
 
     @Test
-    fun maturityDateThatIsNotARealDateIsRejectedAndNothingIsSaved() {
-        assertEquals(
-            AddAccountResult.Invalid(AddAccountError.MaturityDateInvalid),
-            model.add("定存", AccountType.FIXED_DEPOSIT, "0", maturityDateText = "2027/02/30"),
-        )
-        assertEquals(
-            AddAccountResult.Invalid(AddAccountError.MaturityDateInvalid),
-            model.add("定存", AccountType.FIXED_DEPOSIT, "0", maturityDateText = "2027-03-31"),
-        )
-        assertTrue(model.accounts().isEmpty())
-    }
-
-    @Test
     fun maturityDateAndRateAreIgnoredForAccountsThatAreNotFixedDeposits() {
-        val result = model.add("錢包", AccountType.CASH, "0", maturityDateText = "not a date", interestRateText = "abc")
+        val result = model.add("錢包", AccountType.CASH, "0", maturityDate = CalendarDate(2027, 3, 31), interestRateText = "abc")
 
         val saved = assertIs<AddAccountResult.Saved>(result)
         assertNull(saved.account.maturityDate)

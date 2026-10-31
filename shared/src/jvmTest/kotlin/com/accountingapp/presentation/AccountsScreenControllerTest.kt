@@ -69,7 +69,7 @@ class AccountsScreenControllerTest {
 
     @Test
     fun fixedDepositFieldsArePassedToTheModel() = runBlocking {
-        val result = controller.add("定存", AccountType.FIXED_DEPOSIT, "0", maturityDateText = "", interestRateText = "1.234")
+        val result = controller.add("定存", AccountType.FIXED_DEPOSIT, "0", maturityDate = null, interestRateText = "1.234")
 
         assertEquals(AddAccountResult.Invalid(AddAccountError.RateTooManyDecimals), result)
     }

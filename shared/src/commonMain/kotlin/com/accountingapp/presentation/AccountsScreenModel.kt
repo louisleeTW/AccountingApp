@@ -11,18 +11,16 @@ import com.accountingapp.domain.account.InterestRate
 /** One row of the account list, with texts ready to show. */
 data class AccountListItem(val id: String, val name: String, val typeLabel: String, val balanceText: String)
 
-/** Validation errors of the add-account form, with the messages of the specification. */
-enum class AddAccountError(val message: String) {
-    NameRequired("請輸入帳戶名稱"),
-    NameTooLong("名稱最多 20 字。"),
-    DuplicateName("此帳戶名稱已存在。"),
-    BalanceRequired("請輸入初始餘額"),
-    BalanceNotInteger("金額需為整數。"),
-    BalanceOutOfRange("金額需介於 -999,999,999 與 999,999,999 之間。"),
-    /** The specification uses a date picker, so it has no message. This message is for typed text. */
-    MaturityDateInvalid("到期日格式需為 yyyy/MM/dd。"),
-    RateOutOfRange("利率需介於 0 與 100 之間。"),
-    RateTooManyDecimals("利率至多兩位小數。"),
+/** Validation errors of the add-account form, with the messages of the specification and the field that shows each. */
+enum class AddAccountError(val message: String, val field: AddAccountField) {
+    NameRequired("請輸入帳戶名稱", AddAccountField.Name),
+    NameTooLong("名稱最多 20 字。", AddAccountField.Name),
+    DuplicateName("此帳戶名稱已存在。", AddAccountField.Name),
+    BalanceRequired("請輸入初始餘額", AddAccountField.Balance),
+    BalanceNotInteger("金額需為整數。", AddAccountField.Balance),
+    BalanceOutOfRange("金額需介於 -999,999,999 與 999,999,999 之間。", AddAccountField.Balance),
+    RateOutOfRange("利率需介於 0 與 100 之間。", AddAccountField.InterestRate),
+    RateTooManyDecimals("利率至多兩位小數。", AddAccountField.InterestRate),
 }
 
 sealed class AddAccountResult {
@@ -37,14 +35,14 @@ class AccountsScreenModel(private val service: AccountService) {
     }
 
     /**
-     * Maturity date (yyyy/MM/dd) and interest rate are optional and are read only for a fixed deposit.
+     * Maturity date (from the date picker) and interest rate are optional and are read only for a fixed deposit.
      * For other types they are ignored, because the form hides them.
      */
     fun add(
         name: String,
         type: AccountType,
         balanceText: String,
-        maturityDateText: String = "",
+        maturityDate: CalendarDate? = null,
         interestRateText: String = "",
     ): AddAccountResult {
         val balance = when (val parsed = parseBalance(balanceText)) {
@@ -52,11 +50,6 @@ class AccountsScreenModel(private val service: AccountService) {
             is ParsedBalance.Error -> return AddAccountResult.Invalid(parsed.error)
         }
         val isFixed = type == AccountType.FIXED_DEPOSIT
-        val maturityDate = if (isFixed && maturityDateText.isNotBlank()) {
-            parseDate(maturityDateText) ?: return AddAccountResult.Invalid(AddAccountError.MaturityDateInvalid)
-        } else {
-            null
-        }
         return try {
             val rate = if (isFixed && interestRateText.isNotBlank()) InterestRate.parse(interestRateText) else null
             AddAccountResult.Saved(
@@ -64,36 +57,12 @@ class AccountsScreenModel(private val service: AccountService) {
                     name = name,
                     type = type,
                     initialBalance = balance,
-                    maturityDate = maturityDate,
+                    maturityDate = maturityDate.takeIf { isFixed },
                     interestRate = rate,
                 ),
             )
         } catch (e: DomainException) {
             AddAccountResult.Invalid(e.error.toFormError() ?: throw e)
-        }
-    }
-
-    private sealed class ParsedBalance {
-        data class Value(val amount: Long) : ParsedBalance()
-        data class Error(val error: AddAccountError) : ParsedBalance()
-    }
-
-    private fun parseBalance(text: String): ParsedBalance {
-        val cleaned = text.trim().replace(",", "")
-        if (cleaned.isEmpty()) return ParsedBalance.Error(AddAccountError.BalanceRequired)
-        if (decimalPattern.matches(cleaned)) return ParsedBalance.Error(AddAccountError.BalanceNotInteger)
-        if (!integerPattern.matches(cleaned)) return ParsedBalance.Error(AddAccountError.BalanceNotInteger)
-        val amount = cleaned.toLongOrNull() ?: return ParsedBalance.Error(AddAccountError.BalanceOutOfRange)
-        return ParsedBalance.Value(amount)
-    }
-
-    private fun parseDate(text: String): CalendarDate? {
-        val match = datePattern.matchEntire(text.trim()) ?: return null
-        val (year, month, day) = match.destructured
-        return try {
-            CalendarDate(year.toInt(), month.toInt(), day.toInt())
-        } catch (e: IllegalArgumentException) {
-            null
         }
     }
 
@@ -108,10 +77,6 @@ class AccountsScreenModel(private val service: AccountService) {
     }
 
     private companion object {
-        val integerPattern = Regex("""^-?\d+$""")
-        val decimalPattern = Regex("""^-?\d*\.\d*$""")
-        val datePattern = Regex("""^(\d{4})/(\d{1,2})/(\d{1,2})$""")
-
         fun typeLabel(type: AccountType): String = when (type) {
             AccountType.CURRENT -> "活存"
             AccountType.FIXED_DEPOSIT -> "定存"
