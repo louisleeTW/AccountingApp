@@ -13,6 +13,9 @@ kotlin {
     }
 
     sourceSets {
+        commonMain.dependencies {
+            api(libs.kotlinx.coroutines.core)
+        }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
         }

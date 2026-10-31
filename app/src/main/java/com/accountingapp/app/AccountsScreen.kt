@@ -16,29 +16,35 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.presentation.AccountListItem
-import com.accountingapp.presentation.AccountsScreenModel
+import com.accountingapp.presentation.AccountsScreenController
 import com.accountingapp.presentation.AddAccountResult
+import kotlinx.coroutines.launch
 
 @Composable
-fun AccountsScreen(model: AccountsScreenModel) {
-    var accounts by remember { mutableStateOf(model.accounts()) }
+fun AccountsScreen(controller: AccountsScreenController) {
+    var accounts by remember { mutableStateOf<List<AccountListItem>?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(reload) { accounts = controller.accounts() }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         if (adding) {
             AddAccountForm(
-                model = model,
+                controller = controller,
                 onSaved = {
-                    accounts = model.accounts()
+                    reload++
                     adding = false
                 },
                 onCancel = { adding = false },
@@ -52,11 +58,14 @@ fun AccountsScreen(model: AccountsScreenModel) {
                 Text("帳戶", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
                 Button(onClick = { adding = true }) { Text("新增帳戶") }
             }
-            if (accounts.isEmpty()) {
+            val list = accounts
+            if (list == null) {
+                Text("載入中", modifier = Modifier.padding(top = 24.dp))
+            } else if (list.isEmpty()) {
                 Text("尚無帳戶", modifier = Modifier.padding(top = 24.dp))
             } else {
                 LazyColumn {
-                    items(accounts, key = { it.id }) { item ->
+                    items(list, key = { it.id }) { item ->
                         AccountRow(item)
                         HorizontalDivider()
                     }
@@ -81,11 +90,15 @@ private fun AccountRow(item: AccountListItem) {
 }
 
 @Composable
-private fun AddAccountForm(model: AccountsScreenModel, onSaved: () -> Unit, onCancel: () -> Unit) {
+private fun AddAccountForm(controller: AccountsScreenController, onSaved: () -> Unit, onCancel: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(AccountType.CURRENT) }
     var balance by remember { mutableStateOf("0") }
+    var maturityDate by remember { mutableStateOf("") }
+    var interestRate by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("新增帳戶", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
@@ -114,15 +127,40 @@ private fun AddAccountForm(model: AccountsScreenModel, onSaved: () -> Unit, onCa
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (type == AccountType.FIXED_DEPOSIT) {
+            OutlinedTextField(
+                value = maturityDate,
+                onValueChange = { maturityDate = it },
+                label = { Text("到期日") },
+                placeholder = { Text("yyyy/MM/dd") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = interestRate,
+                onValueChange = { interestRate = it },
+                label = { Text("利率（%）") },
+                placeholder = { Text("請輸入年利率") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         error?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = onCancel) { Text("取消") }
-            Button(onClick = {
-                when (val result = model.add(name, type, balance)) {
-                    is AddAccountResult.Saved -> onSaved()
-                    is AddAccountResult.Invalid -> error = result.error.message
-                }
-            }) { Text("儲存") }
+            Button(
+                enabled = !saving,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        when (val result = controller.add(name, type, balance, maturityDate, interestRate)) {
+                            is AddAccountResult.Saved -> onSaved()
+                            is AddAccountResult.Invalid -> error = result.error.message
+                        }
+                        saving = false
+                    }
+                },
+            ) { Text("儲存") }
         }
     }
 }

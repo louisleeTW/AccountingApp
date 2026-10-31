@@ -1,10 +1,12 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InterestRate
 
 /** One row of the account list, with texts ready to show. */
 data class AccountListItem(val id: String, val name: String, val typeLabel: String, val balanceText: String)
@@ -17,6 +19,10 @@ enum class AddAccountError(val message: String) {
     BalanceRequired("請輸入初始餘額"),
     BalanceNotInteger("金額需為整數。"),
     BalanceOutOfRange("金額需介於 -999,999,999 與 999,999,999 之間。"),
+    /** The specification uses a date picker, so it has no message. This message is for typed text. */
+    MaturityDateInvalid("到期日格式需為 yyyy/MM/dd。"),
+    RateOutOfRange("利率需介於 0 與 100 之間。"),
+    RateTooManyDecimals("利率至多兩位小數。"),
 }
 
 sealed class AddAccountResult {
@@ -30,13 +36,38 @@ class AccountsScreenModel(private val service: AccountService) {
         AccountListItem(it.id, it.name, typeLabel(it.type), formatAmount(it.initialBalance))
     }
 
-    fun add(name: String, type: AccountType, balanceText: String): AddAccountResult {
+    /**
+     * Maturity date (yyyy/MM/dd) and interest rate are optional and are read only for a fixed deposit.
+     * For other types they are ignored, because the form hides them.
+     */
+    fun add(
+        name: String,
+        type: AccountType,
+        balanceText: String,
+        maturityDateText: String = "",
+        interestRateText: String = "",
+    ): AddAccountResult {
         val balance = when (val parsed = parseBalance(balanceText)) {
             is ParsedBalance.Value -> parsed.amount
             is ParsedBalance.Error -> return AddAccountResult.Invalid(parsed.error)
         }
+        val isFixed = type == AccountType.FIXED_DEPOSIT
+        val maturityDate = if (isFixed && maturityDateText.isNotBlank()) {
+            parseDate(maturityDateText) ?: return AddAccountResult.Invalid(AddAccountError.MaturityDateInvalid)
+        } else {
+            null
+        }
         return try {
-            AddAccountResult.Saved(service.create(name = name, type = type, initialBalance = balance))
+            val rate = if (isFixed && interestRateText.isNotBlank()) InterestRate.parse(interestRateText) else null
+            AddAccountResult.Saved(
+                service.create(
+                    name = name,
+                    type = type,
+                    initialBalance = balance,
+                    maturityDate = maturityDate,
+                    interestRate = rate,
+                ),
+            )
         } catch (e: DomainException) {
             AddAccountResult.Invalid(e.error.toFormError() ?: throw e)
         }
@@ -56,17 +87,30 @@ class AccountsScreenModel(private val service: AccountService) {
         return ParsedBalance.Value(amount)
     }
 
+    private fun parseDate(text: String): CalendarDate? {
+        val match = datePattern.matchEntire(text.trim()) ?: return null
+        val (year, month, day) = match.destructured
+        return try {
+            CalendarDate(year.toInt(), month.toInt(), day.toInt())
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
     private fun DomainError.toFormError(): AddAccountError? = when (this) {
         DomainError.NameRequired -> AddAccountError.NameRequired
         DomainError.NameTooLong -> AddAccountError.NameTooLong
         DomainError.DuplicateName -> AddAccountError.DuplicateName
         DomainError.AmountOutOfRange -> AddAccountError.BalanceOutOfRange
+        DomainError.RateOutOfRange -> AddAccountError.RateOutOfRange
+        DomainError.RateTooManyDecimals -> AddAccountError.RateTooManyDecimals
         else -> null
     }
 
     private companion object {
         val integerPattern = Regex("""^-?\d+$""")
         val decimalPattern = Regex("""^-?\d*\.\d*$""")
+        val datePattern = Regex("""^(\d{4})/(\d{1,2})/(\d{1,2})$""")
 
         fun typeLabel(type: AccountType): String = when (type) {
             AccountType.CURRENT -> "活存"
