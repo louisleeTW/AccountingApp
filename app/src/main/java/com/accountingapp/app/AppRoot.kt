@@ -1,0 +1,84 @@
+package com.accountingapp.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+
+private enum class Tab(val label: String) { Home("首頁"), Accounts("帳戶"), Categories("分類"), Month("月份") }
+
+private sealed class Page {
+    data class Main(val tab: Tab) : Page()
+    data class AccountForm(val editId: String?) : Page()
+    data class RecordForm(val editId: String?) : Page()
+}
+
+@Composable
+fun AppRoot(app: AppContainer) {
+    var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
+    var returnTab by remember { mutableStateOf(Tab.Home) }
+    var reload by remember { mutableStateOf(0) }
+    var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(message) {
+        message?.let { snackbar.showSnackbar(it.first) }
+    }
+    fun say(text: String, error: Boolean) { message = text to error }
+    fun back(text: String?, error: Boolean) {
+        text?.let { say(it, error) }
+        reload++
+        page = Page.Main(returnTab)
+    }
+
+    val current = page
+    if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (current is Page.Main) {
+                NavigationBar {
+                    Tab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = current.tab == tab,
+                            onClick = { page = Page.Main(tab); reload++ },
+                            icon = {},
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (current) {
+                is Page.Main -> when (current.tab) {
+                    Tab.Home -> HomeScreen(app, reload, ::say) { returnTab = Tab.Home; page = Page.RecordForm(null) }
+                    Tab.Accounts -> AccountListScreen(
+                        app, reload, ::say,
+                        onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
+                        onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
+                    )
+                    Tab.Categories -> CategoryScreen(app, ::say)
+                    Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                }
+                is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
+                is Page.RecordForm -> TransactionFormScreen(app, current.editId, ::say, ::back)
+            }
+        }
+    }
+}
