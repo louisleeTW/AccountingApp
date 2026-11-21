@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class TealFinanceThemeTest {
     @Test
@@ -82,6 +83,6 @@ class TealFinanceThemeTest {
 
         assertEquals(FontWeight.Bold, amount.fontWeight)
         val others = listOf(t.titleLarge, t.titleMedium, t.bodyLarge, t.bodyMedium, t.bodySmall, t.labelLarge)
-        others.forEach { assert(amount.fontSize.value > it.fontSize.value) }
+        others.forEach { assertTrue(amount.fontSize.value > it.fontSize.value) }
     }
 }
