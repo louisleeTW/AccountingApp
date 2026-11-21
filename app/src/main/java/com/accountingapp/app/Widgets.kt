@@ -57,6 +57,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
@@ -87,11 +88,21 @@ fun FormTextField(
     emptyDisplay: String? = null,
     /** Corner shape of the field; the recurring rule frames use the small (12dp) corner. */
     shape: Shape = MaterialTheme.shapes.medium,
+    /**
+     * Opt-in look of the recurring rule frames: the label stays small at the top and an empty field shows [placeholder],
+     * with and without focus. Off by default, so the fields of the other pages look as before.
+     */
+    alwaysShowPlaceholder: Boolean = false,
 ) {
+    val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        visualTransformation = emptyDisplay?.let { EmptyValueDisplay(it) } ?: VisualTransformation.None,
+        visualTransformation = when {
+            alwaysShowPlaceholder -> EmptyValueDisplay(placeholder, placeholderColor)
+            emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+            else -> VisualTransformation.None
+        },
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         isError = error != null,
@@ -104,11 +115,21 @@ fun FormTextField(
     )
 }
 
-/** Draws [display] for an empty value. The cursor stays at the start, and typing replaces the display. */
-internal class EmptyValueDisplay(private val display: String) : VisualTransformation {
+/**
+ * Draws [display] for an empty value, in [color] when it is given (a placeholder). The cursor stays at the start, and
+ * typing replaces the display. As the drawn text is not empty, the label of the field stays small at the top.
+ */
+internal class EmptyValueDisplay(
+    private val display: String,
+    private val color: Color = Color.Unspecified,
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         if (text.isNotEmpty()) return TransformedText(text, OffsetMapping.Identity)
-        val shown = AnnotatedString(display)
+        val shown = if (color == Color.Unspecified) {
+            AnnotatedString(display)
+        } else {
+            AnnotatedString(display, listOf(AnnotatedString.Range(SpanStyle(color = color), 0, display.length)))
+        }
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int) = 0
             override fun transformedToOriginal(offset: Int) = 0
@@ -152,8 +173,11 @@ private fun PressField(
     /** When set, a disabled field is drawn at this opacity with its normal colours (the recurring rule frames). */
     disabledAlpha: Float? = null,
     shape: Shape = MaterialTheme.shapes.medium,
+    /** See [FormTextField]: the small label at the top and the placeholder of an empty field, with and without focus. */
+    alwaysShowPlaceholder: Boolean = false,
 ) {
     val interactions = remember { MutableInteractionSource() }
+    val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
     LaunchedEffect(interactions) {
         interactions.interactions.collect { if (it is PressInteraction.Release) onClick() }
     }
@@ -162,6 +186,7 @@ private fun PressField(
         onValueChange = {},
         readOnly = true,
         enabled = enabled,
+        visualTransformation = if (alwaysShowPlaceholder) EmptyValueDisplay(placeholder, placeholderColor) else VisualTransformation.None,
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         isError = error != null,
@@ -195,6 +220,7 @@ fun DateField(
     disabledTitle: String? = null,
     disabledAlpha: Float? = null,
     shape: Shape = MaterialTheme.shapes.medium,
+    alwaysShowPlaceholder: Boolean = false,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -216,6 +242,7 @@ fun DateField(
         disabledTitle = disabledTitle,
         disabledAlpha = disabledAlpha,
         shape = shape,
+        alwaysShowPlaceholder = alwaysShowPlaceholder,
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
@@ -249,6 +276,7 @@ fun PickerField(
     helperWarning: Boolean = false,
     disabledAlpha: Float? = null,
     shape: Shape = MaterialTheme.shapes.medium,
+    alwaysShowPlaceholder: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -273,6 +301,7 @@ fun PickerField(
             helperWarning = helperWarning,
             disabledAlpha = disabledAlpha,
             shape = shape,
+            alwaysShowPlaceholder = alwaysShowPlaceholder,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (id, text) ->

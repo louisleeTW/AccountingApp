@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -1378,5 +1379,97 @@ class RecurringFormModelTest {
         assertEquals(fx.bank.id, m.state.form.accountId)
         assertEquals(TransactionType.EXPENSE, m.state.form.type)
         assertFalse(m.canSave)
+    }
+
+    // 畫面快照 (the immutable value that the screen draws after each edit)
+
+    @Test
+    fun theViewAfterTheTransferTapShowsTheTransferFieldsAndANewValue() {
+        val m = opened()
+        val before = m.view()
+
+        m.setType(TransactionType.TRANSFER)
+        val after = m.view()
+
+        assertNotEquals(before, after)
+        assertEquals(TransactionType.TRANSFER, after.form.type)
+        assertTrue(after.showsToAccount)
+        assertFalse(after.showsCategory)
+        assertEquals("轉出帳戶 *", after.accountLabel)
+        assertEquals("請選擇轉出帳戶", after.accountPlaceholder)
+        assertEquals(labels(m.toAccountOptions), labels(after.toAccountOptions))
+        assertTrue(after.toAccountOptions.isNotEmpty())
+    }
+
+    @Test
+    fun theViewOfAnExpenseShowsTheAccountAndCategoryFields() {
+        val view = opened().view()
+
+        assertFalse(view.showsToAccount)
+        assertTrue(view.showsCategory)
+        assertEquals("帳戶 *", view.accountLabel)
+        assertEquals("請選擇帳戶", view.accountPlaceholder)
+    }
+
+    @Test
+    fun theViewHoldsTheTypedAmountAndNoteInFull() {
+        val m = opened()
+
+        m.setAmount("999999999")
+        m.setNote("每月房租")
+        val view = m.view()
+
+        assertEquals("999999999", view.form.amountText)
+        assertEquals("每月房租", view.form.note)
+    }
+
+    @Test
+    fun theViewShowsTheAmountMessageForZero() {
+        val m = opened()
+
+        m.setAmount("0")
+
+        assertEquals("金額須為大於 0 的整數。", m.view().errors[RecurringField.Amount])
+    }
+
+    @Test
+    fun theViewTurnsSaveOnWhenEveryRequiredFieldIsFilled() {
+        val m = opened()
+        assertFalse(m.view().canSave)
+
+        m.fillExpense()
+
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun theViewOfTheEditFormLeavesTheLoadingStateAfterTheOptionsAreRead() {
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow))
+        val m = model(rule.id)
+        m.open()
+        assertNull(m.finishRuleRead(m.readRule()))
+        assertTrue(m.view().optionsLoading)
+
+        m.finishOptionsRead(m.readOptions())
+        val view = m.view()
+
+        assertFalse(view.optionsLoading)
+        assertTrue(view.accountFieldEnabled)
+        assertTrue(view.categoryFieldEnabled)
+        assertEquals(rule.accountId, view.form.accountId)
+    }
+
+    @Test
+    fun theViewKeepsTheAmountAndTheDirtyStateAfterTheDiscardDialogIsCancelled() {
+        val m = opened()
+        m.setAmount("50")
+        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertTrue(m.view().discardDialogOpen)
+
+        m.cancelDiscard()
+
+        assertFalse(m.view().discardDialogOpen)
+        assertEquals("50", m.view().form.amountText)
+        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
     }
 }

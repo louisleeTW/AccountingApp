@@ -34,7 +34,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +66,7 @@ import com.accountingapp.presentation.RecurringDeleteDialog
 import com.accountingapp.presentation.RecurringEditResult
 import com.accountingapp.presentation.RecurringField
 import com.accountingapp.presentation.RecurringFormModel
+import com.accountingapp.presentation.RecurringFormView
 import com.accountingapp.presentation.RecurringLink
 import com.accountingapp.presentation.RecurringListModel
 import com.accountingapp.presentation.RecurringListState
@@ -393,11 +393,12 @@ fun RecurringFormScreen(
     onLink: (RecurringLink) -> Unit,
 ) {
     var model by remember { mutableStateOf<RecurringFormModel?>(null) }
-    // The model is a plain object: every change of it is followed by a new revision, which redraws the form.
-    var revision by remember { mutableIntStateOf(0) }
+    // The model is a plain object that Compose cannot observe. After every change of it the screen takes a new
+    // immutable [RecurringFormView]; the composables get that value, so Compose compares it and redraws what changed.
+    var view by remember { mutableStateOf<RecurringFormView?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun changed() { revision++ }
+    fun changed() { view = model?.view() }
 
     suspend fun loadOptions(m: RecurringFormModel) {
         val read = try {
@@ -433,7 +434,7 @@ fun RecurringFormScreen(
     }
 
     val m = model
-    @Suppress("UNUSED_EXPRESSION") revision
+    val v = view
     fun cancel() {
         val current = model ?: return onDone(null, false)
         when (current.tapCancel()) {
@@ -468,7 +469,7 @@ fun RecurringFormScreen(
 
     Column(Modifier.fillMaxSize()) {
         PageTopBar(RecurringFormModel.titleFor(editId), onBack = ::cancel)
-        if (m == null || m.state.ruleLoading) {
+        if (m == null || v == null || v.state.ruleLoading) {
             // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) { FormLoadingCard() }
@@ -479,7 +480,7 @@ fun RecurringFormScreen(
                 Column(Modifier.fillMaxSize()) {
                     RecurringFormFields(
                         m,
-                        revision,
+                        v,
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                         onChange = ::changed,
                         onRetry = {
@@ -490,11 +491,11 @@ fun RecurringFormScreen(
                         },
                         onLink = { link -> link?.let(onLink) },
                     )
-                    FormButtonRow(onCancel = ::cancel, saveEnabled = m.canSave, onSave = ::save)
+                    FormButtonRow(onCancel = ::cancel, saveEnabled = v.canSave, onSave = ::save)
                 }
-                if (m.state.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
+                if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
             }
-            if (m.state.discardDialogOpen) {
+            if (v.discardDialogOpen) {
                 DiscardChangesDialog(
                     onCancel = { m.cancelDiscard(); changed() },
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
@@ -537,19 +538,20 @@ private fun FormLoadingCard() {
     }
 }
 
-/** The fields of the form, in the order of the frames. The state is read from [m]; every edit goes through it. */
+/**
+ * The fields of the form, in the order of the frames. They draw [view] (an immutable value that Compose compares);
+ * every edit goes to [m], and [onChange] then gives the screen a new view.
+ */
 @Composable
 private fun RecurringFormFields(
     m: RecurringFormModel,
-    // Differs after every edit, so Compose never skips this call: [m] is one mutable object that it cannot compare.
-    @Suppress("UNUSED_PARAMETER") revision: Int,
+    view: RecurringFormView,
     modifier: Modifier,
     onChange: () -> Unit,
     onRetry: () -> Unit,
     onLink: (RecurringLink?) -> Unit,
 ) {
-    val form = m.state.form
-    val transfer = form.type == TransactionType.TRANSFER
+    val form = view.form
     fun edit(block: () -> Unit) {
         block()
         onChange()
@@ -559,63 +561,64 @@ private fun RecurringFormFields(
     val fieldShape = MaterialTheme.shapes.small
 
     Column(modifier, Arrangement.spacedBy(16.dp)) {
-        m.optionsError?.let { error -> OptionsErrorBanner(error, m.retryLabel, onRetry) }
+        view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
         RadioOptions(
             label = "類型 *",
             options = listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳"),
             selected = form.type,
-            enabled = m.typeEnabled && !m.state.saving,
+            enabled = view.typeEnabled && !view.saving,
             onSelect = { type -> edit { m.setType(type) } },
-            disabledTitle = m.typeDisabledTitle,
+            disabledTitle = view.typeDisabledTitle,
         )
         FormTextField(
             value = form.amountText,
             onValueChange = { text -> edit { m.setAmount(text) } },
             label = "金額 *",
             placeholder = "請輸入金額",
-            error = m.shownError(RecurringField.Amount),
+            error = view.errors[RecurringField.Amount],
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = fieldShape,
+            alwaysShowPlaceholder = true,
         )
-        FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
             RecurringOptionPicker(
-                label = if (transfer) "轉出帳戶 *" else "帳戶 *",
-                placeholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
+                label = view.accountLabel,
+                placeholder = view.accountPlaceholder,
                 selectedId = form.accountId,
-                options = pairs(m.accountOptions),
-                enabled = m.accountFieldEnabled,
-                error = m.shownError(RecurringField.Account),
-                loading = m.optionsLoading,
-                helper = m.accountHint,
+                options = pairs(view.accountOptions),
+                enabled = view.accountFieldEnabled,
+                error = view.errors[RecurringField.Account],
+                loading = view.optionsLoading,
+                helper = view.accountHint,
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
-        if (transfer) {
-            FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+        if (view.showsToAccount) {
+            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
                 RecurringOptionPicker(
                     label = "轉入帳戶 *",
                     placeholder = "請選擇轉入帳戶",
                     selectedId = form.toAccountId,
-                    options = pairs(m.toAccountOptions),
-                    enabled = m.accountFieldEnabled,
-                    error = m.shownError(RecurringField.ToAccount),
-                    loading = m.optionsLoading,
-                    helper = m.toAccountHint,
+                    options = pairs(view.toAccountOptions),
+                    enabled = view.accountFieldEnabled,
+                    error = view.errors[RecurringField.ToAccount],
+                    loading = view.optionsLoading,
+                    helper = view.toAccountHint,
                     onPick = { id -> edit { m.selectToAccount(id) } },
                 )
             }
         }
-        if (!transfer) {
-            FieldWithHint(m.noCategoriesHint, m.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
+        if (view.showsCategory) {
+            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
                 RecurringOptionPicker(
                     label = "分類 *",
                     placeholder = "請選擇分類",
                     selectedId = form.categoryId,
-                    options = pairs(m.categoryOptions),
-                    enabled = m.categoryFieldEnabled,
-                    error = m.shownError(RecurringField.Category),
-                    loading = m.optionsLoading,
-                    helper = m.categoryHint,
+                    options = pairs(view.categoryOptions),
+                    enabled = view.categoryFieldEnabled,
+                    error = view.errors[RecurringField.Category],
+                    loading = view.optionsLoading,
+                    helper = view.categoryHint,
                     onPick = { id -> edit { m.selectCategory(id) } },
                 )
             }
@@ -624,11 +627,12 @@ private fun RecurringFormFields(
             label = "週期 *",
             placeholder = "請選擇週期",
             selectedId = form.period?.name,
-            options = pairs(m.periodOptions),
-            enabled = !m.state.saving,
-            error = m.shownError(RecurringField.Period),
+            options = pairs(view.periodOptions),
+            enabled = !view.saving,
+            error = view.errors[RecurringField.Period],
             showArrow = true,
             shape = fieldShape,
+            alwaysShowPlaceholder = true,
             onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
         )
         DateField(
@@ -637,21 +641,23 @@ private fun RecurringFormFields(
             onChange = { date -> date?.let { edit { m.selectStartDate(it) } } },
             clearable = false,
             placeholder = "請選擇起始日",
-            error = m.shownError(RecurringField.StartDate),
-            enabled = m.startDateEnabled && !m.state.saving,
+            error = view.errors[RecurringField.StartDate],
+            enabled = view.startDateEnabled && !view.saving,
             showIcon = true,
-            disabledTitle = m.startDateDisabledTitle,
+            disabledTitle = view.startDateDisabledTitle,
             disabledAlpha = DISABLED_START_DATE_ALPHA,
             shape = fieldShape,
+            alwaysShowPlaceholder = true,
         )
         FormTextField(
             value = form.note,
             onValueChange = { text -> edit { m.setNote(text) } },
             label = "備註",
             placeholder = "選填備註",
-            error = m.shownError(RecurringField.Note),
+            error = view.errors[RecurringField.Note],
             singleLine = false,
             shape = fieldShape,
+            alwaysShowPlaceholder = true,
         )
     }
 }
@@ -685,6 +691,7 @@ private fun RecurringOptionPicker(
         helperWarning = true,
         disabledAlpha = DISABLED_FIELD_ALPHA,
         shape = MaterialTheme.shapes.small,
+        alwaysShowPlaceholder = true,
         onPick = onPick,
     )
 }

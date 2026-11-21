@@ -53,6 +53,45 @@ data class RecurringFormState(
     val discardDialogOpen: Boolean,
 )
 
+/**
+ * Everything the form screen draws, taken from [RecurringFormModel.view] after each change. It is an immutable value,
+ * so Compose can compare it and redraw every field, message, hint, option list, and the save state at once.
+ */
+data class RecurringFormView(
+    val state: RecurringFormState,
+    val optionsError: String?,
+    val retryLabel: String,
+    val typeEnabled: Boolean,
+    val typeDisabledTitle: String?,
+    val accountLabel: String,
+    val accountPlaceholder: String,
+    val showsToAccount: Boolean,
+    val showsCategory: Boolean,
+    val accountOptions: List<RecurringOption>,
+    val toAccountOptions: List<RecurringOption>,
+    val categoryOptions: List<RecurringOption>,
+    val periodOptions: List<RecurringOption>,
+    val accountFieldEnabled: Boolean,
+    val categoryFieldEnabled: Boolean,
+    val optionsLoading: Boolean,
+    val accountHint: String?,
+    val toAccountHint: String?,
+    val categoryHint: String?,
+    val noAccountsHint: String?,
+    val noCategoriesHint: String?,
+    val addAccountLinkLabel: String,
+    val addCategoryLinkLabel: String,
+    val startDateEnabled: Boolean,
+    val startDateDisabledTitle: String?,
+    /** The message drawn under each field (a required field that is not filled has none). */
+    val errors: Map<RecurringField, String>,
+    val canSave: Boolean,
+) {
+    val form: RecurringForm get() = state.form
+    val saving: Boolean get() = state.saving
+    val discardDialogOpen: Boolean get() = state.discardDialogOpen
+}
+
 sealed class RecurringRuleRead {
     data class Found(val rule: RecurringRule) : RecurringRuleRead()
 
@@ -121,6 +160,40 @@ class RecurringFormModel(
         private set
 
     val title: String get() = titleFor(editId)
+
+    /** The immutable value that the screen draws. Take a new one after every change of the model. */
+    fun view(): RecurringFormView {
+        val transfer = state.form.type == TransactionType.TRANSFER
+        return RecurringFormView(
+            state = state,
+            optionsError = optionsError,
+            retryLabel = retryLabel,
+            typeEnabled = typeEnabled,
+            typeDisabledTitle = typeDisabledTitle,
+            accountLabel = if (transfer) "轉出帳戶 *" else "帳戶 *",
+            accountPlaceholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
+            showsToAccount = transfer,
+            showsCategory = !transfer,
+            accountOptions = accountOptions,
+            toAccountOptions = toAccountOptions,
+            categoryOptions = categoryOptions,
+            periodOptions = periodOptions,
+            accountFieldEnabled = accountFieldEnabled,
+            categoryFieldEnabled = categoryFieldEnabled,
+            optionsLoading = optionsLoading,
+            accountHint = accountHint,
+            toAccountHint = toAccountHint,
+            categoryHint = categoryHint,
+            noAccountsHint = noAccountsHint,
+            noCategoriesHint = noCategoriesHint,
+            addAccountLinkLabel = addAccountLinkLabel,
+            addCategoryLinkLabel = addCategoryLinkLabel,
+            startDateEnabled = startDateEnabled,
+            startDateDisabledTitle = startDateDisabledTitle,
+            errors = RecurringField.entries.mapNotNull { field -> shownError(field)?.let { field to it } }.toMap(),
+            canSave = canSave,
+        )
+    }
 
     // Entry
 
