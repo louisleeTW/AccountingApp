@@ -98,7 +98,9 @@ fun RecurringListScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val m = app.db { RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday) }
+            val m = app.db {
+                RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday, app.recurringListMemory)
+            }
             model = m
             state = m.open()
             load(m)
@@ -129,7 +131,7 @@ fun RecurringListScreen(
     /** Runs one tap that reads first (edit, delete); a second tap while it runs does nothing. */
     fun tap(run: suspend (RecurringListModel) -> Unit) {
         val m = model ?: return
-        if (working || state.busy || state.loading || state.deleteDialog != null) return
+        if (working || !m.acceptsTaps) return
         working = true
         scope.launch {
             try {
@@ -182,6 +184,7 @@ fun RecurringListScreen(
                                     state = app.db { m.state }
                                     load(m)
                                 }
+                                RecurringEditResult.Ignored -> Unit
                             }
                         }
                     },

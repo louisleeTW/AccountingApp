@@ -3,6 +3,7 @@ package com.accountingapp.app
 import android.content.Context
 import com.accountingapp.data.AccountingServices
 import com.accountingapp.data.openAccountingDatabase
+import com.accountingapp.presentation.RecurringListMemory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -12,6 +13,9 @@ import kotlinx.coroutines.withContext
 class AppContainer(private val context: Context) {
     private val mutex = Mutex()
     private var services: AccountingServices? = null
+
+    /** The last recurring rule list that a query read, for the whole run of the app (see [RecurringListMemory]). */
+    val recurringListMemory = RecurringListMemory()
 
     suspend fun <T> db(block: (AccountingServices) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {

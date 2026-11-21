@@ -89,6 +89,17 @@ sealed class RecurringEditResult {
 
     /** The list stays and reloads (call [RecurringListModel.load]); [message] shows as an error after the reload. */
     data class Rejected(val message: String) : RecurringEditResult()
+
+    /** The page does not take a tap now (a mask is on, the dialog is open, or a read is waiting): nothing starts. */
+    data object Ignored : RecurringEditResult()
+}
+
+/**
+ * The last list that a query read. The app keeps one for its whole run, so that a failed query on a later visit of
+ * the page can show the rows of the last successful query.
+ */
+class RecurringListMemory {
+    internal var content: RecurringListState? = null
 }
 
 /**
@@ -102,10 +113,10 @@ class RecurringListModel(
     private val accounts: AccountService,
     private val categories: CategoryService,
     private val today: () -> CalendarDate,
+    private val memory: RecurringListMemory = RecurringListMemory(),
 ) {
     private var pendingLoad = false
     private var pendingMessage: ActionOutcome? = null
-    private var lastContent: RecurringListState? = null
 
     var state: RecurringListState = RecurringListState.Initial
         private set
@@ -113,9 +124,14 @@ class RecurringListModel(
     /** True while a read of the rules is waiting for [load]. */
     val needsLoad: Boolean get() = pendingLoad
 
-    /** Enter the page: loading, with no earlier content. */
+    /**
+     * True when a tap on edit, delete, pause, or resume starts something. False while a mask is on, the delete dialog
+     * is open, or a read of the rules runs or waits for [load]: such a tap starts nothing and shows no message.
+     */
+    val acceptsTaps: Boolean get() = !(state.busy || state.loading || state.deleteDialog != null || pendingLoad)
+
+    /** Enter the page: loading. The content of the last successful read stays in the memory for a failed read. */
     fun open(): RecurringListState {
-        lastContent = null
         pendingLoad = true
         pendingMessage = null
         state = RecurringListState.Initial
@@ -123,8 +139,8 @@ class RecurringListModel(
     }
 
     /**
-     * Reads the rules. On failure it keeps the earlier content, or shows no rows when nothing loaded before, and shows
-     * the query failure. Does nothing when no read is waiting.
+     * Reads the rules. On failure it shows the content of the last successful read (of this visit or an earlier one),
+     * or no rows when nothing loaded before, and shows the query failure. Does nothing when no read is waiting.
      */
     fun load(): RecurringListState {
         if (!pendingLoad) return state
@@ -140,17 +156,21 @@ class RecurringListModel(
                 emptyText = EMPTY.takeIf { rows.isEmpty() },
                 message = message,
                 deleteDialog = null,
-            ).also { lastContent = it.copy(message = null) }
+            ).also { memory.content = it.copy(message = null) }
         } catch (e: Exception) {
             val failure = ActionOutcome.Failure(QUERY_FAILURE)
-            lastContent?.copy(message = failure)
+            memory.content?.copy(message = failure)
                 ?: RecurringListState.Initial.copy(loading = false, message = failure)
         }
         return state
     }
 
-    /** The click on `edit`: the form opens when the rule exists, else the list reloads with the error. */
+    /**
+     * The click on `edit`: the form opens when the rule exists, else the list reloads with the error. The result is
+     * [RecurringEditResult.Ignored] when the page does not take a tap ([acceptsTaps]).
+     */
     fun tapEdit(id: String): RecurringEditResult {
+        if (!acceptsTaps) return RecurringEditResult.Ignored
         val message = try {
             if (rules.get(id) != null) return RecurringEditResult.Open(id)
             "編輯失敗，此週期紀錄規則已不存在。"
@@ -162,11 +182,11 @@ class RecurringListModel(
     }
 
     /**
-     * The click on `pause` or `play_arrow`: the mask covers the list until [load] ends. False while another action
-     * runs or the list is loading, so a second click does nothing.
+     * The click on `pause` or `play_arrow`: the mask covers the list until [load] ends. False when the page does not
+     * take a tap ([acceptsTaps]), so a second click does nothing.
      */
     fun beginAction(): Boolean {
-        if (state.busy || state.loading || state.deleteDialog != null) return false
+        if (!acceptsTaps) return false
         state = state.copy(busy = true, message = null)
         return true
     }
@@ -188,8 +208,12 @@ class RecurringListModel(
         stateErrors = mapOf(DomainError.RecurringRuleAlreadyActive to "恢復失敗，此週期紀錄規則已是啟用中。"),
     )
 
-    /** The click on `delete`: the dialog opens when the rule exists, else the list reloads with the error. */
+    /**
+     * The click on `delete`: the dialog opens when the rule exists, else the list reloads with the error. The page
+     * stays as it is when it does not take a tap ([acceptsTaps]).
+     */
     fun tapDelete(id: String): RecurringListState {
+        if (!acceptsTaps) return state
         val message = try {
             if (rules.get(id) != null) {
                 state = state.copy(deleteDialog = RecurringDeleteDialog(id, saving = false), message = null)

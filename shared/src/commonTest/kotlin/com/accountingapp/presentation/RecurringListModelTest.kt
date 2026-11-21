@@ -53,7 +53,8 @@ class RecurringListModelTest {
     private val fx = RecurringFixture()
     private val flaky = FlakyRuleRepository(fx.ruleRepo)
     private val service = RecurringService(flaky, fx.transactions, fx.accountRepo, fx.categoryRepo)
-    private val model = RecurringListModel(service, fx.accounts, fx.categories, today = { fx.today })
+    private val memory = RecurringListMemory()
+    private val model = RecurringListModel(service, fx.accounts, fx.categories, today = { fx.today }, memory = memory)
 
     private val jan5 = CalendarDate(2027, 1, 5)
 
@@ -754,5 +755,348 @@ class RecurringListModelTest {
 
         assertFalse(assertNotNull(state.deleteDialog).saving)
         assertEquals(failure("刪除失敗，請重新操作。"), state.message)
+    }
+
+    // 規格情境補測
+
+    @Test
+    fun theReasonShowsTheCurrentNameOfTheArchivedAccountAfterARename() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
+        fx.accounts.update(fx.bank.id, "舊錢包", 10_000)
+        fx.accounts.archive(fx.bank.id)
+
+        val row = opened().rows.single()
+
+        assertEquals("舊錢包", row.accountText)
+        assertEquals(listOf("帳戶「舊錢包」已封存，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun pausingOneRuleOfSeveralLeavesTheRowsOfTheOthersUnchanged() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val r1 = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        createRule(fx.income(RecurringPeriod.YEARLY, jan5))
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan5))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5, amount = 250))
+        val before = opened().rows.associateBy { it.id }
+        model.beginAction()
+
+        model.pause(r1.id)
+        val after = model.load().rows
+
+        assertEquals(4, after.size)
+        assertEquals("暫停中", after.single { it.id == r1.id }.stateText)
+        after.filter { it.id != r1.id }.forEach { assertEquals(before.getValue(it.id), it) }
+    }
+
+    @Test
+    fun theDeleteDialogHasTheCancelAndConfirmButtonTexts() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+
+        val dialog = assertNotNull(model.tapDelete(rule.id).deleteDialog)
+
+        assertEquals("取消", dialog.cancelLabel)
+        assertEquals("確認", dialog.confirmLabel)
+    }
+
+    @Test
+    fun pausingARemovedRuleWithAFailingWriteGivesTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        fx.recurring.delete(rule.id)
+        flaky.failWrites = true
+        model.beginAction()
+
+        model.pause(rule.id)
+        assertTrue(model.needsLoad, "the missing rule is a state error, so the list reads again")
+        val state = model.load()
+
+        assertEquals(failure("暫停失敗，此週期紀錄規則已不存在。"), state.message)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun pausingAnAlreadyPausedRuleWithAFailingWriteGivesTheAlreadyPausedMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        fx.recurring.pause(rule.id)
+        flaky.failWrites = true
+        model.beginAction()
+
+        model.pause(rule.id)
+        val state = model.load()
+
+        assertEquals(failure("暫停失敗，此週期紀錄規則已暫停。"), state.message)
+        assertEquals("暫停中", state.rows.single().stateText)
+    }
+
+    @Test
+    fun resumingARemovedRuleWithAFailingWriteGivesTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        fx.recurring.pause(rule.id)
+        opened()
+        fx.recurring.delete(rule.id)
+        flaky.failWrites = true
+        model.beginAction()
+
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals(failure("恢復失敗，此週期紀錄規則已不存在。"), state.message)
+        assertTrue(state.rows.isEmpty())
+    }
+
+    @Test
+    fun resumingAnAlreadyActiveRuleWithAFailingWriteGivesTheAlreadyActiveMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        fx.recurring.pause(rule.id)
+        opened()
+        fx.recurring.resume(rule.id, fx.today)
+        flaky.failWrites = true
+        model.beginAction()
+
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals(failure("恢復失敗，此週期紀錄規則已是啟用中。"), state.message)
+        assertEquals("啟用中", state.rows.single().stateText)
+    }
+
+    @Test
+    fun resumeCanBeRetriedAfterAWriteFailure() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        fx.recurring.pause(rule.id)
+        opened()
+        flaky.failWrites = true
+        model.beginAction()
+        assertEquals(failure("恢復失敗，請重新操作。"), model.resume(rule.id).message)
+        flaky.failWrites = false
+
+        assertTrue(model.beginAction())
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals(success("恢復成功，此週期紀錄規則已恢復。"), state.message)
+        assertEquals("啟用中", state.rows.single().stateText)
+        assertEquals(RecurringState.ACTIVE, fx.recurring.get(rule.id)?.state)
+    }
+
+    @Test
+    fun confirmOfARemovedRuleWithAFailingWriteClosesTheDialogAndGivesTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(rule.id)
+        fx.recurring.delete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+
+        val closed = model.confirmDelete()
+        val state = model.load()
+
+        assertNull(closed.deleteDialog)
+        assertNull(state.deleteDialog)
+        assertEquals(failure("刪除失敗，此週期紀錄規則已不存在。"), state.message)
+    }
+
+    @Test
+    fun theMaskIsOnWhileAResumeRunsAndGoesOffWithTheSuccessMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        fx.recurring.pause(rule.id)
+        opened()
+
+        assertTrue(model.beginAction())
+        assertTrue(model.state.busy)
+        assertTrue(model.resume(rule.id).busy)
+        val state = model.load()
+
+        assertFalse(state.busy)
+        assertEquals(success("恢復成功，此週期紀錄規則已恢復。"), state.message)
+    }
+
+    // 處理中不接受其他點擊
+
+    /** Two rules, the page entered, and one action started: the mask is on until the read ends. */
+    private fun withBusyMask(): List<RecurringRule> {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        fx.recurring.pause(second.id)
+        opened()
+        assertTrue(model.beginAction())
+        return listOf(first, second)
+    }
+
+    @Test
+    fun aTapOnDeleteWhileTheMaskIsOnOpensNoDialogAndShowsNoMessage() {
+        val (first, _) = withBusyMask()
+        val before = model.state
+
+        val state = model.tapDelete(first.id)
+
+        assertEquals(before, state)
+        assertNull(state.deleteDialog)
+        assertNull(state.message)
+        assertTrue(state.busy)
+        assertFalse(model.needsLoad)
+    }
+
+    @Test
+    fun aTapOnEditWhileTheMaskIsOnIsIgnored() {
+        val (first, _) = withBusyMask()
+        val before = model.state
+
+        val result = model.tapEdit(first.id)
+
+        assertEquals(RecurringEditResult.Ignored, result)
+        assertEquals(before, model.state)
+        assertFalse(model.needsLoad)
+    }
+
+    @Test
+    fun aTapOnEditOfARemovedRuleWhileTheMaskIsOnStartsNoReload() {
+        val (first, _) = withBusyMask()
+        fx.recurring.delete(first.id)
+
+        val result = model.tapEdit(first.id)
+
+        assertEquals(RecurringEditResult.Ignored, result)
+        assertFalse(model.needsLoad)
+        assertNull(model.state.message)
+    }
+
+    @Test
+    fun aTapOnPauseOrResumeWhileTheMaskIsOnStartsNothing() {
+        withBusyMask()
+
+        assertFalse(model.beginAction())
+        assertTrue(model.state.busy)
+        assertNull(model.state.message)
+    }
+
+    @Test
+    fun theTapsWorkAgainAfterTheReadThatEndsTheMask() {
+        val (first, second) = withBusyMask()
+        model.pause(first.id)
+        model.load()
+
+        assertEquals(RecurringEditResult.Open(second.id), model.tapEdit(second.id))
+        assertNotNull(model.tapDelete(second.id).deleteDialog)
+    }
+
+    @Test
+    fun aTapOnDeleteOrEditWhileTheListIsLoadingDoesNothing() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        model.open()
+
+        val state = model.tapDelete(rule.id)
+
+        assertNull(state.deleteDialog)
+        assertTrue(state.loading)
+        assertEquals(RecurringEditResult.Ignored, model.tapEdit(rule.id))
+        assertFalse(model.beginAction())
+    }
+
+    @Test
+    fun aTapBeforeThePageIsEnteredDoesNothing() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+
+        assertNull(model.tapDelete(rule.id).deleteDialog)
+        assertEquals(RecurringEditResult.Ignored, model.tapEdit(rule.id))
+        assertFalse(model.beginAction())
+    }
+
+    @Test
+    fun aTapWhileAReadAfterAnActionIsWaitingDoesNothing() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.beginAction()
+        model.pause(first.id)
+        assertTrue(model.needsLoad)
+
+        assertNull(model.tapDelete(second.id).deleteDialog)
+        assertEquals(RecurringEditResult.Ignored, model.tapEdit(second.id))
+        model.load()
+        assertNotNull(model.tapDelete(second.id).deleteDialog)
+    }
+
+    @Test
+    fun aTapOnAnotherRuleWhileTheDeleteDialogIsOpenDoesNothing() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(first.id)
+
+        val state = model.tapDelete(second.id)
+
+        assertEquals(first.id, assertNotNull(state.deleteDialog).ruleId)
+        assertEquals(RecurringEditResult.Ignored, model.tapEdit(second.id))
+        assertFalse(model.beginAction())
+    }
+
+    // 再次進入頁面時查詢失敗
+
+    @Test
+    fun aFailedQueryOnALaterEntryShowsTheRowsOfTheLastSuccessfulQuery() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        val firstVisit = opened()
+        val laterVisit = RecurringListModel(service, fx.accounts, fx.categories, { fx.today }, memory)
+        laterVisit.open()
+        assertTrue(laterVisit.state.loading)
+        flaky.failReads = true
+
+        val state = laterVisit.load()
+
+        assertFalse(state.loading)
+        assertEquals(2, state.rows.size)
+        assertEquals(firstVisit.rows, state.rows)
+        assertEquals(failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun aFailedQueryOnTheFirstEntryStaysBlank() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val firstVisit = RecurringListModel(service, fx.accounts, fx.categories, { fx.today }, RecurringListMemory())
+        firstVisit.open()
+        flaky.failReads = true
+
+        val state = firstVisit.load()
+
+        assertTrue(state.rows.isEmpty())
+        assertNull(state.emptyText)
+        assertEquals(failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun theLaterEntryShowsTheNewestSuccessfulQueryWhenAFailureFollows() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        val laterVisit = RecurringListModel(service, fx.accounts, fx.categories, { fx.today }, memory)
+        laterVisit.open()
+        flaky.failReads = true
+
+        val state = laterVisit.load()
+
+        assertEquals(2, state.rows.size)
     }
 }
