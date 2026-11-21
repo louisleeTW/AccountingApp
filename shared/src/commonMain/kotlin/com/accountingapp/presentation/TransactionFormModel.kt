@@ -84,7 +84,7 @@ class TransactionFormModel(
     fun validate(form: TransactionForm): TransactionFormErrors {
         val transfer = form.type == TransactionType.TRANSFER
         return TransactionFormErrors(
-            amount = amountError(form.amountText),
+            amount = amountTextError(form.amountText, emptyMessage = "請輸入金額"),
             account = if (form.accountId == null) (if (transfer) "請選擇轉出帳戶" else "請選擇帳戶") else null,
             toAccount = if (transfer && (form.toAccountId == null || form.toAccountId == form.accountId)) "請選擇轉入帳戶" else null,
             category = if (!transfer && form.categoryId == null) "請選擇分類" else null,
@@ -113,7 +113,7 @@ class TransactionFormModel(
         val draft = TransactionDraft(
             type = form.type,
             date = form.date,
-            amount = parseAmount(form.amountText)!!,
+            amount = parseAmountText(form.amountText)!!,
             accountId = form.accountId,
             toAccountId = form.toAccountId,
             categoryId = form.categoryId,
@@ -141,23 +141,5 @@ class TransactionFormModel(
         } catch (e: DomainException) {
             DeleteOutcome.Failed("刪除失敗，請重新操作。")
         }
-    }
-
-    private fun amountError(text: String): String? {
-        val t = text.trim().replace(",", "")
-        if (t.isEmpty()) return "請輸入金額"
-        if (!Regex("""\d+""").matches(t)) return "金額須為大於 0 的整數。"
-        val value = t.toLongOrNull()
-        return when {
-            value == null || value > MAX_AMOUNT -> "金額不可超過 999,999,999。"
-            value < 1 -> "金額須為大於 0 的整數。"
-            else -> null
-        }
-    }
-
-    private fun parseAmount(text: String): Long? = text.trim().replace(",", "").toLongOrNull()
-
-    private companion object {
-        const val MAX_AMOUNT = 999_999_999L
     }
 }

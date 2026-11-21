@@ -466,7 +466,7 @@ fun RecurringFormScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        PageTopBar(m?.title ?: if (editId == null) "新增週期紀錄" else "編輯週期紀錄", onBack = ::cancel)
+        PageTopBar(RecurringFormModel.titleFor(editId), onBack = ::cancel)
         if (m == null || m.state.ruleLoading) {
             // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
             Column(Modifier.fillMaxSize()) {
@@ -478,6 +478,7 @@ fun RecurringFormScreen(
                 Column(Modifier.fillMaxSize()) {
                     RecurringFormFields(
                         m,
+                        revision,
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                         onChange = ::changed,
                         onRetry = {
@@ -539,6 +540,8 @@ private fun FormLoadingCard() {
 @Composable
 private fun RecurringFormFields(
     m: RecurringFormModel,
+    // Differs after every edit, so Compose never skips this call: [m] is one mutable object that it cannot compare.
+    @Suppress("UNUSED_PARAMETER") revision: Int,
     modifier: Modifier,
     onChange: () -> Unit,
     onRetry: () -> Unit,
@@ -574,56 +577,44 @@ private fun RecurringFormFields(
             shape = fieldShape,
         )
         FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-            PickerField(
+            RecurringOptionPicker(
                 label = if (transfer) "轉出帳戶 *" else "帳戶 *",
                 placeholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
                 selectedId = form.accountId,
                 options = pairs(m.accountOptions),
                 enabled = m.accountFieldEnabled,
                 error = m.shownError(RecurringField.Account),
-                showArrow = true,
                 loading = m.optionsLoading,
                 helper = m.accountHint,
-                helperWarning = true,
-                disabledAlpha = DISABLED_FIELD_ALPHA,
-                shape = fieldShape,
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
         if (transfer) {
             FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-                PickerField(
+                RecurringOptionPicker(
                     label = "轉入帳戶 *",
                     placeholder = "請選擇轉入帳戶",
                     selectedId = form.toAccountId,
                     options = pairs(m.toAccountOptions),
                     enabled = m.accountFieldEnabled,
                     error = m.shownError(RecurringField.ToAccount),
-                    showArrow = true,
                     loading = m.optionsLoading,
                     helper = m.toAccountHint,
-                    helperWarning = true,
-                    disabledAlpha = DISABLED_FIELD_ALPHA,
-                    shape = fieldShape,
                     onPick = { id -> edit { m.selectToAccount(id) } },
                 )
             }
         }
         if (!transfer) {
             FieldWithHint(m.noCategoriesHint, m.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
-                PickerField(
+                RecurringOptionPicker(
                     label = "分類 *",
                     placeholder = "請選擇分類",
                     selectedId = form.categoryId,
                     options = pairs(m.categoryOptions),
                     enabled = m.categoryFieldEnabled,
                     error = m.shownError(RecurringField.Category),
-                    showArrow = true,
                     loading = m.optionsLoading,
                     helper = m.categoryHint,
-                    helperWarning = true,
-                    disabledAlpha = DISABLED_FIELD_ALPHA,
-                    shape = fieldShape,
                     onPick = { id -> edit { m.selectCategory(id) } },
                 )
             }
@@ -662,6 +653,39 @@ private fun RecurringFormFields(
             shape = fieldShape,
         )
     }
+}
+
+/**
+ * The account and category fields: they show the arrow or the loading spinner, a warning helper for an archived or
+ * disabled item, and the frames' dimmed look when they cannot be used.
+ */
+@Composable
+private fun RecurringOptionPicker(
+    label: String,
+    placeholder: String,
+    selectedId: String?,
+    options: List<Pair<String, String>>,
+    enabled: Boolean,
+    error: String?,
+    loading: Boolean,
+    helper: String?,
+    onPick: (String) -> Unit,
+) {
+    PickerField(
+        label = label,
+        placeholder = placeholder,
+        selectedId = selectedId,
+        options = options,
+        enabled = enabled,
+        error = error,
+        showArrow = true,
+        loading = loading,
+        helper = helper,
+        helperWarning = true,
+        disabledAlpha = DISABLED_FIELD_ALPHA,
+        shape = MaterialTheme.shapes.small,
+        onPick = onPick,
+    )
 }
 
 /** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */

@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.semantics.Role
 import com.accountingapp.app.theme.TealFinanceIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -205,7 +206,7 @@ fun DateField(
         onClick = { picking = true },
         trailing = when {
             clearable && date != null -> {
-                { TextButton(onClick = { onChange(null) }) { Text("清除") } }
+                { TextButton(onClick = { onChange(null) }, enabled = enabled) { Text("清除") } }
             }
             showIcon -> {
                 { Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp)) }
@@ -297,6 +298,12 @@ fun <T> RadioOptions(
     onSelect: (T) -> Unit,
     disabledTitle: String? = null,
 ) {
+    // The group is dimmed once by the alpha below: the buttons keep their normal colours when disabled.
+    val scheme = MaterialTheme.colorScheme
+    val radioColors = RadioButtonDefaults.colors(
+        disabledSelectedColor = scheme.primary,
+        disabledUnselectedColor = scheme.onSurfaceVariant,
+    )
     Column(
         Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f),
         Arrangement.spacedBy(8.dp),
@@ -313,7 +320,7 @@ fun <T> RadioOptions(
                     Arrangement.spacedBy(8.dp),
                     Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected == value, enabled = enabled, onClick = null)
+                    RadioButton(selected = selected == value, enabled = enabled, onClick = null, colors = radioColors)
                     Text(text, style = MaterialTheme.typography.bodyLarge)
                 }
             }

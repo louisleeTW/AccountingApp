@@ -99,6 +99,20 @@ class RecurringFormModelTest {
         selectStartDate(start)
     }
 
+    /** A form of a transfer from the bank to the cash account that can be saved, starting [start]. */
+    private fun RecurringFormModel.fillTransfer(
+        start: CalendarDate = CalendarDate(fx.today.year, fx.today.month, fx.today.day + 1),
+        amount: String = "500",
+        period: RecurringPeriod = RecurringPeriod.WEEKLY,
+    ) {
+        setType(TransactionType.TRANSFER)
+        setAmount(amount)
+        selectAccount(fx.bank.id)
+        selectToAccount(fx.cash.id)
+        selectPeriod(period)
+        selectStartDate(start)
+    }
+
     private fun RecurringFormModel.saveNow(): RecurringSaveOutcome {
         val request = assertNotNull(beginSave())
         return finishSave(performSave(request))
@@ -115,6 +129,12 @@ class RecurringFormModelTest {
     private fun labels(options: List<RecurringOption>) = options.map { it.label }
 
     // 進入頁面
+
+    @Test
+    fun thePageTitleIsKnownBeforeTheModelExistsFromTheEditId() {
+        assertEquals("新增週期紀錄", RecurringFormModel.titleFor(null))
+        assertEquals("編輯週期紀錄", RecurringFormModel.titleFor("rule-1"))
+    }
 
     @Test
     fun theAddFormStartsBlankWithTheTypeSetToExpense() {
@@ -287,11 +307,10 @@ class RecurringFormModelTest {
     fun accountOptionsAreTheActiveAccountsByNameAscending() {
         val archived = fx.accounts.create("舊錢包", AccountType.CASH, 0)
         fx.accounts.archive(archived.id)
+        fx.accounts.create("保險", AccountType.CASH, 0) // created last, sorts first
         val m = opened()
 
-        assertEquals(setOf("現金", "活存"), labels(m.accountOptions).toSet())
-        assertEquals(labels(m.accountOptions).sortedBy { it.lowercase() }, labels(m.accountOptions))
-        assertTrue(labels(m.accountOptions).none { it.contains("舊錢包") })
+        assertEquals(listOf("保險", "活存", "現金"), labels(m.accountOptions))
     }
 
     @Test
@@ -451,6 +470,8 @@ class RecurringFormModelTest {
         val old = fx.accounts.create("舊錢包", AccountType.CASH, 0)
         val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow).copy(accountId = old.id))
         fx.accounts.archive(old.id)
+        val other = fx.accounts.create("另一舊帳戶", AccountType.CASH, 0)
+        fx.accounts.archive(other.id)
         val m = opened(rule.id)
 
         assertEquals(old.id, m.state.form.accountId)
@@ -506,6 +527,8 @@ class RecurringFormModelTest {
         val old = fx.categories.add(CategoryType.EXPENSE, "舊分類")
         val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow).copy(categoryId = old.id))
         fx.categories.disable(old.id)
+        val other = fx.categories.add(CategoryType.EXPENSE, "另一舊分類")
+        fx.categories.disable(other.id)
         val m = opened(rule.id)
 
         assertEquals(old.id, m.state.form.categoryId)
@@ -514,7 +537,7 @@ class RecurringFormModelTest {
             "此規則在啟用此分類或改選其他分類前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄",
             m.categoryHint,
         )
-        assertTrue(m.categoryOptions.map { it.id }.containsAll(listOf(fx.food.id, old.id)))
+        assertEquals(setOf(fx.food.id, old.id), m.categoryOptions.map { it.id }.toSet())
         assertNull(m.noCategoriesHint)
 
         m.selectCategory(fx.food.id)
@@ -936,12 +959,7 @@ class RecurringFormModelTest {
     @Test
     fun aTargetAccountArchivedBeforeTheSaveClearsTheTargetField() {
         val m = opened()
-        m.setType(TransactionType.TRANSFER)
-        m.setAmount("500")
-        m.selectAccount(fx.bank.id)
-        m.selectToAccount(fx.cash.id)
-        m.selectPeriod(RecurringPeriod.WEEKLY)
-        m.selectStartDate(tomorrow)
+        m.fillTransfer(start = tomorrow)
         fx.accounts.archive(fx.cash.id)
 
         assertEquals(
@@ -955,12 +973,7 @@ class RecurringFormModelTest {
     @Test
     fun whenBothAccountsAreArchivedTheSourceIsReportedFirst() {
         val m = opened()
-        m.setType(TransactionType.TRANSFER)
-        m.setAmount("500")
-        m.selectAccount(fx.bank.id)
-        m.selectToAccount(fx.cash.id)
-        m.selectPeriod(RecurringPeriod.WEEKLY)
-        m.selectStartDate(tomorrow)
+        m.fillTransfer(start = tomorrow)
         fx.accounts.archive(fx.cash.id)
         fx.accounts.archive(fx.bank.id)
 
@@ -1080,12 +1093,7 @@ class RecurringFormModelTest {
         assertTrue(income.saveNow() is RecurringSaveOutcome.Saved)
 
         val transfer = opened()
-        transfer.setType(TransactionType.TRANSFER)
-        transfer.setAmount("1000")
-        transfer.selectAccount(fx.bank.id)
-        transfer.selectToAccount(fx.cash.id)
-        transfer.selectPeriod(RecurringPeriod.YEARLY)
-        transfer.selectStartDate(tomorrow)
+        transfer.fillTransfer(start = tomorrow, amount = "1000", period = RecurringPeriod.YEARLY)
         assertTrue(transfer.saveNow() is RecurringSaveOutcome.Saved)
 
         val saved = fx.ruleRepo.getAll()
@@ -1186,6 +1194,66 @@ class RecurringFormModelTest {
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), m.saveNow())
         assertEquals(src.id, fx.ruleRepo.get(rule.id)!!.accountId)
+    }
+
+    @Test
+    fun anEditedTransferWithAnArchivedTargetSavesWithoutChangingIt() {
+        val dst = fx.accounts.create("舊轉入", AccountType.CASH, 0)
+        val rule = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(toAccountId = dst.id))
+        fx.accounts.archive(dst.id)
+        val m = opened(rule.id)
+        m.setAmount("1500")
+
+        assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), m.saveNow())
+        assertEquals(dst.id, fx.ruleRepo.get(rule.id)!!.toAccountId)
+        assertTrue(fx.records().isEmpty())
+    }
+
+    @Test
+    fun theArchivedTargetOfATransferRuleIsNotAnOptionOfTheSourceField() {
+        val dst = fx.accounts.create("舊轉入", AccountType.CASH, 0)
+        val rule = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(toAccountId = dst.id))
+        fx.accounts.archive(dst.id)
+        val m = opened(rule.id)
+
+        assertEquals(setOf(fx.bank.id, fx.cash.id), m.accountOptions.map { it.id }.toSet())
+        assertEquals(setOf(dst.id, fx.cash.id), m.toAccountOptions.map { it.id }.toSet())
+
+        m.selectAccount(dst.id)
+
+        assertEquals(fx.bank.id, m.state.form.accountId)
+        assertEquals(dst.id, m.state.form.toAccountId)
+    }
+
+    @Test
+    fun theArchivedSourceOfATransferRuleIsNotAnOptionOfTheTargetField() {
+        val src = fx.accounts.create("舊轉出", AccountType.CASH, 0)
+        val rule = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(accountId = src.id))
+        fx.accounts.archive(src.id)
+        val m = opened(rule.id)
+
+        assertEquals(setOf(src.id, fx.bank.id, fx.cash.id), m.accountOptions.map { it.id }.toSet())
+        assertEquals(setOf(fx.bank.id, fx.cash.id), m.toAccountOptions.map { it.id }.toSet())
+
+        m.selectAccount(fx.bank.id)
+
+        assertEquals(setOf(fx.cash.id), m.toAccountOptions.map { it.id }.toSet())
+    }
+
+    @Test
+    fun anArchivedOwnSourceAccountPickedAsTheTargetIsRefusedAtSave() {
+        val dst = fx.accounts.create("舊轉入", AccountType.CASH, 0)
+        val rule = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(toAccountId = dst.id))
+        fx.accounts.archive(dst.id)
+        val m = opened(rule.id)
+        m.selectAccount(fx.cash.id)
+        m.selectToAccount(fx.bank.id)
+        fx.accounts.archive(fx.bank.id)
+
+        assertEquals(
+            RecurringSaveOutcome.Stay("儲存失敗，帳戶(活存)已封存，請重新選擇。", setOf(RecurringField.ToAccount)),
+            m.saveNow(),
+        )
     }
 
     @Test

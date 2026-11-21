@@ -120,7 +120,7 @@ class RecurringFormModel(
     )
         private set
 
-    val title: String get() = if (editId == null) "新增週期紀錄" else "編輯週期紀錄"
+    val title: String get() = titleFor(editId)
 
     // Entry
 
@@ -215,13 +215,18 @@ class RecurringFormModel(
 
     private val ownAccountIds: Set<String> get() = setOfNotNull(original?.accountId, original?.toAccountId)
 
-    /** The active accounts, and the archived accounts that the edited rule already uses (with the archived mark). */
+    /** The active accounts, and the archived source account that the edited rule already uses (with the archived mark). */
     val accountOptions: List<RecurringOption>
-        get() = snapshot?.accounts.orEmpty().filter { !it.archived || it.id in ownAccountIds }.map { accountOption(it) }
+        get() = snapshot?.accounts.orEmpty().filter { !it.archived || it.id == original?.accountId }.map { accountOption(it) }
 
-    /** The options of the target of a transfer: the same list without the chosen source. */
+    /**
+     * The options of the target of a transfer: the active accounts and the archived target account that the edited
+     * rule already uses, without the chosen source.
+     */
     val toAccountOptions: List<RecurringOption>
-        get() = accountOptions.filter { it.id != state.form.accountId }
+        get() = snapshot?.accounts.orEmpty()
+            .filter { (!it.archived || it.id == original?.toAccountId) && it.id != state.form.accountId }
+            .map { accountOption(it) }
 
     /** The enabled categories of the type, and the disabled category that the edited rule already uses. */
     val categoryOptions: List<RecurringOption>
@@ -332,7 +337,7 @@ class RecurringFormModel(
         if (form.amountText.isBlank()) {
             markMissing(RecurringField.Amount, "請輸入金額")
         } else {
-            amountError(form.amountText)?.let { messages[RecurringField.Amount] = it }
+            amountTextError(form.amountText)?.let { messages[RecurringField.Amount] = it }
         }
         if (form.accountId == null) markMissing(RecurringField.Account, if (transfer) "請選擇轉出帳戶" else "請選擇帳戶")
         if (transfer && form.toAccountId == null) markMissing(RecurringField.ToAccount, "請選擇轉入帳戶")
@@ -397,7 +402,7 @@ class RecurringFormModel(
             val transfer = form.type == TransactionType.TRANSFER
             val draft = RecurringRuleDraft(
                 type = form.type,
-                amount = parseAmount(form.amountText) ?: return saveFailedOutcome(),
+                amount = parseAmountText(form.amountText) ?: return saveFailedOutcome(),
                 accountId = form.accountId,
                 toAccountId = form.toAccountId.takeIf { transfer },
                 categoryId = form.categoryId.takeIf { !transfer },
@@ -440,12 +445,13 @@ class RecurringFormModel(
     }
 
     private fun archivedAccountOutcome(form: RecurringForm, stored: RecurringRule?): RecurringSaveOutcome.Stay? {
-        val own = setOfNotNull(stored?.accountId, stored?.toAccountId)
-        val chosen = listOf(RecurringField.Account to form.accountId) +
-            listOf(RecurringField.ToAccount to form.toAccountId).filter { form.type == TransactionType.TRANSFER }
-        for ((field, id) in chosen) {
+        // Each field keeps only its own stored account: the archived source is not a free choice for the target.
+        val chosen = listOf(Triple(RecurringField.Account, form.accountId, stored?.accountId)) +
+            listOf(Triple(RecurringField.ToAccount, form.toAccountId, stored?.toAccountId))
+                .filter { form.type == TransactionType.TRANSFER }
+        for ((field, id, own) in chosen) {
             val account = id?.let(accounts::get) ?: continue
-            if (account.archived && id !in own) {
+            if (account.archived && id != own) {
                 return RecurringSaveOutcome.Stay("儲存失敗，帳戶(${account.name})已封存，請重新選擇。", setOf(field))
             }
         }
@@ -490,19 +496,6 @@ class RecurringFormModel(
     private fun categoryOption(category: Category) =
         RecurringOption(category.id, if (category.enabled) category.name else "${category.name}（已停用）")
 
-    private fun amountError(text: String): String? {
-        val digits = text.trim().replace(",", "")
-        if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return AMOUNT_NOT_INTEGER
-        val value = digits.toLongOrNull()
-        return when {
-            value == null || value > MAX_AMOUNT -> "金額不可超過 999,999,999。"
-            value < 1 -> AMOUNT_NOT_INTEGER
-            else -> null
-        }
-    }
-
-    private fun parseAmount(text: String): Long? = text.trim().replace(",", "").toLongOrNull()
-
     companion object {
         const val DISCARD_TITLE = "捨棄變更"
         const val DISCARD_BODY = "尚有未儲存的變更，是否確認離開？"
@@ -512,13 +505,14 @@ class RecurringFormModel(
         const val SAVE_FAILED_MESSAGE = "儲存失敗，請重新操作。"
         private const val RULE_GONE_ON_EDIT = "編輯失敗，此週期紀錄規則已不存在。"
         private const val RULE_GONE_ON_SAVE = "儲存失敗，此週期紀錄規則已不存在。"
-        private const val AMOUNT_NOT_INTEGER = "金額須為大於 0 的整數。"
-        private const val MAX_AMOUNT = 999_999_999L
 
         private const val NO_ACCOUNTS_HINT = "尚無可用帳戶，請先新增帳戶。"
         private const val NO_CATEGORIES_HINT = "尚無可用分類，請先新增分類。"
         private const val ARCHIVED_ACCOUNT_HINT = "此規則在還原此帳戶或改選其他帳戶前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
         private const val DISABLED_CATEGORY_HINT = "此規則在啟用此分類或改選其他分類前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
+
+        /** The page title for an add (null) or an edit form; the screen needs it before the model exists. */
+        fun titleFor(editId: String?): String = if (editId == null) "新增週期紀錄" else "編輯週期紀錄"
 
         fun periodLabel(period: RecurringPeriod): String = when (period) {
             RecurringPeriod.DAILY -> "每日"
