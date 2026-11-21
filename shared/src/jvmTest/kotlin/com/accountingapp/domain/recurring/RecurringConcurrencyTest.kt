@@ -85,6 +85,21 @@ class RecurringConcurrencyTest {
         assertEquals(3, f.records().size)
     }
 
+    @Test
+    fun aSecondCatchUpRequestOnAnotherThreadStartsNoRunAndTheRecordsAndBalanceAreOnceEach() {
+        f.today = date(2027, 3, 8)
+        f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 3, 8)), f.today)
+
+        val (first, second) = catchUpWithUserWrite(date(2027, 3, 10)) { f.recurring.catchUp(date(2027, 3, 10)) }
+
+        assertEquals(CatchUpResult.Done(2), first)
+        assertEquals(CatchUpResult.AlreadyRunning, second)
+        assertEquals(listOf(date(2027, 3, 8), date(2027, 3, 9), date(2027, 3, 10)), f.recordDates())
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
+        assertEquals(CatchUpResult.Done(0), f.recurring.catchUp(date(2027, 3, 10)))
+        assertEquals(3, f.records().size)
+    }
+
     private companion object {
         const val WINDOW_MS = 1_000L
     }

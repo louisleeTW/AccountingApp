@@ -4,6 +4,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -19,10 +20,13 @@ class FlakyTransactionRepository(private val delegate: TransactionRepository) : 
     var saveCount = 0
     var onSave: () -> Unit = {}
 
+    /** Fails the save of a record that this test accepts, for example the record of one rule. */
+    var failWhen: (Transaction) -> Boolean = { false }
+
     override fun save(transaction: Transaction) {
         saveCount++
         onSave()
-        if (failOnSave) throw IllegalStateException("write failed")
+        if (failOnSave || failWhen(transaction)) throw IllegalStateException("write failed")
         delegate.save(transaction)
     }
 }
@@ -36,6 +40,7 @@ class RecurringFixture {
     val transactionRepo = FlakyTransactionRepository(InMemoryTransactionRepository())
     val ruleRepo = InMemoryRecurringRuleRepository(transactionRepo)
     val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    val balances = BalanceService(accountRepo, transactionRepo)
     val recurring = RecurringService(ruleRepo, transactions, accountRepo, categoryRepo)
     val accounts = AccountService(accountRepo, beforeUnarchive = { recurring.onAccountRestored(it, today) })
     val categories = CategoryService(categoryRepo, beforeEnable = { recurring.onCategoryEnabled(it, today) })
@@ -48,11 +53,19 @@ class RecurringFixture {
     fun expense(period: RecurringPeriod, start: CalendarDate, amount: Long = 100, note: String = "") =
         RecurringRuleDraft(TransactionType.EXPENSE, amount, bank.id, null, food.id, period, start, note)
 
-    fun income(period: RecurringPeriod, start: CalendarDate, amount: Long = 50_000) =
-        RecurringRuleDraft(TransactionType.INCOME, amount, bank.id, null, salary.id, period, start, "")
+    fun income(period: RecurringPeriod, start: CalendarDate, amount: Long = 50_000, note: String = "") =
+        RecurringRuleDraft(TransactionType.INCOME, amount, bank.id, null, salary.id, period, start, note)
 
-    fun transfer(period: RecurringPeriod, start: CalendarDate, amount: Long = 1_000) =
-        RecurringRuleDraft(TransactionType.TRANSFER, amount, bank.id, cash.id, null, period, start, "")
+    fun transfer(period: RecurringPeriod, start: CalendarDate, amount: Long = 1_000, note: String = "") =
+        RecurringRuleDraft(TransactionType.TRANSFER, amount, bank.id, cash.id, null, period, start, note)
+
+    fun balanceOf(accountId: String): Long = balances.balanceOf(accountId)
+
+    /** The warning state of an account: it has a lower limit and its balance is below it. */
+    fun isBelowMinimumBalance(accountId: String): Boolean {
+        val limit = accountRepo.get(accountId)!!.minimumBalance ?: return false
+        return balanceOf(accountId) < limit
+    }
 
     fun records(): List<Transaction> =
         transactionRepo.getAll().sortedWith(compareBy<Transaction> { it.date }.thenBy { it.createdOrder })

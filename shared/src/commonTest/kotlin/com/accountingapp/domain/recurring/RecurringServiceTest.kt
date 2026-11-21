@@ -3,6 +3,9 @@ package com.accountingapp.domain.recurring
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
@@ -647,5 +650,234 @@ class RecurringServiceTest {
         f.transactionRepo.failOnSave = false
 
         assertEquals(CatchUpResult.Done(2), catchUp(date(2027, 3, 2)))
+    }
+
+    // ---- records and balances of the QA cases (the balance follows every generated, kept, or removed record) ----
+
+    @Test
+    fun catchUpGeneratesExpenseAndIncomeRecordsWithTheRuleValuesAndTheBalanceFollows() {
+        f.today = date(2027, 3, 8)
+        f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 3, 8), 120, "早餐"), f.today)
+        f.recurring.create(f.income(RecurringPeriod.WEEKLY, date(2027, 3, 8), 500, "零用錢"), f.today)
+
+        val result = catchUp(date(2027, 3, 10))
+
+        assertEquals(CatchUpResult.Done(2), result)
+        val expenses = f.records().filter { it.type == TransactionType.EXPENSE }
+        val incomes = f.records().filter { it.type == TransactionType.INCOME }
+        assertEquals(listOf(date(2027, 3, 8), date(2027, 3, 9), date(2027, 3, 10)), expenses.map { it.date })
+        assertTrue(expenses.all { it.amount == 120L && it.accountId == f.bank.id && it.categoryId == f.food.id })
+        assertTrue(expenses.all { it.note == "早餐" && it.recurring && it.toAccountId == null })
+        assertEquals(1, incomes.size)
+        assertEquals(date(2027, 3, 8), incomes.single().date)
+        assertEquals(500L, incomes.single().amount)
+        assertEquals(f.bank.id, incomes.single().accountId)
+        assertEquals(f.salary.id, incomes.single().categoryId)
+        assertEquals("零用錢", incomes.single().note)
+        assertTrue(incomes.single().recurring)
+        assertEquals(10_140L, f.balanceOf(f.bank.id))
+        assertEquals(CatchUpResult.Done(0), catchUp(date(2027, 3, 10)))
+        assertEquals(4, f.records().size)
+        assertEquals(10_140L, f.balanceOf(f.bank.id))
+    }
+
+    @Test
+    fun transferRuleGeneratesTransfersWithBothAccountsNoCategoryAndBothBalancesFollow() {
+        f.today = date(2027, 4, 1)
+        f.recurring.create(f.transfer(RecurringPeriod.MONTHLY, date(2027, 4, 1), 1_000, "存錢"), f.today)
+
+        assertEquals(CatchUpResult.Done(1), catchUp(date(2027, 5, 1)))
+
+        val records = f.records()
+        assertEquals(listOf(date(2027, 4, 1), date(2027, 5, 1)), records.map { it.date })
+        assertTrue(records.all { it.type == TransactionType.TRANSFER && it.amount == 1_000L })
+        assertTrue(records.all { it.accountId == f.bank.id && it.toAccountId == f.cash.id })
+        assertTrue(records.all { it.categoryId == null && it.note == "存錢" && it.recurring })
+        assertEquals(8_000L, f.balanceOf(f.bank.id))
+        assertEquals(4_000L, f.balanceOf(f.cash.id))
+    }
+
+    @Test
+    fun saveOnTheStartDateWithADisabledCategoryOrAnArchivedAccountGeneratesNothingAndRestoreOrEnableAddsNothing() {
+        val transport = f.categories.add(CategoryType.EXPENSE, "交通")
+        f.today = date(2027, 6, 1)
+        val ruleA = f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 6, 12), 60), f.today).rule
+        val draftB = RecurringRuleDraft(
+            TransactionType.EXPENSE, 40, f.cash.id, null, transport.id, RecurringPeriod.DAILY, date(2027, 6, 12), "",
+        )
+        val ruleB = f.recurring.create(draftB, f.today).rule
+        f.accounts.archive(f.bank.id)
+        f.categories.disable(transport.id)
+        f.today = date(2027, 6, 12)
+
+        val savedA = f.recurring.update(ruleA.id, f.expense(RecurringPeriod.DAILY, date(2027, 6, 12), 60, "測試"), f.today)
+        val savedB = f.recurring.update(ruleB.id, draftB.copy(note = "測試"), f.today)
+
+        assertEquals(0, savedA.generated)
+        assertEquals(0, savedB.generated)
+        assertTrue(f.records().isEmpty())
+        f.accounts.unarchive(f.bank.id)
+        f.categories.enable(transport.id)
+        assertTrue(f.records().isEmpty())
+        assertEquals(CatchUpResult.Done(2), catchUp(date(2027, 6, 12)))
+        val records = f.records()
+        assertEquals(listOf(date(2027, 6, 12), date(2027, 6, 12)), records.map { it.date })
+        val generatedA = records.single { it.accountId == f.bank.id }
+        val generatedB = records.single { it.accountId == f.cash.id }
+        assertEquals(60L, generatedA.amount)
+        assertEquals(f.food.id, generatedA.categoryId)
+        assertEquals(40L, generatedB.amount)
+        assertEquals(transport.id, generatedB.categoryId)
+    }
+
+    @Test
+    fun enablingTheCategoryAddsNoRecordAndTheCatchUpsAfterItGenerateOneRecordEach() {
+        f.today = date(2027, 6, 1)
+        f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 6, 1)), f.today)
+        assertEquals(CatchUpResult.Done(2), catchUp(date(2027, 6, 3)))
+        f.categories.disable(f.food.id)
+        assertEquals(CatchUpResult.Done(0), catchUp(date(2027, 6, 7)))
+
+        f.today = date(2027, 6, 8)
+        f.categories.enable(f.food.id)
+
+        assertEquals(listOf(date(2027, 6, 1), date(2027, 6, 2), date(2027, 6, 3)), f.recordDates())
+        assertEquals(CatchUpResult.Done(1), catchUp(date(2027, 6, 8)))
+        assertEquals(CatchUpResult.Done(1), catchUp(date(2027, 6, 9)))
+        assertEquals(
+            listOf(date(2027, 6, 1), date(2027, 6, 2), date(2027, 6, 3), date(2027, 6, 8), date(2027, 6, 9)),
+            f.recordDates(),
+        )
+    }
+
+    @Test
+    fun deletedRuleKeepsItsRecordsWithTheirValuesAndBalanceAndKeptRecordsCanBeEditedAndDeleted() {
+        f.today = date(2027, 9, 1)
+        val rule = f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 9, 1), 100, "早餐"), f.today).rule
+        catchUp(date(2027, 9, 3))
+
+        f.recurring.delete(rule.id)
+
+        val kept = f.records()
+        assertEquals(listOf(date(2027, 9, 1), date(2027, 9, 2), date(2027, 9, 3)), kept.map { it.date })
+        assertTrue(kept.all { it.recurring && it.amount == 100L && it.accountId == f.bank.id })
+        assertTrue(kept.all { it.categoryId == f.food.id && it.note == "早餐" })
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
+        val second = kept[1]
+        f.transactions.edit(
+            second.id,
+            TransactionDraft(second.type, second.date, second.amount, second.accountId, null, second.categoryId, "改過"),
+        )
+        f.transactions.delete(kept[2].id)
+        assertEquals(listOf("早餐", "改過"), f.records().map { it.note })
+        assertEquals(9_800L, f.balanceOf(f.bank.id))
+        assertEquals(CatchUpResult.Done(0), catchUp(date(2027, 9, 5)))
+        assertEquals(2, f.records().size)
+        assertEquals(9_800L, f.balanceOf(f.bank.id))
+    }
+
+    @Test
+    fun failedRunKeepsTheEarlierRecordsAndBalancesAndTheNextRunGeneratesTheMissingOnes() {
+        f.today = date(2027, 10, 1)
+        val ruleA = f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 10, 1), 100), f.today).rule
+        val draftB = RecurringRuleDraft(
+            TransactionType.INCOME, 30, f.cash.id, null, f.salary.id, RecurringPeriod.DAILY, date(2027, 10, 1), "",
+        )
+        f.recurring.create(draftB, f.today)
+        f.transactionRepo.failWhen = { it.accountId == f.cash.id && it.date > date(2027, 10, 1) }
+
+        val failed = catchUp(date(2027, 10, 3))
+
+        assertEquals(CatchUpResult.Failed, failed)
+        assertEquals(listOf(date(2027, 10, 1), date(2027, 10, 1)), f.recordDates())
+        assertEquals(setOf(f.bank.id, f.cash.id), f.records().map { it.accountId }.toSet())
+        assertEquals(9_900L, f.balanceOf(f.bank.id))
+        assertEquals(2_030L, f.balanceOf(f.cash.id))
+        assertEquals(date(2027, 10, 1), f.recurring.get(ruleA.id)!!.lastProcessedDue)
+        f.transactionRepo.failWhen = { false }
+
+        assertEquals(CatchUpResult.Done(4), catchUp(date(2027, 10, 3)))
+
+        assertEquals(6, f.records().size)
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
+        assertEquals(2_090L, f.balanceOf(f.cash.id))
+    }
+
+    @Test
+    fun generatedRecordsNeedNoConfirmationWhenTheBalanceFallsBelowTheLowerLimit() {
+        val lowAccount = f.accounts.create("低額戶", AccountType.CURRENT, 1_000, minimumBalance = 800)
+        f.today = date(2027, 11, 1)
+        val draft = RecurringRuleDraft(
+            TransactionType.EXPENSE, 300, lowAccount.id, null, f.food.id, RecurringPeriod.DAILY, date(2027, 11, 1), "",
+        )
+        assertFalse(f.isBelowMinimumBalance(lowAccount.id))
+
+        val saved = f.recurring.create(draft, f.today)
+
+        assertEquals(1, saved.generated)
+        assertEquals(listOf(date(2027, 11, 1)), f.recordDates())
+        assertEquals(700L, f.balanceOf(lowAccount.id))
+        assertTrue(f.isBelowMinimumBalance(lowAccount.id))
+        assertEquals(CatchUpResult.Done(1), catchUp(date(2027, 11, 2)))
+        assertEquals(listOf(date(2027, 11, 1), date(2027, 11, 2)), f.recordDates())
+        assertEquals(400L, f.balanceOf(lowAccount.id))
+        assertTrue(f.isBelowMinimumBalance(lowAccount.id))
+    }
+
+    @Test
+    fun renamedAccountKeepsItsRuleAndTheLaterRecordsAndBalanceUseTheNewName() {
+        f.today = date(2027, 12, 1)
+        val rule = f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 12, 1)), f.today).rule
+        f.today = date(2027, 12, 2)
+
+        f.accounts.update(f.bank.id, "薪轉戶", 10_000)
+
+        val kept = f.recurring.get(rule.id)!!
+        assertEquals(f.bank.id, kept.accountId)
+        assertEquals("薪轉戶", f.accountRepo.get(kept.accountId)!!.name)
+        assertEquals(CatchUpResult.Done(2), catchUp(date(2027, 12, 3)))
+        assertEquals(listOf(date(2027, 12, 1), date(2027, 12, 2), date(2027, 12, 3)), f.recordDates())
+        assertTrue(f.records().all { it.accountId == f.bank.id })
+        assertEquals(setOf("薪轉戶"), f.records().map { f.accountRepo.get(it.accountId)!!.name }.toSet())
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
+    }
+
+    @Test
+    fun longGapGivesOneRecordForEachDayWithNoGapNoDuplicateAndTheBalanceFollows() {
+        f.today = date(2026, 1, 1)
+        val saved = f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2026, 1, 1), 10), f.today)
+
+        val result = catchUp(date(2027, 3, 10))
+
+        assertEquals(1, saved.generated)
+        assertEquals(CatchUpResult.Done(433), result)
+        val months = (1..12).map { 2026 to it } + (1..3).map { 2027 to it }
+        val expectedDays = months.flatMap { (year, month) ->
+            (1..YearMonth(year, month).lengthInDays()).map { date(year, month, it) }
+        }.filter { it <= date(2027, 3, 10) }
+        assertEquals(434, expectedDays.size)
+        assertEquals(expectedDays, f.recordDates())
+        assertEquals(5_660L, f.balanceOf(f.bank.id))
+    }
+
+    @Test
+    fun aCatchUpRequestedDuringARunGivesNoSecondRunAndTheRecordsAndBalanceAreOnceEach() {
+        f.today = date(2027, 3, 8)
+        f.recurring.create(f.expense(RecurringPeriod.DAILY, date(2027, 3, 8)), f.today)
+        var second: CatchUpResult? = null
+        f.transactionRepo.onSave = {
+            if (second == null) second = f.recurring.catchUp(date(2027, 3, 10))
+        }
+
+        val first = catchUp(date(2027, 3, 10))
+
+        assertEquals(CatchUpResult.AlreadyRunning, second)
+        assertEquals(CatchUpResult.Done(2), first)
+        assertEquals(listOf(date(2027, 3, 8), date(2027, 3, 9), date(2027, 3, 10)), f.recordDates())
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
+        f.transactionRepo.onSave = {}
+        assertEquals(CatchUpResult.Done(0), catchUp(date(2027, 3, 10)))
+        assertEquals(3, f.records().size)
+        assertEquals(9_700L, f.balanceOf(f.bank.id))
     }
 }
