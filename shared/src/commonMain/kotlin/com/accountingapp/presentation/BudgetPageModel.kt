@@ -61,17 +61,26 @@ data class BudgetDialog(
 
     val scopeNote: String get() = "此變更也會套用到之後沒有自己金額的月份"
 
-    /** The field's text when the dialog opens: the amount in effect, or `-` when there is no limit (frame 分類不設限). */
-    val fieldText: String get() = if (defaultText == NO_LIMIT_FIELD_TEXT) NO_LIMIT_FIELD_TEXT else amountText
+    /** True when the target has no budget in effect (frame 分類不設限). */
+    val hasNoBudget: Boolean get() = defaultText == NO_LIMIT_DISPLAY
 }
 
-/** What the set budget dialog shows: the target, the amount field's [text], and whether a save is running. */
+/**
+ * What the set budget dialog shows: the target, the amount field's [text], and whether a save is running.
+ * [text] is what the user typed (or the amount in effect at open), so the amount rule checks only it. The `-` of a
+ * target with no budget is not text: it is [displayText], a display of the empty value.
+ */
 data class BudgetDialogState(
     val dialog: BudgetDialog,
     val text: String,
     /** True from the click on 儲存 or 不設限 until the write ends: the dialog shows the saving mask and every control is off. */
     val saving: Boolean,
+    /** False at open, true after the first [BudgetPageModel.editAmount]. */
+    val edited: Boolean = false,
 ) {
+    /** What the field displays: `-` for the untouched empty field of a target with no budget (with or without focus), else [text]. */
+    val displayText: String get() = if (!edited && dialog.hasNoBudget && text.isEmpty()) NO_LIMIT_DISPLAY else text
+
     /** The placeholder of the empty field. */
     val placeholder: String get() = "請輸入預算金額"
 
@@ -108,14 +117,14 @@ sealed class BudgetAmountInput {
 
 private fun YearMonth.text() = "${year.toString().padStart(4, '0')}/${month.toString().padStart(2, '0')}"
 
-private const val NO_LIMIT_FIELD_TEXT = "-"
+private const val NO_LIMIT_DISPLAY = "-"
 private const val BUDGET_AMOUNT_ERROR = "預算金額須為 1 至 999,999,999 的整數。"
 private val digitsOnly = Regex("""\d+""")
 
-/** The amount field of the dialog: blank (or the `-` of a no-limit target) is empty; anything but an integer from 1 to 999,999,999 is invalid. */
+/** The amount field of the dialog: blank is empty; anything but an integer from 1 to 999,999,999 is invalid. */
 fun parseBudgetAmount(text: String): BudgetAmountInput {
     val trimmed = text.trim()
-    if (trimmed.isEmpty() || trimmed == NO_LIMIT_FIELD_TEXT) return BudgetAmountInput.Empty
+    if (trimmed.isEmpty()) return BudgetAmountInput.Empty
     if (!digitsOnly.matches(trimmed)) return BudgetAmountInput.Invalid
     val amount = trimmed.toLongOrNull() ?: return BudgetAmountInput.Invalid
     return if (amount in 1..Amounts.MAX_INPUT) BudgetAmountInput.Valid(amount) else BudgetAmountInput.Invalid
@@ -195,14 +204,13 @@ class BudgetPageModel(
     }
 
     /**
-     * The user typed [typed] in the amount field. While the field holds the `-` of a no-limit target, a typed `-` is
-     * dropped, so typing replaces the dash. Does nothing without an open dialog, or while a save runs.
+     * The user typed [typed] in the amount field. The text is kept as typed: a `-` is an invalid amount, whatever
+     * the target. Does nothing without an open dialog, or while a save runs.
      */
     fun editAmount(typed: String): BudgetDialogState? {
         val current = dialogState ?: return null
         if (current.saving) return current
-        val text = if (current.text == NO_LIMIT_FIELD_TEXT) typed.replace("-", "") else typed
-        return current.copy(text = text).also { dialogState = it }
+        return current.copy(text = typed, edited = true).also { dialogState = it }
     }
 
     /** 取消: the dialog closes; the budgets and the page stay as they are. */
@@ -251,9 +259,9 @@ class BudgetPageModel(
                 month = month,
                 name = name,
                 amountText = amount?.toString() ?: "",
-                defaultText = amount?.let(::grouped) ?: NO_LIMIT_FIELD_TEXT,
+                defaultText = amount?.let(::grouped) ?: NO_LIMIT_DISPLAY,
             )
-            dialogState = BudgetDialogState(dialog, dialog.fieldText, saving = false)
+            dialogState = BudgetDialogState(dialog, dialog.amountText, saving = false)
             BudgetTapResult.OpenDialog(dialog)
         } catch (e: Exception) {
             reject(month, stateMessage(target, e) ?: SAVE_FAILURE)

@@ -334,6 +334,7 @@ private fun BudgetDialogView(
             placeholder = dialog.placeholder,
             error = dialog.error,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            emptyDisplay = dialog.displayText.takeIf { dialog.text.isEmpty() && it.isNotEmpty() },
         )
         SecondaryText(dialog.dialog.scopeNote)
     }

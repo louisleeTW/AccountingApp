@@ -40,6 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -62,10 +66,13 @@ fun FormTextField(
     /** Hint under the field. A validation message replaces it. */
     helper: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    /** Shown in place of an empty value, with or without focus. It is a display only: it is never the field text. */
+    emptyDisplay: String? = null,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
+        visualTransformation = emptyDisplay?.let { EmptyValueDisplay(it) } ?: VisualTransformation.None,
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         isError = error != null,
@@ -76,6 +83,19 @@ fun FormTextField(
         colors = fieldColors(),
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/** Draws [display] for an empty value. The cursor stays at the start, and typing replaces the display. */
+internal class EmptyValueDisplay(private val display: String) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (text.isNotEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val shown = AnnotatedString(display)
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = 0
+            override fun transformedToOriginal(offset: Int) = 0
+        }
+        return TransformedText(shown, mapping)
+    }
 }
 
 @Composable

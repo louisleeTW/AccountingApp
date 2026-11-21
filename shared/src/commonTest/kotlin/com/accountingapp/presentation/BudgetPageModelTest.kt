@@ -427,7 +427,7 @@ class BudgetPageModelTest {
     }
 
     @Test
-    fun fieldOfAnUnlimitedTargetHoldsTheDashFromTheStartAndOtherFieldsHoldTheirAmount() {
+    fun fieldOfAnUnlimitedTargetIsEmptyButDisplaysTheDashFromTheStartAndOtherFieldsHoldTheirAmount() {
         val example = calculationExample()
         model.load()
 
@@ -437,35 +437,72 @@ class BudgetPageModelTest {
         val unlimitedState = assertNotNull(model.dialogState)
 
         assertEquals("8000", withBudgetState.text)
+        assertEquals("8000", withBudgetState.displayText)
         assertEquals(withBudget, withBudgetState.dialog)
         assertTrue(withBudgetState.canSave)
-        assertEquals("-", unlimitedState.text)
+        // The dash is only what the field displays; the typed text is empty.
+        assertEquals("", unlimitedState.text)
+        assertEquals("-", unlimitedState.displayText)
         assertEquals(unlimited, unlimitedState.dialog)
         assertFalse(unlimitedState.saving)
-        // Save is disabled, and the dash shows no red box.
+        // Save is disabled, and the untouched dash shows no red box.
         assertFalse(unlimitedState.canSave)
         assertNull(unlimitedState.error)
         assertEquals("請輸入預算金額", unlimitedState.placeholder)
     }
 
     @Test
-    fun typingOverTheDashReplacesItAndClearingTheFieldShowsThePromptWithoutTheDash() {
+    fun typingOverTheDisplayedDashReplacesItAndClearingTheFieldShowsThePromptWithoutTheDash() {
         val example = calculationExample()
         model.load()
         model.tapCategory(example.traffic.id)
 
-        val typed = assertNotNull(model.editAmount("-5"))
+        val typed = assertNotNull(model.editAmount("5"))
         val more = assertNotNull(model.editAmount("500"))
         val cleared = assertNotNull(model.editAmount(""))
         val again = assertNotNull(model.editAmount("7"))
 
         assertEquals("5", typed.text)
+        assertEquals("5", typed.displayText)
         assertTrue(typed.canSave)
         assertEquals("500", more.text)
         assertEquals("", cleared.text)
+        assertEquals("", cleared.displayText)
         assertFalse(cleared.canSave)
         assertNull(cleared.error)
         assertEquals("7", again.text)
+    }
+
+    @Test
+    fun aDashTheUserTypesIsAnInvalidAmountWithTheRedBoxOnAnUnlimitedTargetAndOnATargetWithABudget() {
+        val example = calculationExample()
+        model.load()
+        model.tapCategory(example.traffic.id)
+
+        val onUnlimited = assertNotNull(model.editAmount("-"))
+        model.cancelDialog()
+        model.tapAccount(example.cash.id)
+        val onBudgeted = assertNotNull(model.editAmount("-"))
+
+        assertEquals("-", onUnlimited.text)
+        assertEquals("預算金額須為 1 至 999,999,999 的整數。", onUnlimited.error)
+        assertFalse(onUnlimited.canSave)
+        assertEquals("-", onUnlimited.displayText)
+        assertEquals("預算金額須為 1 至 999,999,999 的整數。", onBudgeted.error)
+        assertFalse(onBudgeted.canSave)
+    }
+
+    @Test
+    fun aMinusBeforeDigitsTypedOnAnUnlimitedTargetIsInvalid() {
+        val example = calculationExample()
+        model.load()
+        model.tapCategory(example.traffic.id)
+
+        val state = assertNotNull(model.editAmount("-5"))
+
+        assertEquals("-5", state.text)
+        assertEquals("預算金額須為 1 至 999,999,999 的整數。", state.error)
+        assertFalse(state.canSave)
     }
 
     @Test
@@ -481,9 +518,9 @@ class BudgetPageModelTest {
     }
 
     @Test
-    fun theDashAloneIsNotAnAmountAndShowsNoMessage() {
-        assertEquals(BudgetAmountInput.Empty, parseBudgetAmount("-"))
-        assertNull(budgetAmountError("-"))
+    fun theDashAloneIsAnInvalidAmountForTheAmountRule() {
+        assertEquals(BudgetAmountInput.Invalid, parseBudgetAmount("-"))
+        assertEquals("預算金額須為 1 至 999,999,999 的整數。", budgetAmountError("-"))
         assertFalse(canSaveBudget("-"))
     }
 
