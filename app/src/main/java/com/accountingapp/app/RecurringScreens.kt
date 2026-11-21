@@ -1,5 +1,6 @@
 package com.accountingapp.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +15,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,20 +39,33 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.systemToday
+import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.RecurringAction
+import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
+import com.accountingapp.presentation.RecurringCancelResult
 import com.accountingapp.presentation.RecurringDeleteDialog
 import com.accountingapp.presentation.RecurringEditResult
+import com.accountingapp.presentation.RecurringField
+import com.accountingapp.presentation.RecurringFormModel
+import com.accountingapp.presentation.RecurringLink
 import com.accountingapp.presentation.RecurringListModel
 import com.accountingapp.presentation.RecurringListState
+import com.accountingapp.presentation.RecurringOption
+import com.accountingapp.presentation.RecurringOptionsRead
 import com.accountingapp.presentation.RecurringRowItem
+import com.accountingapp.presentation.RecurringSaveOutcome
+import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -350,17 +368,266 @@ private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit
     }
 }
 
+
 /**
- * The page that stands in for the rule form (add and edit) until subtask 09 builds it. The back arrow and the system
- * back key return to the list.
+ * The add and edit form of a recurring rule. Every decision (field options, hints, messages, save scenarios, the
+ * discard dialog) comes from [RecurringFormModel]; this code draws its state and sends the taps to it.
+ *
+ * [onDone] leaves the form for the list with an optional message; [onLink] leaves it for the page of a link.
  */
 @Composable
-fun RecurringFormPlaceholder(editId: String?, onBack: () -> Unit) {
-    androidx.activity.compose.BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize()) {
-        PageTopBar(if (editId == null) "新增週期紀錄" else "編輯週期紀錄", onBack)
-        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-            Text("此頁面尚未提供", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+fun RecurringFormScreen(
+    app: AppContainer,
+    editId: String?,
+    onMessage: (String, Boolean) -> Unit,
+    onDone: (String?, Boolean) -> Unit,
+    onLink: (RecurringLink) -> Unit,
+) {
+    var model by remember { mutableStateOf<RecurringFormModel?>(null) }
+    // The model is a plain object: every change of it is followed by a new revision, which redraws the form.
+    var revision by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    fun changed() { revision++ }
+
+    suspend fun loadOptions(m: RecurringFormModel) {
+        val read = try {
+            app.db { m.readOptions() }
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            RecurringOptionsRead.Failed
         }
+        m.finishOptionsRead(read)
+        changed()
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            val m = app.db { RecurringFormModel(it.recurring, it.accounts, it.categories, ::systemToday, editId) }
+            m.open()
+            model = m
+            changed()
+            if (editId != null) {
+                val leave = m.finishRuleRead(app.db { m.readRule() })
+                if (leave != null) {
+                    onDone(leave, true)
+                    return@LaunchedEffect
+                }
+                changed()
+            }
+            loadOptions(m)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            // The database cannot open, so no form can show: return to the list with the query failure.
+            onDone(QUERY_FAILED_MESSAGE, true)
+        }
+    }
+
+    val m = model
+    @Suppress("UNUSED_EXPRESSION") revision
+    fun cancel() {
+        val current = model ?: return onDone(null, false)
+        when (current.tapCancel()) {
+            RecurringCancelResult.Leave -> onDone(null, false)
+            RecurringCancelResult.ShowDiscardDialog -> changed()
+            RecurringCancelResult.Ignored -> Unit
+        }
+    }
+    BackHandler { cancel() }
+
+    fun save() {
+        val current = model ?: return
+        val request = current.beginSave() ?: return
+        changed()
+        scope.launch {
+            val outcome = try {
+                app.db { current.performSave(request) }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                current.saveFailedOutcome()
+            }
+            when (val result = current.finishSave(outcome)) {
+                is RecurringSaveOutcome.Saved -> onDone(result.message, false)
+                is RecurringSaveOutcome.GoBack -> onDone(result.message, true)
+                is RecurringSaveOutcome.Stay -> {
+                    changed()
+                    onMessage(result.message, true)
+                }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar(m?.title ?: if (editId == null) "新增週期紀錄" else "編輯週期紀錄", onBack = ::cancel)
+        if (m == null || m.state.ruleLoading) {
+            Box(Modifier.fillMaxWidth().padding(16.dp)) {
+                TableMessageCard {
+                    CircularProgressIndicator()
+                    SecondaryText("載入中")
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    RecurringFormFields(
+                        m,
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        onChange = ::changed,
+                        onRetry = {
+                            if (m.tapRetry()) {
+                                changed()
+                                scope.launch { loadOptions(m) }
+                            }
+                        },
+                        onLink = { link -> link?.let(onLink) },
+                    )
+                    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(
+                            onClick = ::cancel,
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+                        ) { Text("取消") }
+                        Button(enabled = m.canSave, onClick = ::save, modifier = Modifier.weight(1f)) { Text("儲存") }
+                    }
+                }
+                if (m.state.saving) BusyScrim()
+            }
+            if (m.state.discardDialogOpen) {
+                DiscardDialog(
+                    onCancel = { m.cancelDiscard(); changed() },
+                    onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
+                )
+            }
+        }
+    }
+}
+
+/** The fields of the form, in the order of the frames. The state is read from [m]; every edit goes through it. */
+@Composable
+private fun RecurringFormFields(
+    m: RecurringFormModel,
+    modifier: Modifier,
+    onChange: () -> Unit,
+    onRetry: () -> Unit,
+    onLink: (RecurringLink?) -> Unit,
+) {
+    val form = m.state.form
+    val transfer = form.type == TransactionType.TRANSFER
+    fun edit(block: () -> Unit) {
+        block()
+        onChange()
+    }
+    fun pairs(options: List<RecurringOption>) = options.map { it.id to it.label }
+
+    Column(modifier, Arrangement.spacedBy(16.dp)) {
+        m.optionsError?.let { error ->
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = onRetry) { Text(m.retryLabel) }
+            }
+        }
+        RadioOptions(
+            label = "類型 *",
+            options = listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳"),
+            selected = form.type,
+            enabled = m.typeEnabled && !m.state.saving,
+            onSelect = { type -> edit { m.setType(type) } },
+            disabledTitle = m.typeDisabledTitle,
+        )
+        FormTextField(
+            value = form.amountText,
+            onValueChange = { text -> edit { m.setAmount(text) } },
+            label = "金額 *",
+            placeholder = "請輸入金額",
+            error = m.shownError(RecurringField.Amount),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        PickerField(
+            label = if (transfer) "轉出帳戶 *" else "帳戶 *",
+            placeholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
+            selectedId = form.accountId,
+            options = pairs(m.accountOptions),
+            enabled = m.accountFieldEnabled,
+            error = m.shownError(RecurringField.Account),
+            onPick = { id -> edit { m.selectAccount(id) } },
+            showArrow = true,
+            loading = m.optionsLoading,
+            helper = m.accountHint,
+            helperWarning = true,
+        )
+        if (transfer) {
+            PickerField(
+                label = "轉入帳戶 *",
+                placeholder = "請選擇轉入帳戶",
+                selectedId = form.toAccountId,
+                options = pairs(m.toAccountOptions),
+                enabled = m.accountFieldEnabled,
+                error = m.shownError(RecurringField.ToAccount),
+                onPick = { id -> edit { m.selectToAccount(id) } },
+                showArrow = true,
+                loading = m.optionsLoading,
+                helper = m.toAccountHint,
+                helperWarning = true,
+            )
+        }
+        m.noAccountsHint?.let { hint ->
+            HintWithLink(hint, m.addAccountLinkLabel) { onLink(m.tapAddAccountLink()) }
+        }
+        if (!transfer) {
+            PickerField(
+                label = "分類 *",
+                placeholder = "請選擇分類",
+                selectedId = form.categoryId,
+                options = pairs(m.categoryOptions),
+                enabled = m.categoryFieldEnabled,
+                error = m.shownError(RecurringField.Category),
+                onPick = { id -> edit { m.selectCategory(id) } },
+                showArrow = true,
+                loading = m.optionsLoading,
+                helper = m.categoryHint,
+                helperWarning = true,
+            )
+            m.noCategoriesHint?.let { hint ->
+                HintWithLink(hint, m.addCategoryLinkLabel) { onLink(m.tapAddCategoryLink()) }
+            }
+        }
+        PickerField(
+            label = "週期 *",
+            placeholder = "請選擇週期",
+            selectedId = form.period?.name,
+            options = pairs(m.periodOptions),
+            enabled = !m.state.saving,
+            error = m.shownError(RecurringField.Period),
+            onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
+            showArrow = true,
+        )
+        DateField(
+            label = "起始日 *",
+            date = form.startDate,
+            onChange = { date -> date?.let { edit { m.selectStartDate(it) } } },
+            clearable = false,
+            placeholder = "請選擇起始日",
+            error = m.shownError(RecurringField.StartDate),
+            enabled = m.startDateEnabled && !m.state.saving,
+            showIcon = true,
+            disabledTitle = m.startDateDisabledTitle,
+        )
+        FormTextField(
+            value = form.note,
+            onValueChange = { text -> edit { m.setNote(text) } },
+            label = "備註",
+            placeholder = "選填備註",
+            error = m.shownError(RecurringField.Note),
+            singleLine = false,
+        )
+    }
+}
+
+/** The hint that no account or category can be chosen, with the link that leaves the form. */
+@Composable
+private fun HintWithLink(hint: String, linkLabel: String, onLink: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = onLink, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(linkLabel) }
     }
 }

@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.presentation.RecurringLink
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 
@@ -48,6 +50,8 @@ fun AppRoot(app: AppContainer) {
     var returnTab by remember { mutableStateOf(Tab.Home) }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
+    // Set by the link 前往新增分類 of the recurring rule form: the category list opens with the add dialog on this type.
+    var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(message) {
@@ -101,7 +105,7 @@ fun AppRoot(app: AppContainer) {
                         onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
                         onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
                     )
-                    Tab.Categories -> CategoryScreen(app, ::say)
+                    Tab.Categories -> CategoryScreen(app, ::say, pendingCategoryAdd) { pendingCategoryAdd = null }
                     Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
                     Tab.Budget -> BudgetScreen(app, ::say)
                 }
@@ -113,7 +117,20 @@ fun AppRoot(app: AppContainer) {
                     onAdd = { page = Page.RecurringForm(null) },
                     onEdit = { page = Page.RecurringForm(it) },
                 )
-                is Page.RecurringForm -> RecurringFormPlaceholder(current.editId) { page = Page.RecurringList }
+                is Page.RecurringForm -> RecurringFormScreen(
+                    app, current.editId, ::say,
+                    onDone = { text, error ->
+                        text?.let { say(it, error) }
+                        page = Page.RecurringList
+                    },
+                    onLink = { link ->
+                        when (link) {
+                            // The account form returns to the account list after a save or a cancel.
+                            RecurringLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
+                            is RecurringLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
+                        }
+                    },
+                )
             }
         }
     }

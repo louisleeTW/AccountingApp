@@ -70,15 +70,26 @@ private sealed class CategoryDialog {
 }
 
 @Composable
-fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
-    var type by remember { mutableStateOf(CategoryType.EXPENSE) }
+fun CategoryScreen(
+    app: AppContainer,
+    onMessage: (String, Boolean) -> Unit,
+    /** When set, the add category dialog opens at once on this type (the link 前往新增分類 of the recurring rule form). */
+    initialAddType: CategoryType? = null,
+    onInitialAddShown: () -> Unit = {},
+) {
+    var type by remember { mutableStateOf(initialAddType ?: CategoryType.EXPENSE) }
     var rows by remember { mutableStateOf<List<CategoryRow>?>(null) }
     var rowsType by remember { mutableStateOf<CategoryType?>(null) }
     var loading by remember { mutableStateOf(true) }
     var key by remember { mutableStateOf(0) }
-    var dialog by remember { mutableStateOf<CategoryDialog?>(null) }
+    var dialog by remember { mutableStateOf<CategoryDialog?>(initialAddType?.let { CategoryDialog.Add(it) }) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // The request is used once: a later visit of the tab opens the plain list.
+    LaunchedEffect(Unit) {
+        if (initialAddType != null) onInitialAddShown()
+    }
 
     LaunchedEffect(type, key) {
         loading = true

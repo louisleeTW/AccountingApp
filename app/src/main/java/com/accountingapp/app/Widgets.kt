@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
 import com.accountingapp.app.theme.TealFinanceIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -46,6 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
@@ -53,6 +60,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
@@ -119,6 +127,11 @@ private fun PressField(
     enabled: Boolean,
     onClick: () -> Unit,
     trailing: @Composable (() -> Unit)? = null,
+    /** Hint under the field. A validation message replaces it. [helperWarning] draws it in the warning colour. */
+    helper: String? = null,
+    helperWarning: Boolean = false,
+    /** Spoken description of a disabled field, for the Title of the specification. */
+    disabledTitle: String? = null,
 ) {
     val interactions = remember { MutableInteractionSource() }
     LaunchedEffect(interactions) {
@@ -132,32 +145,50 @@ private fun PressField(
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = (error ?: helper)?.let { text ->
+            { Text(text, color = if (error == null && helperWarning) MaterialTheme.extraColors.warning else Color.Unspecified) }
+        },
         trailingIcon = trailing,
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColors(),
         interactionSource = interactions,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
     )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, date: CalendarDate?, onChange: (CalendarDate?) -> Unit, clearable: Boolean) {
+fun DateField(
+    label: String,
+    date: CalendarDate?,
+    onChange: (CalendarDate?) -> Unit,
+    clearable: Boolean,
+    placeholder: String = "yyyy/MM/dd",
+    error: String? = null,
+    enabled: Boolean = true,
+    /** Draws the `calendar_today` icon at the end, as the recurring rule frames do. */
+    showIcon: Boolean = false,
+    disabledTitle: String? = null,
+) {
     var picking by remember { mutableStateOf(false) }
     PressField(
         value = date?.let(::formatDate) ?: "",
         label = label,
-        placeholder = "yyyy/MM/dd",
-        error = null,
-        enabled = true,
+        placeholder = placeholder,
+        error = error,
+        enabled = enabled,
         onClick = { picking = true },
-        trailing = if (clearable && date != null) {
-            { TextButton(onClick = { onChange(null) }) { Text("清除") } }
-        } else {
-            null
+        trailing = when {
+            clearable && date != null -> {
+                { TextButton(onClick = { onChange(null) }) { Text("清除") } }
+            }
+            showIcon -> {
+                { Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp)) }
+            }
+            else -> null
         },
+        disabledTitle = disabledTitle,
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
@@ -183,6 +214,12 @@ fun PickerField(
     options: List<Pair<String, String>>,
     enabled: Boolean,
     error: String?,
+    /** Draws the `arrow_drop_down` icon at the end, as the recurring rule frames do. */
+    showArrow: Boolean = false,
+    /** Draws a spinner at the end in place of the arrow while the options load. */
+    loading: Boolean = false,
+    helper: String? = null,
+    helperWarning: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -194,6 +231,17 @@ fun PickerField(
             error = error,
             enabled = enabled,
             onClick = { open = true },
+            trailing = when {
+                loading -> {
+                    { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                }
+                showArrow -> {
+                    { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp)) }
+                }
+                else -> null
+            },
+            helper = helper,
+            helperWarning = helperWarning,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (id, text) ->
@@ -201,6 +249,43 @@ fun PickerField(
                     open = false
                     onPick(id)
                 })
+            }
+        }
+    }
+}
+
+/**
+ * A labelled row of radio buttons ("類型 *" in the recurring rule frames). When [enabled] is false the whole group is
+ * drawn at half strength, [disabledTitle] is its spoken description, and a tap does nothing.
+ */
+@Composable
+fun <T> RadioOptions(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    onSelect: (T) -> Unit,
+    disabledTitle: String? = null,
+) {
+    Column(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f),
+        Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Row(
+            Modifier.fillMaxWidth().semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            Arrangement.spacedBy(24.dp),
+            Alignment.CenterVertically,
+        ) {
+            options.forEach { (value, text) ->
+                Row(
+                    Modifier.selectable(selected = selected == value, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(value) }),
+                    Arrangement.spacedBy(8.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected == value, enabled = enabled, onClick = null)
+                    Text(text, style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
     }

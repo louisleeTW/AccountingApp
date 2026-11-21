@@ -127,6 +127,14 @@ object TealFinanceIcons {
         fill = SolidColor(Color.Black),
     ).build()
 
+    /** The Material `arrow_drop_down` icon at the end of a drop-down field. */
+    val ArrowDropDown: ImageVector = ImageVector.Builder(
+        name = "arrow_drop_down", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes("M7,10l5,5 5,-5z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
     private fun icon(name: String, size: Float, path: String): ImageVector = ImageVector.Builder(
         name = name, defaultWidth = size.dp, defaultHeight = size.dp, viewportWidth = size, viewportHeight = size,
     ).addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black)).build()
