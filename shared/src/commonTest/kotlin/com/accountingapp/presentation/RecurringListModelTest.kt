@@ -55,7 +55,7 @@ class RecurringListModelTest {
     private val service = RecurringService(flaky, fx.transactions, fx.accountRepo, fx.categoryRepo)
     private val model = RecurringListModel(service, fx.accounts, fx.categories, today = { fx.today })
 
-    private val jan = CalendarDate(2027, 1, 5)
+    private val jan5 = CalendarDate(2027, 1, 5)
 
     /** Enters the page and reads the rules, as the screen does. */
     private fun opened(): RecurringListState {
@@ -87,9 +87,9 @@ class RecurringListModelTest {
     @Test
     fun rulesAreListedNewestFirst() {
         fx.today = CalendarDate(2027, 1, 1)
-        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
-        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
-        val third = createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        val third = createRule(fx.transfer(RecurringPeriod.WEEKLY, jan5))
 
         val rows = opened().rows
 
@@ -99,7 +99,7 @@ class RecurringListModelTest {
     @Test
     fun anExpenseRuleShowsTypeAmountAccountCategoryPeriodStartDateAndState() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.MONTHLY, jan, amount = 12_000))
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5, amount = 12_000))
 
         val row = opened().rows.single()
 
@@ -117,7 +117,7 @@ class RecurringListModelTest {
     @Test
     fun anIncomeRuleShowsIncomeAndItsCategory() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.income(RecurringPeriod.YEARLY, jan, amount = 45_000))
+        createRule(fx.income(RecurringPeriod.YEARLY, jan5, amount = 45_000))
 
         val row = opened().rows.single()
 
@@ -130,7 +130,7 @@ class RecurringListModelTest {
     @Test
     fun aTransferRuleShowsSourceArrowTargetAndADashForTheCategory() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan, amount = 3_000))
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan5, amount = 3_000))
 
         val row = opened().rows.single()
 
@@ -143,7 +143,7 @@ class RecurringListModelTest {
     @Test
     fun aDailyRuleShowsDaily() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
 
         assertEquals("每日", opened().rows.single().periodText)
     }
@@ -151,9 +151,9 @@ class RecurringListModelTest {
     @Test
     fun anActiveRuleOffersEditPauseAndDeleteAndAPausedRuleOffersEditResumeAndDelete() {
         fx.today = CalendarDate(2027, 1, 1)
-        val paused = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val paused = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         fx.recurring.pause(paused.id)
-        val active = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+        val active = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
 
         val rows = opened().rows.associateBy { it.id }
 
@@ -183,7 +183,7 @@ class RecurringListModelTest {
     @Test
     fun aRuleWithAnArchivedAccountShowsTheReasonWithTheAccountName() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.accounts.archive(fx.bank.id)
 
         val row = opened().rows.single()
@@ -194,7 +194,7 @@ class RecurringListModelTest {
     @Test
     fun aRuleWithADisabledCategoryShowsTheReasonWithTheCategoryName() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.categories.disable(fx.food.id)
 
         val row = opened().rows.single()
@@ -205,7 +205,7 @@ class RecurringListModelTest {
     @Test
     fun anArchivedAccountAndADisabledCategoryGiveTwoLinesAccountFirst() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.categories.disable(fx.food.id)
         fx.accounts.archive(fx.bank.id)
 
@@ -220,7 +220,7 @@ class RecurringListModelTest {
     @Test
     fun aTransferRuleNamesTheArchivedAccountNotTheOtherOne() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan5))
         fx.accounts.archive(fx.cash.id)
 
         val row = opened().rows.single()
@@ -231,7 +231,7 @@ class RecurringListModelTest {
     @Test
     fun aTransferRuleWithBothAccountsArchivedGivesOneLineForEach() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan5))
         fx.accounts.archive(fx.cash.id)
         fx.accounts.archive(fx.bank.id)
 
@@ -246,7 +246,7 @@ class RecurringListModelTest {
     @Test
     fun theReasonShowsTheCurrentNameOfTheCategory() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.categories.disable(fx.food.id)
         fx.categories.rename(fx.food.id, "外食")
 
@@ -258,7 +258,7 @@ class RecurringListModelTest {
     @Test
     fun aPausedRuleWithAnArchivedAccountStillShowsTheReason() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.recurring.pause(rule.id)
         fx.accounts.archive(fx.bank.id)
 
@@ -270,7 +270,7 @@ class RecurringListModelTest {
     @Test
     fun theReasonsAreRestoredToADashAfterTheAccountIsRestored() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        createRule(fx.expense(RecurringPeriod.DAILY, jan5))
         fx.accounts.archive(fx.bank.id)
         fx.accounts.unarchive(fx.bank.id)
 
@@ -292,7 +292,7 @@ class RecurringListModelTest {
     @Test
     fun aLaterQueryFailureKeepsTheContentThatWasShownBefore() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         val before = opened().rows
         model.beginAction()
         model.pause("recurring-1")
@@ -307,9 +307,9 @@ class RecurringListModelTest {
     @Test
     fun aSecondEntryToThePageStartsFromLoadingAgainWithTheLatestRules() {
         fx.today = CalendarDate(2027, 1, 1)
-        createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
-        createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+        createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
 
         model.open()
         assertTrue(model.state.loading)
@@ -321,7 +321,7 @@ class RecurringListModelTest {
     @Test
     fun editOfAnExistingRuleOpensTheForm() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
 
         val result = model.tapEdit(rule.id)
@@ -332,7 +332,7 @@ class RecurringListModelTest {
     @Test
     fun editOfADeletedRuleStaysOnTheListReloadsAndShowsTheMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         fx.recurring.delete(rule.id)
 
@@ -351,7 +351,7 @@ class RecurringListModelTest {
     @Test
     fun pauseShowsTheMaskUntilTheResultIsShown() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
 
         assertTrue(model.beginAction())
@@ -374,7 +374,7 @@ class RecurringListModelTest {
     @Test
     fun pausingAnActiveRulePausesItAndShowsTheSuccessMessageAfterTheReload() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.beginAction()
 
@@ -389,7 +389,7 @@ class RecurringListModelTest {
     @Test
     fun pausingADeletedRuleReloadsTheListAndShowsTheNotFoundMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         fx.recurring.delete(rule.id)
         model.beginAction()
@@ -405,7 +405,7 @@ class RecurringListModelTest {
     @Test
     fun pausingAnAlreadyPausedRuleReloadsTheListAndShowsTheAlreadyPausedMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         fx.recurring.pause(rule.id)
         model.beginAction()
@@ -420,7 +420,7 @@ class RecurringListModelTest {
     @Test
     fun aWriteFailureOnPauseKeepsTheStateShowsTheMessageAndDoesNotReload() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         val before = opened()
         flaky.failWrites = true
         model.beginAction()
@@ -437,7 +437,7 @@ class RecurringListModelTest {
     @Test
     fun pauseCanBeRetriedAfterAWriteFailure() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         flaky.failWrites = true
         model.beginAction()
@@ -456,7 +456,7 @@ class RecurringListModelTest {
     @Test
     fun resumingAPausedRuleActivatesItWithASuccessMessageThatHasNoRecordCount() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         fx.recurring.pause(rule.id)
         opened()
         model.beginAction()
@@ -492,7 +492,7 @@ class RecurringListModelTest {
     @Test
     fun resumingADeletedRuleReloadsTheListAndShowsTheNotFoundMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         fx.recurring.pause(rule.id)
         opened()
         fx.recurring.delete(rule.id)
@@ -508,7 +508,7 @@ class RecurringListModelTest {
     @Test
     fun resumingAnAlreadyActiveRuleReloadsTheListAndShowsTheAlreadyActiveMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         fx.recurring.pause(rule.id)
         opened()
         fx.recurring.resume(rule.id, fx.today)
@@ -524,7 +524,7 @@ class RecurringListModelTest {
     @Test
     fun aWriteFailureOnResumeKeepsTheStateShowsTheMessageAndDoesNotReload() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         fx.recurring.pause(rule.id)
         val before = opened()
         flaky.failWrites = true
@@ -542,7 +542,7 @@ class RecurringListModelTest {
     @Test
     fun theReloadAfterAnActionThatFailsToReadShowsTheQueryFailureAndEndsTheMask() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         val before = opened()
         model.beginAction()
         model.pause(rule.id)
@@ -560,7 +560,7 @@ class RecurringListModelTest {
     @Test
     fun deleteOfAnExistingRuleOpensTheDialogWithTheTextOfTheSpecification() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
 
         val state = model.tapDelete(rule.id)
@@ -576,7 +576,7 @@ class RecurringListModelTest {
     @Test
     fun deleteOfADeletedRuleStaysOnTheListReloadsAndShowsTheNotFoundMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         fx.recurring.delete(rule.id)
 
@@ -591,7 +591,7 @@ class RecurringListModelTest {
     @Test
     fun cancelClosesTheDialogAndKeepsTheRule() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
 
@@ -605,7 +605,7 @@ class RecurringListModelTest {
     @Test
     fun confirmShowsTheMaskOnTheDialogAndAllowsOnlyOneConfirm() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
 
@@ -619,8 +619,8 @@ class RecurringListModelTest {
     @Test
     fun confirmDeletesTheRuleClosesTheDialogRemovesTheRowAndShowsTheSuccessMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val keep = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val keep = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
         model.beginDelete()
@@ -638,7 +638,7 @@ class RecurringListModelTest {
     @Test
     fun deletingARuleKeepsTheRecordsThatItGenerated() {
         fx.today = CalendarDate(2027, 1, 5)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         assertEquals(1, fx.records().size)
         opened()
         model.tapDelete(rule.id)
@@ -654,7 +654,7 @@ class RecurringListModelTest {
     @Test
     fun confirmOfADeletedRuleClosesTheDialogReloadsAndShowsTheNotFoundMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
         fx.recurring.delete(rule.id)
@@ -671,7 +671,7 @@ class RecurringListModelTest {
     @Test
     fun aWriteFailureOnConfirmKeepsTheDialogOpenWithoutTheMaskAndShowsTheMessage() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
         flaky.failWrites = true
@@ -689,7 +689,7 @@ class RecurringListModelTest {
     @Test
     fun confirmCanBeRetriedAfterAWriteFailure() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
         flaky.failWrites = true
@@ -709,7 +709,7 @@ class RecurringListModelTest {
     @Test
     fun aMessageIsNotKeptForTheNextAction() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.beginAction()
         model.pause(rule.id)
@@ -726,7 +726,7 @@ class RecurringListModelTest {
     fun theAccountOfARuleKeepsItsNameOnTheListWhenOtherAccountsExist() {
         fx.today = CalendarDate(2027, 1, 1)
         val extra = fx.accounts.create("旅遊基金", AccountType.CASH, 0)
-        createRule(fx.expense(RecurringPeriod.MONTHLY, jan).copy(accountId = extra.id))
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan5).copy(accountId = extra.id))
 
         assertEquals("旅遊基金", opened().rows.single().accountText)
     }
@@ -745,7 +745,7 @@ class RecurringListModelTest {
     @Test
     fun aDeleteThatFailsOutsideTheModelKeepsTheDialogOpenWithoutTheMask() {
         fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
         model.tapDelete(rule.id)
         model.beginDelete()

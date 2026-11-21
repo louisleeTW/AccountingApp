@@ -185,12 +185,12 @@ fun RecurringListScreen(
                             }
                         }
                     },
-                    onPause = { id -> change("暫停") { it.pause(id) } },
-                    onResume = { id -> change("恢復") { it.resume(id) } },
+                    onPause = { id -> change(RecurringAction.PAUSE.label) { it.pause(id) } },
+                    onResume = { id -> change(RecurringAction.RESUME.label) { it.resume(id) } },
                     onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
                 )
             }
-            if (state.busy) SavingScrim()
+            if (state.busy) BusyScrim()
         }
     }
 

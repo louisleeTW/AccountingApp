@@ -332,9 +332,9 @@ fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
     }
 }
 
-/** Dimmed layer over the form while it saves, with a spinner in a white circle. Blocks all taps below. */
+/** Dimmed layer over a page while a write runs, with a spinner in a white circle. Blocks all taps below. */
 @Composable
-fun SavingScrim() {
+fun BusyScrim() {
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,

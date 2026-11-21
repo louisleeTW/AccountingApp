@@ -176,7 +176,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
                 }
             }
         }
-        if (busy && archiving == null) SavingScrim()
+        if (busy && archiving == null) BusyScrim()
     }
 
     archiving?.let { row ->
@@ -411,7 +411,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                         ) { Text("儲存") }
                     }
                 }
-                if (saving) SavingScrim()
+                if (saving) BusyScrim()
             }
         }
     }
