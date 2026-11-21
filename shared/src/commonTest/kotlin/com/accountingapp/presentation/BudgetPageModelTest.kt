@@ -436,6 +436,34 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun dialogOpenedForAnAccountGivesTheSubjectTextAndTheDefaultAmountInEffect() {
+        val example = calculationExample()
+        model.load()
+
+        val dialog = assertIs<BudgetTapResult.OpenDialog>(model.tapAccount(example.cash.id)).dialog
+
+        assertEquals("現金（2026/11）", dialog.subjectText)
+        assertEquals("5,000", dialog.defaultText)
+        assertEquals("5000", dialog.amountText)
+    }
+
+    @Test
+    fun closingTheDialogWithoutSavingLeavesTheStoredBudgetAndThePageUnchanged() {
+        val example = calculationExample()
+        model.load()
+        val before = model.state
+        assertIs<BudgetTapResult.OpenDialog>(model.tapAccount(example.cash.id))
+        assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.food.id))
+
+        // Cancel: the caller drops the dialog and calls no save function.
+        assertEquals(before, model.state)
+        assertFalse(model.state.loading)
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(example.food.id), nov))
+        assertEquals(before, model.load())
+    }
+
+    @Test
     fun tappingAnArchivedAccountRowFailsReloadsAndShowsTheMessageAfterTheReload() {
         val example = calculationExample()
         model.load()
@@ -694,8 +722,10 @@ class BudgetPageModelTest {
         assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), result)
         assertFalse(model.state.loading)
         assertNull(model.state.message)
+        assertNull(budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
         budgetRepo.failWrites = false
         assertIs<BudgetSaveResult.Closed>(model.saveAmount(dialog, "1500"))
+        assertEquals(1_500L, budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
     }
 
     @Test
@@ -706,6 +736,24 @@ class BudgetPageModelTest {
 
         assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), model.saveUnlimited(dialog))
         assertEquals("5,000", model.state.accounts[0].budgetText)
+        budgetRepo.failWrites = false
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+    }
+
+    @Test
+    fun disabledCheckComesBeforeTheWriteFailure() {
+        val example = calculationExample()
+        model.load()
+        val dialog = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.food.id)).dialog
+        categories.disable(example.food.id)
+        budgetRepo.failWrites = true
+
+        val result = model.saveAmount(dialog, "100")
+
+        assertEquals(BudgetSaveResult.Closed(ActionOutcome.Failure("設定失敗，此分類(餐飲)已停用。")), result)
+        budgetRepo.failWrites = false
+        categories.enable(example.food.id)
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(example.food.id), nov))
     }
 
     @Test
