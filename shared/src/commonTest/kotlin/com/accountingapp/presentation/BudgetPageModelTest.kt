@@ -427,6 +427,39 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun amountHintShowsDashForAnUnlimitedTargetUntilTheFirstEditAndThePromptOtherwise() {
+        val example = calculationExample()
+        model.load()
+        val withBudget = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.food.id))
+        val unlimited = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.traffic.id))
+
+        assertEquals("-", unlimited.dialog.amountHint(edited = false))
+        assertEquals("請輸入預算金額", unlimited.dialog.amountHint(edited = true))
+        assertEquals("請輸入預算金額", withBudget.dialog.amountHint(edited = false))
+        assertEquals("請輸入預算金額", withBudget.dialog.amountHint(edited = true))
+    }
+
+    @Test
+    fun theQueryAndSaveFailureMessagesAreTheSpecifiedTexts() {
+        assertEquals("查詢失敗，請重新操作。", BudgetPageModel.QUERY_FAILURE)
+        assertEquals("設定失敗，請重新操作。", BudgetPageModel.SAVE_FAILURE)
+    }
+
+    @Test
+    fun stoppingTheLoadingOfAPageStateKeepsItsContent() {
+        val example = calculationExample()
+        val loaded = model.load()
+        val stuck = loaded.copy(loading = true)
+
+        val stopped = stuck.stopLoading()
+
+        assertFalse(stopped.loading)
+        assertEquals(loaded.accounts, stopped.accounts)
+        assertEquals(loaded.categories, stopped.categories)
+        assertEquals(loaded.month, stopped.month)
+    }
+
+    @Test
     fun tappingAnEnabledCategoryRowOpensTheDialogWithTheEffectiveAmountOrNothingWhenUnlimited() {
         val example = calculationExample()
         model.load()

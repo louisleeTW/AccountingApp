@@ -38,6 +38,9 @@ data class BudgetPageState(
 ) {
     /** The month in the switcher, `yyyy/MM`. */
     val monthText: String get() = month.text()
+
+    /** The page with the loading mask off and the content unchanged, for an error that the model did not catch. */
+    fun stopLoading(): BudgetPageState = copy(loading = false)
 }
 
 /** The set budget dialog for one target and one month. */
@@ -57,6 +60,9 @@ data class BudgetDialog(
         get() = "$name（${month.text()}）"
 
     val scopeNote: String get() = "此變更也會套用到之後沒有自己金額的月份"
+
+    /** The amount field's placeholder: `-` while a no-limit target is not edited, else the prompt. */
+    fun amountHint(edited: Boolean): String = if (!edited && defaultText == "-") "-" else "請輸入預算金額"
 }
 
 sealed class BudgetTapResult {
@@ -159,7 +165,7 @@ class BudgetPageModel(
                 lastContent = it.copy(message = null)
             }
         } catch (e: Exception) {
-            val failure = ActionOutcome.Failure("查詢失敗，請重新操作。")
+            val failure = ActionOutcome.Failure(QUERY_FAILURE)
             lastContent?.copy(message = failure)
                 ?: loadingState(settledMonth).copy(loading = false, message = failure)
         }
@@ -183,7 +189,7 @@ class BudgetPageModel(
         val month = state.month
         return try {
             budgets.checkSettable(target)
-            val name = budgets.nameOf(target) ?: return reject(month, GENERAL_FAILURE)
+            val name = budgets.nameOf(target) ?: return reject(month, SAVE_FAILURE)
             val amount = budgets.effectiveBudget(target, month)
             BudgetTapResult.OpenDialog(
                 BudgetDialog(
@@ -195,7 +201,7 @@ class BudgetPageModel(
                 ),
             )
         } catch (e: Exception) {
-            reject(month, stateMessage(target, e) ?: GENERAL_FAILURE)
+            reject(month, stateMessage(target, e) ?: SAVE_FAILURE)
         }
     }
 
@@ -214,12 +220,12 @@ class BudgetPageModel(
             BudgetSaveResult.Closed(outcome)
         } catch (e: DomainException) {
             if (e.error == DomainError.BudgetAmountOutOfRange) return BudgetSaveResult.FieldError(BUDGET_AMOUNT_ERROR)
-            val message = stateMessage(dialog.target, e) ?: return BudgetSaveResult.StayOpen(GENERAL_FAILURE)
+            val message = stateMessage(dialog.target, e) ?: return BudgetSaveResult.StayOpen(SAVE_FAILURE)
             val outcome = ActionOutcome.Failure(message)
             startLoad(month, outcome)
             BudgetSaveResult.Closed(outcome)
         } catch (e: Exception) {
-            BudgetSaveResult.StayOpen(GENERAL_FAILURE)
+            BudgetSaveResult.StayOpen(SAVE_FAILURE)
         }
     }
 
@@ -276,8 +282,9 @@ class BudgetPageModel(
 
     private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
 
-    private companion object {
-        const val NO_DATA = "查無資料"
-        const val GENERAL_FAILURE = "設定失敗，請重新操作。"
+    companion object {
+        const val QUERY_FAILURE = "查詢失敗，請重新操作。"
+        const val SAVE_FAILURE = "設定失敗，請重新操作。"
+        private const val NO_DATA = "查無資料"
     }
 }

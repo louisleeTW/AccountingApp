@@ -59,9 +59,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private const val LOAD_FAILURE = "查詢失敗，請重新操作。"
-private const val SAVE_FAILURE = "設定失敗，請重新操作。"
-
 private fun today(): CalendarDate = LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) }
 
 /** The page before the model is ready: the current month, loading. */
@@ -95,6 +92,14 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         }
     }
 
+    /** An error that the model did not catch (the database cannot open): the loading mask, saving and working go off, and the query failure shows. */
+    fun failed() {
+        state = state.stopLoading()
+        saving = false
+        working = false
+        onMessage(BudgetPageModel.QUERY_FAILURE, true)
+    }
+
     /** Runs one page action. A failure that the model did not catch (the database cannot open) shows the query failure. */
     fun launchAction(block: suspend () -> Unit) {
         if (working) return
@@ -105,8 +110,7 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                state = state.copy(loading = false)
-                onMessage(LOAD_FAILURE, true)
+                failed()
             } finally {
                 working = false
             }
@@ -122,8 +126,7 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            state = state.copy(loading = false)
-            onMessage(LOAD_FAILURE, true)
+            failed()
         }
     }
 
@@ -159,7 +162,7 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    BudgetSaveResult.StayOpen(SAVE_FAILURE)
+                    BudgetSaveResult.StayOpen(BudgetPageModel.SAVE_FAILURE)
                 }
                 when (result) {
                     is BudgetSaveResult.Closed -> {
@@ -177,8 +180,7 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                saving = false
-                onMessage(LOAD_FAILURE, true)
+                failed()
             }
         }
     }
@@ -314,7 +316,7 @@ private fun BudgetDialogView(
     var text by remember(dialog) { mutableStateOf(dialog.amountText) }
     var edited by remember(dialog) { mutableStateOf(false) }
     // The amount in effect is `-` when there is no limit: it shows in the empty field until the user types.
-    val hint = if (!edited && dialog.defaultText == "-") "-" else "請輸入預算金額"
+    val hint = dialog.amountHint(edited)
     DialogFrame(
         title = dialog.title,
         saving = saving,
