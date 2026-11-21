@@ -11,6 +11,7 @@ import com.accountingapp.domain.recurring.RecurringService
 import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.recurring.RuleBlocker
 import com.accountingapp.domain.transaction.TransactionType
+import kotlin.concurrent.Volatile
 
 /** The action icons of a row, in display order. [label] is the tooltip. */
 enum class RecurringAction(val label: String) {
@@ -115,7 +116,8 @@ class RecurringListModel(
     private val today: () -> CalendarDate,
     private val memory: RecurringListMemory = RecurringListMemory(),
 ) {
-    private var pendingLoad = false
+    // Read by the main thread (taps) while the IO thread runs load().
+    @Volatile private var pendingLoad = false
     private var pendingMessage: ActionOutcome? = null
 
     var state: RecurringListState = RecurringListState.Initial
@@ -126,7 +128,8 @@ class RecurringListModel(
 
     /**
      * True when a tap on edit, delete, pause, or resume starts something. False while a mask is on, the delete dialog
-     * is open, or a read of the rules runs or waits for [load]: such a tap starts nothing and shows no message.
+     * is open, or a read of the rules waits for [load] or runs inside it: such a tap starts nothing and shows no
+     * message.
      */
     val acceptsTaps: Boolean get() = !(state.busy || state.loading || state.deleteDialog != null || pendingLoad)
 
@@ -145,7 +148,6 @@ class RecurringListModel(
     fun load(): RecurringListState {
         if (!pendingLoad) return state
         val message = pendingMessage
-        pendingLoad = false
         pendingMessage = null
         state = try {
             val rows = rules.list().map(::item)
@@ -162,6 +164,8 @@ class RecurringListModel(
             memory.content?.copy(message = failure)
                 ?: RecurringListState.Initial.copy(loading = false, message = failure)
         }
+        // The read is over: taps are accepted again.
+        pendingLoad = false
         return state
     }
 

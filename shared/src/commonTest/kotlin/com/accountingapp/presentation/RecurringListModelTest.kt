@@ -23,12 +23,16 @@ private class FlakyRuleRepository(private val inner: RecurringRuleRepository) : 
     var failReads = false
     var failWrites = false
 
+    /** Runs at the start of every list read, to observe the model while a read runs. */
+    var onRead: (() -> Unit)? = null
+
     override fun get(id: String): RecurringRule? {
         if (failReads) throw IllegalStateException("read failed")
         return inner.get(id)
     }
 
     override fun getAll(): List<RecurringRule> {
+        onRead?.invoke()
         if (failReads) throw IllegalStateException("read failed")
         return inner.getAll()
     }
@@ -1031,6 +1035,56 @@ class RecurringListModelTest {
         assertEquals(RecurringEditResult.Ignored, model.tapEdit(second.id))
         model.load()
         assertNotNull(model.tapDelete(second.id).deleteDialog)
+    }
+
+    @Test
+    fun aTapWhileAReadAfterARejectedTapIsWaitingDoesNothing() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        fx.recurring.delete(first.id)
+        assertEquals(
+            RecurringEditResult.Rejected("編輯失敗，此週期紀錄規則已不存在。"),
+            model.tapEdit(first.id),
+        )
+        assertTrue(model.needsLoad)
+        assertFalse(model.state.busy)
+
+        assertNull(model.tapDelete(second.id).deleteDialog)
+        assertEquals(RecurringEditResult.Ignored, model.tapEdit(second.id))
+        assertFalse(model.beginAction())
+        model.load()
+        assertNotNull(model.tapDelete(second.id).deleteDialog)
+    }
+
+    @Test
+    fun aTapWhileTheReadAfterADeleteRunsDoesNothingAndTapsWorkAgainAfterIt() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(first.id)
+        model.beginDelete()
+        model.confirmDelete()
+        assertTrue(model.needsLoad)
+        var acceptedDuringRead: Boolean? = null
+        var actionStartedDuringRead: Boolean? = null
+        var editDuringRead: RecurringEditResult? = null
+        flaky.onRead = {
+            acceptedDuringRead = model.acceptsTaps
+            actionStartedDuringRead = model.beginAction()
+            editDuringRead = model.tapEdit(second.id)
+        }
+
+        val state = model.load()
+
+        assertEquals(false, acceptedDuringRead)
+        assertEquals(false, actionStartedDuringRead)
+        assertEquals(RecurringEditResult.Ignored, editDuringRead)
+        assertFalse(state.busy)
+        assertTrue(model.acceptsTaps)
+        assertTrue(model.beginAction())
     }
 
     @Test
