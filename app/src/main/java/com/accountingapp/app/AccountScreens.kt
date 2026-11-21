@@ -30,10 +30,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,7 +46,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.accountingapp.app.theme.extraColors
+import com.accountingapp.presentation.AccountListTable
+import com.accountingapp.presentation.accountListTable
+import kotlinx.coroutines.CancellationException
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.presentation.AccountEditLoad
 import com.accountingapp.presentation.AccountFormModel
@@ -58,21 +72,30 @@ import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.validate
 import kotlinx.coroutines.launch
 
+/** Account list. Layout of the `stage-2 ` frames of account management: top bar, page actions, account cards, archive dialog. */
 @Composable
 fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit) {
     var showArchived by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<AccountListState?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
     var key by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var archiving by remember { mutableStateOf<AccountRow?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(showArchived, key, reloadKey) {
+        loading = true
         try {
             state = app.db { AccountListModel(it.accounts, it.balances).load(showArchived) }
+            loadFailed = false
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            loadFailed = true
             onMessage("查詢失敗，請重新操作。", true)
         }
+        loading = false
     }
 
     fun run(block: (AccountListModel) -> ActionOutcome, closeDialog: Boolean) {
@@ -94,50 +117,61 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                Text("帳戶", style = MaterialTheme.typography.titleLarge)
-                Button(onClick = onAdd) { Text("新增帳戶") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("顯示已封存")
-                Switch(checked = showArchived, onCheckedChange = { showArchived = it }, modifier = Modifier.padding(start = 8.dp))
-            }
-            val s = state
-            when {
-                s == null -> Text("載入中", Modifier.padding(top = 24.dp))
-                s.rows.isEmpty() -> Text("尚無帳戶，請先新增帳戶。", Modifier.padding(top = 24.dp))
-                else -> LazyColumn {
-                    items(s.rows, key = { it.id }) { row ->
-                        AccountCard(
-                            row,
-                            onEdit = {
-                                scope.launch {
-                                    val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
-                                    when (check) {
-                                        is ActionOutcome.Success -> onEdit(row.id)
-                                        is ActionOutcome.Failure -> {
-                                            onMessage(check.message, true)
-                                            key++
+        Column(Modifier.fillMaxSize()) {
+            ListTopBar("帳戶")
+            Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Switch(
+                            checked = showArchived,
+                            onCheckedChange = { showArchived = it },
+                            colors = SwitchDefaults.colors(
+                                uncheckedTrackColor = Color.Transparent,
+                                uncheckedBorderColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                uncheckedThumbColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                            ),
+                        )
+                        Text("顯示已封存", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 24.dp)) {
+                        Icon(TealFinanceIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("新增帳戶", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                when (val table = accountListTable(state, loading, loadFailed)) {
+                    AccountListTable.Loading -> LoadingCard(margin = 0.dp)
+                    is AccountListTable.Empty -> EmptyCard(table.message)
+                    AccountListTable.Unavailable -> Unit
+                    is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(table.rows, key = { it.id }) { row ->
+                            AccountCard(
+                                row,
+                                onEdit = {
+                                    scope.launch {
+                                        val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
+                                        when (check) {
+                                            is ActionOutcome.Success -> onEdit(row.id)
+                                            is ActionOutcome.Failure -> {
+                                                onMessage(check.message, true)
+                                                key++
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            onArchive = { archiving = row },
-                            onUnarchive = { run({ it.unarchive(row.id) }, false) },
-                        )
-                        HorizontalDivider()
+                                },
+                                onArchive = { archiving = row },
+                                onUnarchive = { run({ it.unarchive(row.id) }, false) },
+                            )
+                        }
                     }
                 }
             }
         }
-        if (busy && archiving == null) LoadingOverlay()
+        if (busy && archiving == null) SavingScrim()
     }
 
     archiving?.let { row ->
-        ConfirmDialog(
-            title = "封存",
-            text = "是否確認封存此帳戶(${row.name})？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
+        ArchiveDialog(
+            accountName = row.name,
             busy = busy,
             onCancel = { archiving = null },
             onConfirm = { run({ it.archive(row.id) }, true) },
@@ -145,20 +179,121 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
     }
 }
 
+/** Top app bar of a list page: the title on the surface color. */
+@Composable
+private fun ListTopBar(title: String) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(title, style = MaterialTheme.typography.titleLarge) }
+}
+
+/** The card shape of the frames: surface, 1dp border, radius 16. */
+@Composable
+private fun cardModifier(): Modifier = Modifier
+    .fillMaxWidth()
+    .clip(MaterialTheme.shapes.medium)
+    .background(MaterialTheme.colorScheme.surface)
+    .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.medium)
+
+@Composable
+private fun EmptyCard(message: String) {
+    Box(cardModifier().height(96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+    }
+}
+
+/** One account as a card: name with the warning mark or the archived tag, balance, summary, and the action icons. */
 @Composable
 private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(row.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            SecondaryText("${row.typeLabel}　${row.balanceText}")
-            if (row.detailText != "-") SecondaryText(row.detailText)
-            if (row.archived) Text("已封存", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val primary = if (row.archived) secondary else MaterialTheme.colorScheme.onSurface
+    Row(
+        cardModifier().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    row.name,
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                row.warningHint?.let { hint ->
+                    Icon(
+                        TealFinanceIcons.Warning,
+                        contentDescription = hint,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.extraColors.warning,
+                    )
+                }
+                if (row.archived) {
+                    Text(
+                        "已封存",
+                        Modifier
+                            .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondary,
+                    )
+                }
+            }
+            Text(row.balanceText, style = MaterialTheme.typography.titleMedium, color = primary)
+            Text(row.summaryText, style = MaterialTheme.typography.bodyMedium, color = secondary)
         }
-        if (row.archived) {
-            TextButton(onClick = onUnarchive) { Text("還原") }
-        } else {
-            TextButton(onClick = onEdit) { Text("編輯") }
-            TextButton(onClick = onArchive) { Text("封存") }
+        Row {
+            if (row.archived) {
+                IconButton(onClick = onUnarchive) {
+                    Icon(TealFinanceIcons.Unarchive, contentDescription = "還原", tint = MaterialTheme.colorScheme.primary)
+                }
+            } else {
+                IconButton(onClick = onEdit) { Icon(TealFinanceIcons.Edit, contentDescription = "編輯", tint = secondary) }
+                IconButton(onClick = onArchive) { Icon(TealFinanceIcons.Archive, contentDescription = "封存", tint = secondary) }
+            }
+        }
+    }
+}
+
+/**
+ * Archive dialog, size S (312dp wide). While it saves, a layer covers it with a spinner only, and the buttons are disabled.
+ */
+@Composable
+private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    Dialog(
+        onDismissRequest = { if (!busy) onCancel() },
+        properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy, usePlatformDefaultWidth = false),
+    ) {
+        (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0.4f)
+        Box(
+            Modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 312.dp)
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.large)
+                .background(MaterialTheme.colorScheme.surface),
+        ) {
+            Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
+                Text("封存", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "是否確認封存此帳戶($accountName)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                )
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
+                    TextButton(enabled = !busy, onClick = onCancel) { Text("取消") }
+                    Button(enabled = !busy, onClick = onConfirm) { Text("確認") }
+                }
+            }
+            if (busy) {
+                Box(
+                    Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)).clickable(enabled = true, onClick = {}),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator(Modifier.size(32.dp)) }
+            }
         }
     }
 }
@@ -197,7 +332,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     Column(Modifier.fillMaxSize()) {
         FormTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
         if (f == null) {
-            FormLoadingCard()
+            LoadingCard()
         } else {
             val validation = f.validate()
             val isAdd = editId == null
@@ -297,10 +432,13 @@ private fun FormTopBar(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Loading card of the edit form while the account is read. */
+/**
+ * Loading card: spinner and the text 載入中. Used by the edit form while the account is read, and by the list.
+ * [margin] is the outer space; the list gives none because its content area already has the page margin.
+ */
 @Composable
-private fun FormLoadingCard() {
-    Box(Modifier.fillMaxWidth().padding(16.dp)) {
+private fun LoadingCard(margin: Dp = 16.dp) {
+    Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
             Modifier.fillMaxWidth().height(128.dp)
                 .clip(MaterialTheme.shapes.medium)

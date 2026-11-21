@@ -10,6 +10,12 @@ import com.accountingapp.domain.transaction.TransactionType
 
 data class AccountBalance(val account: Account, val balance: Long)
 
+/**
+ * The below-minimum rule: balance < minimum balance. An account without a minimum balance is never below.
+ * The balance is the account balance of [BalanceService], so records dated after today count.
+ */
+fun isBelowMinimumBalance(balance: Long, minimumBalance: Long?): Boolean = minimumBalance != null && balance < minimumBalance
+
 /** The home overview: the shown (not archived) accounts and the sum of their balances. */
 data class AssetOverview(val accounts: List<AccountBalance>, val totalAssets: Long)
 

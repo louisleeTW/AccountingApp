@@ -82,4 +82,28 @@ object TealFinanceIcons {
         pathData = addPathNodes("M20.5,18V19C20.5,20.1 19.6,21 18.5,21H4.5C3.39,21 2.5,20.1 2.5,19V5C2.5,3.9 3.39,3 4.5,3H18.5C19.6,3 20.5,3.9 20.5,5V6H11.5C10.39,6 9.5,6.9 9.5,8V16C9.5,17.1 10.39,18 11.5,18H20.5ZM11.5,16H21.5V8H11.5V16ZM15.5,13.5C14.67,13.5 14,12.83 14,12C14,11.17 14.67,10.5 15.5,10.5C16.33,10.5 17,11.17 17,12C17,12.83 16.33,13.5 15.5,13.5Z"),
         fill = SolidColor(Color.Black),
     ).build()
+
+    /** The `edit`, `archive`, `unarchive`, `warning` and `add` icons of the account list frames (paths of the Figma assets). */
+    val Edit: ImageVector = icon("edit", 24f, "M2.99875,17.2512V21.0013H6.74875L17.8088,9.94125L14.0588,6.19125L2.99875,17.2512ZM20.7087,7.04125C21.0987,6.65125 21.0987,6.02125 20.7087,5.63125L18.3687,3.29125C17.9787,2.90125 17.3488,2.90125 16.9587,3.29125L15.1287,5.12125L18.8787,8.87125L20.7087,7.04125V7.04125Z")
+
+    val Archive: ImageVector = icon(
+        "archive", 24f,
+        "M20.54,5.23L19.15,3.55C18.88,3.21 18.47,3 18,3H6C5.53,3 5.12,3.21 4.84,3.55L3.46,5.23C3.17,5.57 3,6.02 3,6.5V19C3,20.1 3.9,21 5,21H19C20.1,21 21,20.1 21,19V6.5C21,6.02 20.83,5.57 20.54,5.23ZM12,17.5L6.5,12H10V10H14V12H17.5L12,17.5ZM5.12,5L5.93,4H17.93L18.87,5H5.12Z",
+    )
+
+    val Unarchive: ImageVector = icon(
+        "unarchive", 24f,
+        "M20.55,5.22L19.16,3.54C18.88,3.21 18.47,3 18,3H6C5.53,3 5.12,3.21 4.85,3.55L3.46,5.22C3.17,5.57 3,6.01 3,6.5V19C3,20.1 3.89,21 5,21H19C20.1,21 21,20.1 21,19V6.5C21,6.01 20.83,5.57 20.55,5.22ZM12,9.5L17.5,15H14V17H10V15H6.5L12,9.5ZM5.12,5L5.94,4H17.94L18.87,5H5.12Z",
+    )
+
+    val Warning: ImageVector = icon(
+        "warning", 20f,
+        "M0.833333,17.9167H19.1667L10,2.08333L0.833333,17.9167ZM10.8333,15.4167H9.16667V13.75H10.8333V15.4167ZM10.8333,12.0833H9.16667V8.75H10.8333V12.0833Z",
+    )
+
+    val Add: ImageVector = icon("add", 18f, "M14.25,9.75H9.75V14.25H8.25V9.75H3.75V8.25H8.25V3.75H9.75V8.25H14.25V9.75Z")
+
+    private fun icon(name: String, size: Float, path: String): ImageVector = ImageVector.Builder(
+        name = name, defaultWidth = size.dp, defaultHeight = size.dp, viewportWidth = size, viewportHeight = size,
+    ).addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black)).build()
 }

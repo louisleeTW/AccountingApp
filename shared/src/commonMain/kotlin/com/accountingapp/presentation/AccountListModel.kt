@@ -5,6 +5,7 @@ import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.balance.isBelowMinimumBalance
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
 object MoneyFormat {
@@ -28,9 +29,41 @@ data class AccountRow(
     /** Maturity date and rate of a fixed deposit, or `-`. */
     val detailText: String,
     val archived: Boolean,
-)
+    /** Type, maturity date and rate in one line, for the card: `定存 · 2027/03/15 · 利率 1.55%`. */
+    val summaryText: String = typeLabel,
+    /** The balance is below the minimum balance. Archived accounts show it too. */
+    val belowMinimum: Boolean = false,
+) {
+    /** Hint text of the warning mark; null when the mark is not shown. */
+    val warningHint: String? get() = if (belowMinimum) BELOW_MINIMUM_HINT else null
+
+    companion object {
+        const val BELOW_MINIMUM_HINT = "餘額低於存款下限"
+    }
+}
 
 data class AccountListState(val rows: List<AccountRow>, val totalText: String)
+
+/** What the table area of the account list shows. */
+sealed class AccountListTable {
+    data object Loading : AccountListTable()
+    data class Empty(val message: String) : AccountListTable()
+    data class Rows(val rows: List<AccountRow>) : AccountListTable()
+
+    /** The first load failed, so there is no list to keep; the error message is shown instead. */
+    data object Unavailable : AccountListTable()
+}
+
+/**
+ * Picks the table area. A previous list stays on screen while a load runs or after a load failed.
+ * [state] is the last successfully loaded list, or null when there is none.
+ */
+fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boolean): AccountListTable = when {
+    state != null -> if (state.rows.isEmpty()) AccountListTable.Empty("尚無帳戶，請先新增帳戶。") else AccountListTable.Rows(state.rows)
+    loading -> AccountListTable.Loading
+    loadFailed -> AccountListTable.Unavailable
+    else -> AccountListTable.Loading
+}
 
 /** Screen logic of the account list: rows with balances, archive, restore, and the edit check. */
 class AccountListModel(private val accounts: AccountService, private val balances: BalanceService) {
@@ -40,17 +73,25 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 it.maturityDate?.let(::formatDate),
                 it.interestRate?.let { rate -> "$rate%" },
             ).joinToString("、").ifEmpty { "-" }
+            val typeLabel = when (it.type) {
+                AccountType.CURRENT -> "活存"
+                AccountType.FIXED_DEPOSIT -> "定存"
+                AccountType.CASH -> "隨身現金"
+            }
+            val balance = balances.balanceOf(it.id)
             AccountRow(
                 id = it.id,
                 name = it.name,
-                typeLabel = when (it.type) {
-                    AccountType.CURRENT -> "活存"
-                    AccountType.FIXED_DEPOSIT -> "定存"
-                    AccountType.CASH -> "隨身現金"
-                },
-                balanceText = MoneyFormat.twd(balances.balanceOf(it.id)),
+                typeLabel = typeLabel,
+                balanceText = MoneyFormat.twd(balance),
                 detailText = detail,
                 archived = it.archived,
+                summaryText = listOfNotNull(
+                    typeLabel,
+                    it.maturityDate?.let(::formatDate),
+                    it.interestRate?.let { rate -> "利率 $rate%" },
+                ).joinToString(" · "),
+                belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
             )
         }
         return AccountListState(rows, MoneyFormat.twd(balances.totalAssets()))
