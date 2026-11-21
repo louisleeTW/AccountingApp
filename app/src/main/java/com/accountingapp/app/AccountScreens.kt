@@ -281,7 +281,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
             }
         }
     }
-    if (discarding) DiscardDialog({ discarding = false }) { onDone(null, false) }
+    if (discarding) DiscardDialog({ discarding = false }, { onDone(null, false) })
 }
 
 /** The Material `arrow_back` icon of the frames. The project has no icon library, so the path is drawn here. */

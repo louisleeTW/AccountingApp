@@ -171,9 +171,9 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
         }
         if (saving) LoadingOverlay()
     }
-    if (discarding) DiscardDialog({ discarding = false }) { onDone(null, false) }
+    if (discarding) DiscardDialog({ discarding = false }, { onDone(null, false) }, danger = false)
     if (deleting && editId != null) {
-        ConfirmDialog("刪除", "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。", saving, { deleting = false }) {
+        ConfirmDialog("刪除", "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。", saving, { deleting = false }, {
             saving = true
             scope.launch {
                 val o = try {
@@ -188,7 +188,7 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
                     is DeleteOutcome.Failed -> onMessage(o.message, true)
                 }
             }
-        }
+        })
     }
 }
 

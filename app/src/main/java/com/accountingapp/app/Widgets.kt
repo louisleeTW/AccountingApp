@@ -181,6 +181,7 @@ fun ConfirmDialog(
     busy: Boolean,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    danger: Boolean = true,
 ) {
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
@@ -196,10 +197,14 @@ fun ConfirmDialog(
             Button(
                 enabled = !busy,
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
+                colors = if (danger) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                },
             ) { Text("確認") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("取消") } },
@@ -207,8 +212,8 @@ fun ConfirmDialog(
 }
 
 @Composable
-fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
-    ConfirmDialog("捨棄變更", "尚有未儲存的變更，是否確認離開？", false, onCancel, onConfirm)
+fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true) =
+    ConfirmDialog("捨棄變更", "尚有未儲存的變更，是否確認離開？", false, onCancel, onConfirm, danger)
 
 @Composable
 fun SecondaryText(text: String, modifier: Modifier = Modifier) {
