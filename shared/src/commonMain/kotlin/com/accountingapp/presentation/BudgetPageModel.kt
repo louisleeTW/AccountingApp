@@ -81,6 +81,9 @@ data class BudgetDialogState(
     /** What the field displays: `-` for the untouched empty field of a target with no budget (with or without focus), else [text]. */
     val displayText: String get() = if (!edited && dialog.hasNoBudget && text.isEmpty()) NO_LIMIT_DISPLAY else text
 
+    /** The display that replaces the empty field value: [displayText] while [text] is empty and the display is not empty, else null. */
+    val emptyDisplay: String? get() = displayText.takeIf { text.isEmpty() && it.isNotEmpty() }
+
     /** The placeholder of the empty field. */
     val placeholder: String get() = "請輸入預算金額"
 

@@ -438,11 +438,13 @@ class BudgetPageModelTest {
 
         assertEquals("8000", withBudgetState.text)
         assertEquals("8000", withBudgetState.displayText)
+        assertNull(withBudgetState.emptyDisplay)
         assertEquals(withBudget, withBudgetState.dialog)
         assertTrue(withBudgetState.canSave)
         // The dash is only what the field displays; the typed text is empty.
         assertEquals("", unlimitedState.text)
         assertEquals("-", unlimitedState.displayText)
+        assertEquals("-", unlimitedState.emptyDisplay)
         assertEquals(unlimited, unlimitedState.dialog)
         assertFalse(unlimitedState.saving)
         // Save is disabled, and the untouched dash shows no red box.
@@ -464,10 +466,12 @@ class BudgetPageModelTest {
 
         assertEquals("5", typed.text)
         assertEquals("5", typed.displayText)
+        assertNull(typed.emptyDisplay)
         assertTrue(typed.canSave)
         assertEquals("500", more.text)
         assertEquals("", cleared.text)
         assertEquals("", cleared.displayText)
+        assertNull(cleared.emptyDisplay)
         assertFalse(cleared.canSave)
         assertNull(cleared.error)
         assertEquals("7", again.text)
@@ -488,6 +492,7 @@ class BudgetPageModelTest {
         assertEquals("預算金額須為 1 至 999,999,999 的整數。", onUnlimited.error)
         assertFalse(onUnlimited.canSave)
         assertEquals("-", onUnlimited.displayText)
+        assertNull(onUnlimited.emptyDisplay)
         assertEquals("預算金額須為 1 至 999,999,999 的整數。", onBudgeted.error)
         assertFalse(onBudgeted.canSave)
     }
@@ -922,7 +927,7 @@ class BudgetPageModelTest {
         assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
     }
 
-    // Dialog state: saving, input kept, closed
+    // 對話框狀態：儲存中、保留輸入、關閉
 
     private fun openCategoryDialog(id: String): BudgetDialog {
         model.load()
@@ -1136,7 +1141,7 @@ class BudgetPageModelTest {
         assertNull(budgets.effectiveBudget(BudgetTarget.category(example.traffic.id), nov))
     }
 
-    // Retry after a failed load
+    // 查詢失敗後重試
 
     @Test
     fun aSuccessfulSwitchAfterAFailedLoadSetsTheRowsAndTheMonthOfTheNewMonth() {

@@ -75,7 +75,7 @@ private fun startState() = BudgetPageState(
 fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
     var model by remember { mutableStateOf<BudgetPageModel?>(null) }
     var state by remember { mutableStateOf(startState()) }
-    var dialog by remember { mutableStateOf<BudgetDialogState?>(null) }
+    var dialogState by remember { mutableStateOf<BudgetDialogState?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -94,7 +94,7 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
     fun failed() {
         state = state.stopLoading()
         model?.abortSave()
-        dialog = model?.dialogState
+        dialogState = model?.dialogState
         working = false
         onMessage(BudgetPageModel.QUERY_FAILURE, true)
     }
@@ -141,9 +141,9 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         val m = model ?: return
         launchAction {
             when (val result = app.db { if (account) m.tapAccount(id) else m.tapCategory(id) }) {
-                is BudgetTapResult.OpenDialog -> dialog = m.dialogState
+                is BudgetTapResult.OpenDialog -> dialogState = m.dialogState
                 is BudgetTapResult.Rejected -> {
-                    dialog = null
+                    dialogState = null
                     state = app.db { m.state }
                     load(m)
                 }
@@ -151,20 +151,20 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         }
     }
 
-    fun save(d: BudgetDialog, text: String, unlimited: Boolean) {
+    fun save(dialog: BudgetDialog, text: String, unlimited: Boolean) {
         val m = model ?: return
         if (!m.beginSave()) return
-        dialog = m.dialogState
+        dialogState = m.dialogState
         scope.launch {
             try {
                 val result = try {
-                    app.db { if (unlimited) m.saveUnlimited(d) else m.saveAmount(d, text) }
+                    app.db { if (unlimited) m.saveUnlimited(dialog) else m.saveAmount(dialog, text) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     m.abortSave()
                 }
-                dialog = m.dialogState
+                dialogState = m.dialogState
                 when (result) {
                     is BudgetSaveResult.Closed -> {
                         state = app.db { m.state }
@@ -199,13 +199,13 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         }
     }
 
-    dialog?.let { d ->
+    dialogState?.let { shown ->
         BudgetDialogView(
-            dialog = d,
-            onEdit = { text -> dialog = model?.editAmount(text) ?: d },
-            onCancel = { model?.cancelDialog(); dialog = null },
-            onSave = { save(d.dialog, d.text, unlimited = false) },
-            onUnlimited = { save(d.dialog, "", unlimited = true) },
+            dialogState = shown,
+            onEdit = { text -> dialogState = model?.editAmount(text) ?: shown },
+            onCancel = { model?.cancelDialog(); dialogState = null },
+            onSave = { save(shown.dialog, shown.text, unlimited = false) },
+            onUnlimited = { save(shown.dialog, "", unlimited = true) },
         )
     }
 }
@@ -303,15 +303,15 @@ private fun ProgressBar(progress: Float, color: Color) {
 /** The set budget dialog. Everything it shows (field text, error, saving, Save on or off) comes from [BudgetDialogState]. */
 @Composable
 private fun BudgetDialogView(
-    dialog: BudgetDialogState,
+    dialogState: BudgetDialogState,
     onEdit: (String) -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
     onUnlimited: () -> Unit,
 ) {
-    val saving = dialog.saving
+    val saving = dialogState.saving
     DialogFrame(
-        title = dialog.dialog.title,
+        title = dialogState.dialog.title,
         saving = saving,
         savingLabel = "儲存中",
         onDismiss = onCancel,
@@ -323,19 +323,19 @@ private fun BudgetDialogView(
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
             TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
-            Button(enabled = dialog.canSave, onClick = onSave) { Text("儲存") }
+            Button(enabled = dialogState.canSave, onClick = onSave) { Text("儲存") }
         },
     ) {
-        Text(dialog.dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(dialogState.dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         FormTextField(
-            value = dialog.text,
+            value = dialogState.text,
             onValueChange = onEdit,
             label = "預算金額",
-            placeholder = dialog.placeholder,
-            error = dialog.error,
+            placeholder = dialogState.placeholder,
+            error = dialogState.error,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            emptyDisplay = dialog.displayText.takeIf { dialog.text.isEmpty() && it.isNotEmpty() },
+            emptyDisplay = dialogState.emptyDisplay,
         )
-        SecondaryText(dialog.dialog.scopeNote)
+        SecondaryText(dialogState.dialog.scopeNote)
     }
 }
