@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -191,7 +192,16 @@ fun ConfirmDialog(
                 if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
         },
-        confirmButton = { Button(enabled = !busy, onClick = onConfirm) { Text("確認") } },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) { Text("確認") }
+        },
         dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("取消") } },
     )
 }
