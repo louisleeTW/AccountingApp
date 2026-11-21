@@ -1389,16 +1389,21 @@ class RecurringFormModelTest {
         val before = m.view()
 
         m.setType(TransactionType.TRANSFER)
+        m.selectAccount(fx.bank.id)
         val after = m.view()
 
         assertNotEquals(before, after)
+        // the earlier view is a separate value: the later edit does not change it
+        assertEquals(TransactionType.EXPENSE, before.form.type)
+        assertTrue(before.showsCategory)
+        assertFalse(before.showsToAccount)
         assertEquals(TransactionType.TRANSFER, after.form.type)
         assertTrue(after.showsToAccount)
         assertFalse(after.showsCategory)
         assertEquals("轉出帳戶 *", after.accountLabel)
         assertEquals("請選擇轉出帳戶", after.accountPlaceholder)
-        assertEquals(labels(m.toAccountOptions), labels(after.toAccountOptions))
-        assertTrue(after.toAccountOptions.isNotEmpty())
+        assertTrue(after.accountOptions.any { it.id == fx.bank.id })
+        assertEquals(listOf(fx.cash.id), after.toAccountOptions.map { it.id })
     }
 
     @Test
@@ -1424,12 +1429,20 @@ class RecurringFormModelTest {
     }
 
     @Test
+    fun theViewOfANewFormShowsNoMessageUnderTheFieldsThatAreNotFilled() {
+        assertTrue(opened().view().errors.isEmpty())
+    }
+
+    @Test
     fun theViewShowsTheAmountMessageForZero() {
         val m = opened()
 
         m.setAmount("0")
 
-        assertEquals("金額須為大於 0 的整數。", m.view().errors[RecurringField.Amount])
+        assertEquals(
+            mapOf(RecurringField.Amount to "金額須為大於 0 的整數。"),
+            m.view().errors,
+        )
     }
 
     @Test
@@ -1471,5 +1484,122 @@ class RecurringFormModelTest {
         assertFalse(m.view().discardDialogOpen)
         assertEquals("50", m.view().form.amountText)
         assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+    }
+
+    @Test
+    fun theViewOfAnIncomeShowsTheIncomeCategoriesAndThePeriods() {
+        val m = opened()
+
+        m.setType(TransactionType.INCOME)
+        val view = m.view()
+
+        assertTrue(view.showsCategory)
+        assertEquals(listOf("薪資"), labels(view.categoryOptions))
+        assertEquals(listOf("活存", "現金"), labels(view.accountOptions))
+        assertEquals(listOf("每日", "每週", "每月", "每年"), labels(view.periodOptions))
+    }
+
+    @Test
+    fun theViewOfTheEditFormLocksTheType() {
+        val m = opened(createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow)).id)
+
+        val view = m.view()
+
+        assertFalse(view.typeEnabled)
+        assertEquals("建立後不可更改類型", view.typeDisabledTitle)
+        assertTrue(view.startDateEnabled)
+        assertNull(view.startDateDisabledTitle)
+    }
+
+    @Test
+    fun theViewOfAnAddFormKeepsTheTypeOn() {
+        val view = opened().view()
+
+        assertTrue(view.typeEnabled)
+        assertNull(view.typeDisabledTitle)
+    }
+
+    @Test
+    fun theViewOfARuleThatGeneratedARecordLocksTheStartDate() {
+        val m = opened(createRule(fx.expense(RecurringPeriod.MONTHLY, today)).id)
+
+        val view = m.view()
+
+        assertFalse(view.startDateEnabled)
+        assertEquals("已產生紀錄，不可更改起始日", view.startDateDisabledTitle)
+    }
+
+    @Test
+    fun theViewShowsTheArchivedHintOnlyUnderTheFieldOfTheArchivedAccount() {
+        val src = fx.accounts.create("舊轉出", AccountType.CASH, 0)
+        val dst = fx.accounts.create("舊轉入", AccountType.CASH, 0)
+        val onlyTarget = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(accountId = fx.bank.id, toAccountId = dst.id))
+        val onlySource = createRule(fx.transfer(RecurringPeriod.WEEKLY, tomorrow).copy(accountId = src.id, toAccountId = fx.cash.id))
+        fx.accounts.archive(src.id)
+        fx.accounts.archive(dst.id)
+        val hint = "此規則在還原此帳戶或改選其他帳戶前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
+
+        val targetView = opened(onlyTarget.id).view()
+        val sourceView = opened(onlySource.id).view()
+
+        assertNull(targetView.accountHint)
+        assertEquals(hint, targetView.toAccountHint)
+        assertEquals(hint, sourceView.accountHint)
+        assertNull(sourceView.toAccountHint)
+        assertNull(sourceView.categoryHint)
+    }
+
+    @Test
+    fun theViewShowsTheDisabledCategoryHint() {
+        val old = fx.categories.add(CategoryType.EXPENSE, "舊分類")
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow).copy(categoryId = old.id))
+        fx.categories.disable(old.id)
+        val m = opened(rule.id)
+
+        val view = m.view()
+
+        assertEquals("此規則在啟用此分類或改選其他分類前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄", view.categoryHint)
+        assertEquals(listOf("舊分類（已停用）"), labels(view.categoryOptions).filter { it.startsWith("舊分類") })
+        assertNull(view.accountHint)
+        assertNull(view.toAccountHint)
+    }
+
+    @Test
+    fun theViewShowsTheHintAndTheLinkWhenNoAccountIsActive() {
+        fx.accounts.archive(fx.bank.id)
+        fx.accounts.archive(fx.cash.id)
+
+        val view = opened().view()
+
+        assertEquals("尚無可用帳戶，請先新增帳戶。", view.noAccountsHint)
+        assertEquals("前往新增帳戶", view.addAccountLinkLabel)
+        assertNull(view.noCategoriesHint)
+        assertFalse(view.accountFieldEnabled)
+    }
+
+    @Test
+    fun theViewShowsTheHintAndTheLinkWhenNoCategoryIsEnabled() {
+        fx.categories.disable(fx.food.id)
+
+        val view = opened().view()
+
+        assertEquals("尚無可用分類，請先新增分類。", view.noCategoriesHint)
+        assertEquals("前往新增分類", view.addCategoryLinkLabel)
+        assertNull(view.noAccountsHint)
+        assertFalse(view.categoryFieldEnabled)
+    }
+
+    @Test
+    fun theViewOfAFailedReadOfTheOptionsShowsTheErrorAndTheRetry() {
+        val m = model()
+        m.open()
+        flakyAccounts.failReads = true
+        m.finishOptionsRead(m.readOptions())
+
+        val view = m.view()
+
+        assertEquals("查詢失敗，請重新操作。", view.optionsError)
+        assertEquals("重試", view.retryLabel)
+        assertFalse(view.canSave)
     }
 }

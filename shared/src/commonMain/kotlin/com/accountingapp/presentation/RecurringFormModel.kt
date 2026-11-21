@@ -171,7 +171,7 @@ class RecurringFormModel(
             typeEnabled = typeEnabled,
             typeDisabledTitle = typeDisabledTitle,
             accountLabel = if (transfer) "轉出帳戶 *" else "帳戶 *",
-            accountPlaceholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
+            accountPlaceholder = accountPlaceholder(transfer),
             showsToAccount = transfer,
             showsCategory = !transfer,
             accountOptions = accountOptions,
@@ -412,7 +412,7 @@ class RecurringFormModel(
         } else {
             amountTextError(form.amountText)?.let { messages[RecurringField.Amount] = it }
         }
-        if (form.accountId == null) markMissing(RecurringField.Account, if (transfer) "請選擇轉出帳戶" else "請選擇帳戶")
+        if (form.accountId == null) markMissing(RecurringField.Account, accountPlaceholder(transfer))
         if (transfer && form.toAccountId == null) markMissing(RecurringField.ToAccount, "請選擇轉入帳戶")
         if (!transfer && form.categoryId == null) markMissing(RecurringField.Category, "請選擇分類")
         if (form.period == null) markMissing(RecurringField.Period, "請選擇週期")
@@ -581,6 +581,8 @@ class RecurringFormModel(
 
         private const val NO_ACCOUNTS_HINT = "尚無可用帳戶，請先新增帳戶。"
         private const val NO_CATEGORIES_HINT = "尚無可用分類，請先新增分類。"
+        private fun accountPlaceholder(transfer: Boolean) = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶"
+
         private const val ARCHIVED_ACCOUNT_HINT = "此規則在還原此帳戶或改選其他帳戶前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
         private const val DISABLED_CATEGORY_HINT = "此規則在啟用此分類或改選其他分類前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
 
