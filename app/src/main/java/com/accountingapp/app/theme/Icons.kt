@@ -103,6 +103,30 @@ object TealFinanceIcons {
 
     val Add: ImageVector = icon("add", 18f, "M14.25,9.75H9.75V14.25H8.25V9.75H3.75V8.25H8.25V3.75H9.75V8.25H14.25V9.75Z")
 
+    /** The Material `pause` action icon of an active recurring rule. */
+    val Pause: ImageVector = ImageVector.Builder(
+        name = "pause", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes("M6,19h4V5H6v14zM14,5v14h4V5h-4z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
+    /** The Material `play_arrow` action icon of a paused recurring rule. */
+    val PlayArrow: ImageVector = ImageVector.Builder(
+        name = "playarrow", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes("M8,5v14l11,-7z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
+    /** The Material `delete` action icon of a recurring rule. */
+    val Delete: ImageVector = ImageVector.Builder(
+        name = "delete", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes("M6,19c0,1.1 0.9,2 2,2h8c1.1,0 2,-0.9 2,-2V7H6v12zM19,4h-3.5l-1,-1h-5l-1,1H5v2h14V4z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
     private fun icon(name: String, size: Float, path: String): ImageVector = ImageVector.Builder(
         name = name, defaultWidth = size.dp, defaultHeight = size.dp, viewportWidth = size, viewportHeight = size,
     ).addPath(pathData = addPathNodes(path), fill = SolidColor(Color.Black)).build()

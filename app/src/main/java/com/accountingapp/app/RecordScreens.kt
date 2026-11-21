@@ -1,6 +1,7 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
@@ -197,7 +200,13 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
 }
 
 @Composable
-fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onAddRecord: () -> Unit) {
+fun HomeScreen(
+    app: AppContainer,
+    reloadKey: Int,
+    onMessage: (String, Boolean) -> Unit,
+    onAddRecord: () -> Unit,
+    onOpenRecurring: () -> Unit,
+) {
     var state by remember { mutableStateOf<HomeState?>(null) }
     LaunchedEffect(reloadKey) {
         try {
@@ -210,7 +219,13 @@ fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text("首頁", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onAddRecord) { Text("新增紀錄") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = onOpenRecurring,
+                    border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+                ) { Text("週期紀錄") }
+                Button(onClick = onAddRecord) { Text("新增紀錄") }
+            }
         }
         val s = state
         if (s == null) {

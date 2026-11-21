@@ -38,6 +38,8 @@ private sealed class Page {
     data class Main(val tab: Tab) : Page()
     data class AccountForm(val editId: String?) : Page()
     data class RecordForm(val editId: String?) : Page()
+    data object RecurringList : Page()
+    data class RecurringForm(val editId: String?) : Page()
 }
 
 @Composable
@@ -60,6 +62,7 @@ fun AppRoot(app: AppContainer) {
 
     val current = page
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -88,7 +91,11 @@ fun AppRoot(app: AppContainer) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (current) {
                 is Page.Main -> when (current.tab) {
-                    Tab.Home -> HomeScreen(app, reload, ::say) { returnTab = Tab.Home; page = Page.RecordForm(null) }
+                    Tab.Home -> HomeScreen(
+                        app, reload, ::say,
+                        onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
+                        onOpenRecurring = { page = Page.RecurringList },
+                    )
                     Tab.Accounts -> AccountListScreen(
                         app, reload, ::say,
                         onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
@@ -100,6 +107,13 @@ fun AppRoot(app: AppContainer) {
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                 is Page.RecordForm -> TransactionFormScreen(app, current.editId, ::say, ::back)
+                is Page.RecurringList -> RecurringListScreen(
+                    app, ::say,
+                    onBack = { page = Page.Main(Tab.Home); reload++ },
+                    onAdd = { page = Page.RecurringForm(null) },
+                    onEdit = { page = Page.RecurringForm(it) },
+                )
+                is Page.RecurringForm -> RecurringFormPlaceholder(current.editId) { page = Page.RecurringList }
             }
         }
     }

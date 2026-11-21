@@ -1,0 +1,758 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.recurring.RecurringFixture
+import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRule
+import com.accountingapp.domain.recurring.RecurringRuleDraft
+import com.accountingapp.domain.recurring.RecurringRuleRepository
+import com.accountingapp.domain.recurring.RecurringService
+import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.transaction.Transaction
+import com.accountingapp.domain.transaction.TransactionType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A rule store that can be told to fail reads or writes, to test the failure scenarios. */
+private class FlakyRuleRepository(private val inner: RecurringRuleRepository) : RecurringRuleRepository {
+    var failReads = false
+    var failWrites = false
+
+    override fun get(id: String): RecurringRule? {
+        if (failReads) throw IllegalStateException("read failed")
+        return inner.get(id)
+    }
+
+    override fun getAll(): List<RecurringRule> {
+        if (failReads) throw IllegalStateException("read failed")
+        return inner.getAll()
+    }
+
+    override fun save(rule: RecurringRule) {
+        if (failWrites) throw IllegalStateException("write failed")
+        inner.save(rule)
+    }
+
+    override fun delete(id: String) {
+        if (failWrites) throw IllegalStateException("write failed")
+        inner.delete(id)
+    }
+
+    override fun saveAll(transactions: List<Transaction>, rules: List<RecurringRule>) {
+        if (failWrites) throw IllegalStateException("write failed")
+        inner.saveAll(transactions, rules)
+    }
+}
+
+class RecurringListModelTest {
+    private val fx = RecurringFixture()
+    private val flaky = FlakyRuleRepository(fx.ruleRepo)
+    private val service = RecurringService(flaky, fx.transactions, fx.accountRepo, fx.categoryRepo)
+    private val model = RecurringListModel(service, fx.accounts, fx.categories, today = { fx.today })
+
+    private val jan = CalendarDate(2027, 1, 5)
+
+    /** Enters the page and reads the rules, as the screen does. */
+    private fun opened(): RecurringListState {
+        model.open()
+        return model.load()
+    }
+
+    private fun createRule(draft: RecurringRuleDraft): RecurringRule =
+        fx.recurring.create(draft, fx.today).rule
+
+    private fun failure(text: String) = ActionOutcome.Failure(text)
+    private fun success(text: String) = ActionOutcome.Success(text)
+
+    // 載入與清單內容
+
+    @Test
+    fun enteringThePageShowsLoadingBeforeTheRulesAreRead() {
+        assertEquals(RecurringListState.Initial, model.state)
+        model.open()
+
+        assertTrue(model.state.loading)
+        assertEquals(RecurringListState.Initial, model.state)
+        assertTrue(model.state.rows.isEmpty())
+        assertNull(model.state.emptyText)
+        assertNull(model.state.message)
+        assertTrue(model.needsLoad)
+    }
+
+    @Test
+    fun rulesAreListedNewestFirst() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val first = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val second = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+        val third = createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+
+        val rows = opened().rows
+
+        assertEquals(listOf(third.id, second.id, first.id), rows.map { it.id })
+    }
+
+    @Test
+    fun anExpenseRuleShowsTypeAmountAccountCategoryPeriodStartDateAndState() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan, amount = 12_000))
+
+        val row = opened().rows.single()
+
+        assertEquals("支出", row.typeText)
+        assertEquals(TransactionType.EXPENSE, row.type)
+        assertEquals("12,000", row.amountText)
+        assertEquals("活存", row.accountText)
+        assertEquals("餐飲", row.categoryText)
+        assertEquals("每月", row.periodText)
+        assertEquals("2027/01/05", row.startDateText)
+        assertEquals("啟用中", row.stateText)
+        assertEquals(listOf("-"), row.reasonLines)
+    }
+
+    @Test
+    fun anIncomeRuleShowsIncomeAndItsCategory() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.income(RecurringPeriod.YEARLY, jan, amount = 45_000))
+
+        val row = opened().rows.single()
+
+        assertEquals("收入", row.typeText)
+        assertEquals("45,000", row.amountText)
+        assertEquals("薪資", row.categoryText)
+        assertEquals("每年", row.periodText)
+    }
+
+    @Test
+    fun aTransferRuleShowsSourceArrowTargetAndADashForTheCategory() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan, amount = 3_000))
+
+        val row = opened().rows.single()
+
+        assertEquals("轉帳", row.typeText)
+        assertEquals("活存 → 現金", row.accountText)
+        assertEquals("-", row.categoryText)
+        assertEquals("每週", row.periodText)
+    }
+
+    @Test
+    fun aDailyRuleShowsDaily() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+
+        assertEquals("每日", opened().rows.single().periodText)
+    }
+
+    @Test
+    fun anActiveRuleOffersEditPauseAndDeleteAndAPausedRuleOffersEditResumeAndDelete() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val paused = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        fx.recurring.pause(paused.id)
+        val active = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+
+        val rows = opened().rows.associateBy { it.id }
+
+        assertEquals(
+            listOf(RecurringAction.EDIT, RecurringAction.PAUSE, RecurringAction.DELETE),
+            rows.getValue(active.id).actions,
+        )
+        assertEquals(
+            listOf(RecurringAction.EDIT, RecurringAction.RESUME, RecurringAction.DELETE),
+            rows.getValue(paused.id).actions,
+        )
+        assertEquals("暫停中", rows.getValue(paused.id).stateText)
+        assertEquals(listOf("編輯", "恢復", "刪除"), rows.getValue(paused.id).actions.map { it.label })
+        assertEquals(listOf("編輯", "暫停", "刪除"), rows.getValue(active.id).actions.map { it.label })
+    }
+
+    @Test
+    fun noRuleShowsTheEmptyText() {
+        val state = opened()
+
+        assertFalse(state.loading)
+        assertTrue(state.rows.isEmpty())
+        assertEquals("尚無週期紀錄", state.emptyText)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun aRuleWithAnArchivedAccountShowsTheReasonWithTheAccountName() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.accounts.archive(fx.bank.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(listOf("帳戶「活存」已封存，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun aRuleWithADisabledCategoryShowsTheReasonWithTheCategoryName() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.categories.disable(fx.food.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(listOf("分類「餐飲」已停用，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun anArchivedAccountAndADisabledCategoryGiveTwoLinesAccountFirst() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.categories.disable(fx.food.id)
+        fx.accounts.archive(fx.bank.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(
+            listOf("帳戶「活存」已封存，暫不產生紀錄", "分類「餐飲」已停用，暫不產生紀錄"),
+            row.reasonLines,
+        )
+    }
+
+    @Test
+    fun aTransferRuleNamesTheArchivedAccountNotTheOtherOne() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+        fx.accounts.archive(fx.cash.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(listOf("帳戶「現金」已封存，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun aTransferRuleWithBothAccountsArchivedGivesOneLineForEach() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.transfer(RecurringPeriod.WEEKLY, jan))
+        fx.accounts.archive(fx.cash.id)
+        fx.accounts.archive(fx.bank.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(
+            listOf("帳戶「活存」已封存，暫不產生紀錄", "帳戶「現金」已封存，暫不產生紀錄"),
+            row.reasonLines,
+        )
+    }
+
+    @Test
+    fun theReasonShowsTheCurrentNameOfTheCategory() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.categories.disable(fx.food.id)
+        fx.categories.rename(fx.food.id, "外食")
+
+        val row = opened().rows.single()
+
+        assertEquals(listOf("分類「外食」已停用，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun aPausedRuleWithAnArchivedAccountStillShowsTheReason() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.recurring.pause(rule.id)
+        fx.accounts.archive(fx.bank.id)
+
+        val row = opened().rows.single()
+
+        assertEquals(listOf("帳戶「活存」已封存，暫不產生紀錄"), row.reasonLines)
+    }
+
+    @Test
+    fun theReasonsAreRestoredToADashAfterTheAccountIsRestored() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.DAILY, jan))
+        fx.accounts.archive(fx.bank.id)
+        fx.accounts.unarchive(fx.bank.id)
+
+        assertEquals(listOf("-"), opened().rows.single().reasonLines)
+    }
+
+    @Test
+    fun aFirstQueryFailureShowsNoRowsNoEmptyTextAndTheQueryFailureMessage() {
+        flaky.failReads = true
+
+        val state = opened()
+
+        assertFalse(state.loading)
+        assertTrue(state.rows.isEmpty())
+        assertNull(state.emptyText)
+        assertEquals(failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun aLaterQueryFailureKeepsTheContentThatWasShownBefore() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val before = opened().rows
+        model.beginAction()
+        model.pause("recurring-1")
+        flaky.failReads = true
+
+        val state = model.load()
+
+        assertEquals(before, state.rows)
+        assertEquals(failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun aSecondEntryToThePageStartsFromLoadingAgainWithTheLatestRules() {
+        fx.today = CalendarDate(2027, 1, 1)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+
+        model.open()
+        assertTrue(model.state.loading)
+        assertEquals(2, model.load().rows.size)
+    }
+
+    // 編輯
+
+    @Test
+    fun editOfAnExistingRuleOpensTheForm() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+
+        val result = model.tapEdit(rule.id)
+
+        assertEquals(RecurringEditResult.Open(rule.id), result)
+    }
+
+    @Test
+    fun editOfADeletedRuleStaysOnTheListReloadsAndShowsTheMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        fx.recurring.delete(rule.id)
+
+        val result = model.tapEdit(rule.id)
+
+        assertEquals(RecurringEditResult.Rejected("編輯失敗，此週期紀錄規則已不存在。"), result)
+        assertTrue(model.needsLoad)
+        val state = model.load()
+        assertTrue(state.rows.isEmpty())
+        assertEquals("尚無週期紀錄", state.emptyText)
+        assertEquals(failure("編輯失敗，此週期紀錄規則已不存在。"), state.message)
+    }
+
+    // 暫停
+
+    @Test
+    fun pauseShowsTheMaskUntilTheResultIsShown() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+
+        assertTrue(model.beginAction())
+        assertTrue(model.state.busy)
+        model.pause(rule.id)
+        assertTrue(model.state.busy)
+        val state = model.load()
+
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun aSecondActionWhileOneRunsIsRefused() {
+        opened()
+
+        assertTrue(model.beginAction())
+        assertFalse(model.beginAction())
+    }
+
+    @Test
+    fun pausingAnActiveRulePausesItAndShowsTheSuccessMessageAfterTheReload() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.beginAction()
+
+        model.pause(rule.id)
+        val state = model.load()
+
+        assertEquals(RecurringState.PAUSED, fx.recurring.get(rule.id)?.state)
+        assertEquals("暫停中", state.rows.single().stateText)
+        assertEquals(success("暫停成功，此週期紀錄規則已暫停。"), state.message)
+    }
+
+    @Test
+    fun pausingADeletedRuleReloadsTheListAndShowsTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        fx.recurring.delete(rule.id)
+        model.beginAction()
+
+        model.pause(rule.id)
+        val state = model.load()
+
+        assertTrue(state.rows.isEmpty())
+        assertEquals(failure("暫停失敗，此週期紀錄規則已不存在。"), state.message)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun pausingAnAlreadyPausedRuleReloadsTheListAndShowsTheAlreadyPausedMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        fx.recurring.pause(rule.id)
+        model.beginAction()
+
+        model.pause(rule.id)
+        val state = model.load()
+
+        assertEquals("暫停中", state.rows.single().stateText)
+        assertEquals(failure("暫停失敗，此週期紀錄規則已暫停。"), state.message)
+    }
+
+    @Test
+    fun aWriteFailureOnPauseKeepsTheStateShowsTheMessageAndDoesNotReload() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val before = opened()
+        flaky.failWrites = true
+        model.beginAction()
+
+        val state = model.pause(rule.id)
+
+        assertFalse(model.needsLoad)
+        assertFalse(state.busy)
+        assertEquals(before.rows, state.rows)
+        assertEquals(failure("暫停失敗，請重新操作。"), state.message)
+        assertEquals(RecurringState.ACTIVE, fx.recurring.get(rule.id)?.state)
+    }
+
+    @Test
+    fun pauseCanBeRetriedAfterAWriteFailure() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        flaky.failWrites = true
+        model.beginAction()
+        model.pause(rule.id)
+        flaky.failWrites = false
+
+        assertTrue(model.beginAction())
+        model.pause(rule.id)
+        val state = model.load()
+
+        assertEquals(success("暫停成功，此週期紀錄規則已暫停。"), state.message)
+    }
+
+    // 恢復
+
+    @Test
+    fun resumingAPausedRuleActivatesItWithASuccessMessageThatHasNoRecordCount() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        fx.recurring.pause(rule.id)
+        opened()
+        model.beginAction()
+
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals(RecurringState.ACTIVE, fx.recurring.get(rule.id)?.state)
+        assertEquals("啟用中", state.rows.single().stateText)
+        assertEquals(success("恢復成功，此週期紀錄規則已恢復。"), state.message)
+    }
+
+    @Test
+    fun resumeGeneratesNoRecordAndTheDueDateOfTodayWaitsForTheNextCatchUp() {
+        fx.today = CalendarDate(2027, 3, 6)
+        val rule = createRule(fx.expense(RecurringPeriod.DAILY, CalendarDate(2027, 3, 6)))
+        fx.recurring.pause(rule.id)
+        fx.today = CalendarDate(2027, 3, 10)
+        opened()
+        val recordsBefore = fx.records().size
+        model.beginAction()
+
+        model.resume(rule.id)
+        model.load()
+
+        assertEquals(recordsBefore, fx.records().size)
+        assertEquals(1, fx.records().size, "only the record of the start day that the save generated")
+        fx.recurring.catchUp(fx.today)
+        assertEquals(CalendarDate(2027, 3, 10), fx.recordDates().last())
+        assertFalse(fx.recordDates().any { it in CalendarDate(2027, 3, 7)..CalendarDate(2027, 3, 9) })
+    }
+
+    @Test
+    fun resumingADeletedRuleReloadsTheListAndShowsTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        fx.recurring.pause(rule.id)
+        opened()
+        fx.recurring.delete(rule.id)
+        model.beginAction()
+
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertTrue(state.rows.isEmpty())
+        assertEquals(failure("恢復失敗，此週期紀錄規則已不存在。"), state.message)
+    }
+
+    @Test
+    fun resumingAnAlreadyActiveRuleReloadsTheListAndShowsTheAlreadyActiveMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        fx.recurring.pause(rule.id)
+        opened()
+        fx.recurring.resume(rule.id, fx.today)
+        model.beginAction()
+
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals("啟用中", state.rows.single().stateText)
+        assertEquals(failure("恢復失敗，此週期紀錄規則已是啟用中。"), state.message)
+    }
+
+    @Test
+    fun aWriteFailureOnResumeKeepsTheStateShowsTheMessageAndDoesNotReload() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        fx.recurring.pause(rule.id)
+        val before = opened()
+        flaky.failWrites = true
+        model.beginAction()
+
+        val state = model.resume(rule.id)
+
+        assertFalse(model.needsLoad)
+        assertFalse(state.busy)
+        assertEquals(before.rows, state.rows)
+        assertEquals(failure("恢復失敗，請重新操作。"), state.message)
+        assertEquals(RecurringState.PAUSED, fx.recurring.get(rule.id)?.state)
+    }
+
+    @Test
+    fun theReloadAfterAnActionThatFailsToReadShowsTheQueryFailureAndEndsTheMask() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        val before = opened()
+        model.beginAction()
+        model.pause(rule.id)
+        flaky.failReads = true
+
+        val state = model.load()
+
+        assertFalse(state.busy)
+        assertEquals(before.rows, state.rows)
+        assertEquals(failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    // 刪除
+
+    @Test
+    fun deleteOfAnExistingRuleOpensTheDialogWithTheTextOfTheSpecification() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+
+        val state = model.tapDelete(rule.id)
+
+        val dialog = assertNotNull(state.deleteDialog)
+        assertEquals(rule.id, dialog.ruleId)
+        assertEquals("刪除", dialog.title)
+        assertEquals("是否確認刪除此週期紀錄規則？已產生的紀錄會保留。", dialog.body)
+        assertFalse(dialog.saving)
+        assertFalse(model.needsLoad)
+    }
+
+    @Test
+    fun deleteOfADeletedRuleStaysOnTheListReloadsAndShowsTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        fx.recurring.delete(rule.id)
+
+        val tapped = model.tapDelete(rule.id)
+        assertNull(tapped.deleteDialog)
+        val state = model.load()
+
+        assertTrue(state.rows.isEmpty())
+        assertEquals(failure("刪除失敗，此週期紀錄規則已不存在。"), state.message)
+    }
+
+    @Test
+    fun cancelClosesTheDialogAndKeepsTheRule() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+
+        val state = model.cancelDelete()
+
+        assertNull(state.deleteDialog)
+        assertNotNull(fx.recurring.get(rule.id))
+        assertEquals(1, state.rows.size)
+    }
+
+    @Test
+    fun confirmShowsTheMaskOnTheDialogAndAllowsOnlyOneConfirm() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+
+        assertTrue(model.beginDelete())
+        assertTrue(assertNotNull(model.state.deleteDialog).saving)
+        assertFalse(model.beginDelete())
+        val afterCancel = model.cancelDelete()
+        assertTrue(assertNotNull(afterCancel.deleteDialog).saving, "cancel does nothing while the delete runs")
+    }
+
+    @Test
+    fun confirmDeletesTheRuleClosesTheDialogRemovesTheRowAndShowsTheSuccessMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val keep = createRule(fx.income(RecurringPeriod.MONTHLY, jan))
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+        model.beginDelete()
+
+        val closed = model.confirmDelete()
+        assertNull(closed.deleteDialog)
+        val state = model.load()
+
+        assertNull(fx.recurring.get(rule.id))
+        assertEquals(listOf(keep.id), state.rows.map { it.id })
+        assertEquals(success("刪除成功，此週期紀錄規則已被刪除。"), state.message)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun deletingARuleKeepsTheRecordsThatItGenerated() {
+        fx.today = CalendarDate(2027, 1, 5)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        assertEquals(1, fx.records().size)
+        opened()
+        model.tapDelete(rule.id)
+        model.beginDelete()
+
+        model.confirmDelete()
+        model.load()
+
+        assertEquals(1, fx.records().size)
+        assertTrue(fx.records().single().recurring)
+    }
+
+    @Test
+    fun confirmOfADeletedRuleClosesTheDialogReloadsAndShowsTheNotFoundMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+        fx.recurring.delete(rule.id)
+        model.beginDelete()
+
+        val closed = model.confirmDelete()
+        assertNull(closed.deleteDialog)
+        val state = model.load()
+
+        assertTrue(state.rows.isEmpty())
+        assertEquals(failure("刪除失敗，此週期紀錄規則已不存在。"), state.message)
+    }
+
+    @Test
+    fun aWriteFailureOnConfirmKeepsTheDialogOpenWithoutTheMaskAndShowsTheMessage() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+
+        val state = model.confirmDelete()
+
+        val dialog = assertNotNull(state.deleteDialog)
+        assertFalse(dialog.saving)
+        assertEquals(failure("刪除失敗，請重新操作。"), state.message)
+        assertFalse(model.needsLoad)
+        assertNotNull(fx.recurring.get(rule.id))
+    }
+
+    @Test
+    fun confirmCanBeRetriedAfterAWriteFailure() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+        model.confirmDelete()
+        flaky.failWrites = false
+
+        assertTrue(model.beginDelete())
+        val closed = model.confirmDelete()
+        val state = model.load()
+
+        assertNull(closed.deleteDialog)
+        assertNull(fx.recurring.get(rule.id))
+        assertEquals(success("刪除成功，此週期紀錄規則已被刪除。"), state.message)
+    }
+
+    @Test
+    fun aMessageIsNotKeptForTheNextAction() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.beginAction()
+        model.pause(rule.id)
+        assertNotNull(model.load().message)
+
+        model.beginAction()
+        model.resume(rule.id)
+        val state = model.load()
+
+        assertEquals(success("恢復成功，此週期紀錄規則已恢復。"), state.message)
+    }
+
+    @Test
+    fun theAccountOfARuleKeepsItsNameOnTheListWhenOtherAccountsExist() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val extra = fx.accounts.create("旅遊基金", AccountType.CASH, 0)
+        createRule(fx.expense(RecurringPeriod.MONTHLY, jan).copy(accountId = extra.id))
+
+        assertEquals("旅遊基金", opened().rows.single().accountText)
+    }
+
+    @Test
+    fun anActionThatFailsOutsideTheModelEndsTheMaskAndShowsTheActionFailure() {
+        opened()
+        model.beginAction()
+
+        val state = model.abortAction("暫停")
+
+        assertFalse(state.busy)
+        assertEquals(failure("暫停失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun aDeleteThatFailsOutsideTheModelKeepsTheDialogOpenWithoutTheMask() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan))
+        opened()
+        model.tapDelete(rule.id)
+        model.beginDelete()
+
+        val state = model.abortDelete()
+
+        assertFalse(assertNotNull(state.deleteDialog).saving)
+        assertEquals(failure("刪除失敗，請重新操作。"), state.message)
+    }
+}

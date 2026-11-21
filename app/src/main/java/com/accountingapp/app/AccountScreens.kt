@@ -418,25 +418,6 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     if (discarding) DiscardDialog({ discarding = false }, { onDone(null, false) })
 }
 
-/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given. */
-@Composable
-private fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
-        Arrangement.spacedBy(16.dp),
-        Alignment.CenterVertically,
-    ) {
-        if (onBack != null) {
-            Icon(
-                TealFinanceIcons.ArrowBack,
-                contentDescription = "返回",
-                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
-            )
-        }
-        Text(title, style = MaterialTheme.typography.titleLarge)
-    }
-}
-
 /**
  * Loading card: spinner and the text 載入中. Used by the edit form while the account is read, and by the list.
  * [margin] is the outer space; the list gives none because its content area already has the page margin.
@@ -452,20 +433,6 @@ private fun LoadingCard(margin: Dp = 16.dp) {
             CircularProgressIndicator(Modifier.size(32.dp))
             Text("載入中", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         }
-    }
-}
-
-/** Dimmed layer over the form while it saves, with a spinner in a white circle. Blocks all taps below. */
-@Composable
-private fun SavingScrim() {
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)).clickable(enabled = true, onClick = {}),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(Modifier.size(32.dp)) }
     }
 }
 

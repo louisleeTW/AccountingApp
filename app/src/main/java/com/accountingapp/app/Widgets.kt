@@ -1,5 +1,11 @@
 package com.accountingapp.app
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import com.accountingapp.app.theme.TealFinanceIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.BorderStroke
@@ -304,5 +310,38 @@ fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,
         )
+    }
+}
+
+/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given. */
+@Composable
+fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            Icon(
+                TealFinanceIcons.ArrowBack,
+                contentDescription = "返回",
+                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
+            )
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/** Dimmed layer over the form while it saves, with a spinner in a white circle. Blocks all taps below. */
+@Composable
+fun SavingScrim() {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { CircularProgressIndicator(Modifier.size(32.dp)) }
     }
 }

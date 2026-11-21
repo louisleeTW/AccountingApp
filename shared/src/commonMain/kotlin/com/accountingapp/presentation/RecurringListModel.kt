@@ -1,0 +1,339 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRule
+import com.accountingapp.domain.recurring.RecurringService
+import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.recurring.RuleBlocker
+import com.accountingapp.domain.transaction.TransactionType
+
+/** The action icons of a row, in display order. [label] is the tooltip. */
+enum class RecurringAction(val label: String) {
+    EDIT("編輯"),
+    PAUSE("暫停"),
+    RESUME("恢復"),
+    DELETE("刪除"),
+}
+
+/** One rule of the list, with texts ready to show. */
+data class RecurringRowItem(
+    val id: String,
+    /** For the colour of the amount: expense, income, or transfer. */
+    val type: TransactionType,
+    val typeText: String,
+    /** Whole New Taiwan dollars with thousands separators, without a currency sign (as in the frames). */
+    val amountText: String,
+    /** The account name; a transfer shows `source → target`. The full text is the tooltip. */
+    val accountText: String,
+    /** The category name, `-` for a transfer. */
+    val categoryText: String,
+    val periodText: String,
+    val startDateText: String,
+    val stateText: String,
+    /** The reasons why the rule generates no record, one per line; empty when there is none. */
+    val reasons: List<String>,
+    val actions: List<RecurringAction>,
+) {
+    /** The lines of the 說明 column: the reasons, or `-` when there is none. */
+    val reasonLines: List<String> get() = reasons.ifEmpty { listOf("-") }
+
+    /** True when the 說明 column shows reasons (warning colour), false for the `-`. */
+    val hasReasons: Boolean get() = reasons.isNotEmpty()
+}
+
+/** The delete dialog (size S). While [saving], a mask with a spinner covers it and its buttons are off. */
+data class RecurringDeleteDialog(val ruleId: String, val saving: Boolean) {
+    val title: String get() = "刪除"
+    val body: String get() = "是否確認刪除此週期紀錄規則？已產生的紀錄會保留。"
+    val cancelLabel: String get() = "取消"
+    val confirmLabel: String get() = "確認"
+}
+
+/**
+ * What the list page shows. While [loading], the table area shows a loading indicator. [busy] is the mask over the
+ * list during pause, resume, and the reload after an action. [emptyText] is set only after a successful load that
+ * found no rule. [message] is shown once, as a success or an error.
+ */
+data class RecurringListState(
+    val loading: Boolean,
+    val busy: Boolean,
+    val rows: List<RecurringRowItem>,
+    val emptyText: String?,
+    val message: ActionOutcome?,
+    val deleteDialog: RecurringDeleteDialog?,
+) {
+    /** The page with every mask off and the content unchanged, for an error that the model did not catch. */
+    fun stopLoading(): RecurringListState = copy(loading = false, busy = false)
+
+    companion object {
+        /** The page when it is entered: the table area shows the loading indicator. */
+        val Initial = RecurringListState(
+            loading = true,
+            busy = false,
+            rows = emptyList(),
+            emptyText = null,
+            message = null,
+            deleteDialog = null,
+        )
+    }
+}
+
+sealed class RecurringEditResult {
+    /** The rule exists: open the form in edit mode for [ruleId]. */
+    data class Open(val ruleId: String) : RecurringEditResult()
+
+    /** The list stays and reloads (call [RecurringListModel.load]); [message] shows as an error after the reload. */
+    data class Rejected(val message: String) : RecurringEditResult()
+}
+
+/**
+ * Screen logic of the recurring rule list and its delete dialog. It has no Android types and does no waiting by
+ * itself: [open] and every action that needs a new read set [needsLoad], and the caller then calls [load] (on the IO
+ * thread). Pause, resume, and delete run through [beginAction] / [beginDelete] first, so that the screen shows its
+ * mask before the write starts and a second tap does nothing.
+ */
+class RecurringListModel(
+    private val rules: RecurringService,
+    private val accounts: AccountService,
+    private val categories: CategoryService,
+    private val today: () -> CalendarDate,
+) {
+    private var pendingLoad = false
+    private var pendingMessage: ActionOutcome? = null
+    private var lastContent: RecurringListState? = null
+
+    var state: RecurringListState = RecurringListState.Initial
+        private set
+
+    /** True while a read of the rules is waiting for [load]. */
+    val needsLoad: Boolean get() = pendingLoad
+
+    /** Enter the page: loading, with no earlier content. */
+    fun open(): RecurringListState {
+        lastContent = null
+        pendingLoad = true
+        pendingMessage = null
+        state = RecurringListState.Initial
+        return state
+    }
+
+    /**
+     * Reads the rules. On failure it keeps the earlier content, or shows no rows when nothing loaded before, and shows
+     * the query failure. Does nothing when no read is waiting.
+     */
+    fun load(): RecurringListState {
+        if (!pendingLoad) return state
+        val message = pendingMessage
+        pendingLoad = false
+        pendingMessage = null
+        state = try {
+            val rows = rules.list().map(::item)
+            RecurringListState(
+                loading = false,
+                busy = false,
+                rows = rows,
+                emptyText = EMPTY.takeIf { rows.isEmpty() },
+                message = message,
+                deleteDialog = null,
+            ).also { lastContent = it.copy(message = null) }
+        } catch (e: Exception) {
+            val failure = ActionOutcome.Failure(QUERY_FAILURE)
+            lastContent?.copy(message = failure)
+                ?: RecurringListState.Initial.copy(loading = false, message = failure)
+        }
+        return state
+    }
+
+    /** The click on `edit`: the form opens when the rule exists, else the list reloads with the error. */
+    fun tapEdit(id: String): RecurringEditResult {
+        val message = try {
+            if (rules.get(id) != null) return RecurringEditResult.Open(id)
+            "編輯失敗，此週期紀錄規則已不存在。"
+        } catch (e: Exception) {
+            QUERY_FAILURE
+        }
+        reload(ActionOutcome.Failure(message))
+        return RecurringEditResult.Rejected(message)
+    }
+
+    /**
+     * The click on `pause` or `play_arrow`: the mask covers the list until [load] ends. False while another action
+     * runs or the list is loading, so a second click does nothing.
+     */
+    fun beginAction(): Boolean {
+        if (state.busy || state.loading || state.deleteDialog != null) return false
+        state = state.copy(busy = true, message = null)
+        return true
+    }
+
+    fun pause(id: String): RecurringListState = change(
+        id = id,
+        verb = "暫停",
+        write = { rules.pause(id) },
+        success = "暫停成功，此週期紀錄規則已暫停。",
+        stateErrors = mapOf(DomainError.RecurringRuleAlreadyPaused to "暫停失敗，此週期紀錄規則已暫停。"),
+    )
+
+    /** Resumes the rule. It generates no record; the due date of today waits for the next catch-up. */
+    fun resume(id: String): RecurringListState = change(
+        id = id,
+        verb = "恢復",
+        write = { rules.resume(id, today()) },
+        success = "恢復成功，此週期紀錄規則已恢復。",
+        stateErrors = mapOf(DomainError.RecurringRuleAlreadyActive to "恢復失敗，此週期紀錄規則已是啟用中。"),
+    )
+
+    /** The click on `delete`: the dialog opens when the rule exists, else the list reloads with the error. */
+    fun tapDelete(id: String): RecurringListState {
+        val message = try {
+            if (rules.get(id) != null) {
+                state = state.copy(deleteDialog = RecurringDeleteDialog(id, saving = false), message = null)
+                return state
+            }
+            "刪除失敗，此週期紀錄規則已不存在。"
+        } catch (e: Exception) {
+            QUERY_FAILURE
+        }
+        reload(ActionOutcome.Failure(message))
+        return state
+    }
+
+    /** 取消: the dialog closes and the rule stays. Does nothing while the delete runs. */
+    fun cancelDelete(): RecurringListState {
+        val dialog = state.deleteDialog ?: return state
+        if (dialog.saving) return state
+        state = state.copy(deleteDialog = null)
+        return state
+    }
+
+    /** The click on 確認: the mask covers the dialog until [confirmDelete] ends. False when a delete already runs. */
+    fun beginDelete(): Boolean {
+        val dialog = state.deleteDialog ?: return false
+        if (dialog.saving) return false
+        state = state.copy(deleteDialog = dialog.copy(saving = true), message = null)
+        return true
+    }
+
+    /**
+     * Deletes the rule. A missing rule or a deleted one closes the dialog and reloads the list (call [load]); a write
+     * failure keeps the dialog open without the mask and shows the error.
+     */
+    fun confirmDelete(): RecurringListState {
+        val dialog = state.deleteDialog ?: return state
+        try {
+            rules.delete(dialog.ruleId)
+            reload(ActionOutcome.Success("刪除成功，此週期紀錄規則已被刪除。"))
+        } catch (e: DomainException) {
+            if (e.error == DomainError.RecurringRuleNotFound) {
+                reload(ActionOutcome.Failure("刪除失敗，此週期紀錄規則已不存在。"))
+            } else {
+                deleteFailed()
+            }
+        } catch (e: Exception) {
+            deleteFailed()
+        }
+        return state
+    }
+
+    /** A delete that the model did not catch (the database cannot open): the mask ends, the dialog stays. */
+    fun abortDelete(): RecurringListState {
+        deleteFailed()
+        return state
+    }
+
+    /** An action that the model did not catch (the database cannot open): the mask ends and the error shows. */
+    fun abortAction(verb: String): RecurringListState {
+        state = state.copy(busy = false, message = ActionOutcome.Failure("${verb}失敗，請重新操作。"))
+        return state
+    }
+
+    private fun change(
+        id: String,
+        verb: String,
+        write: () -> Unit,
+        success: String,
+        stateErrors: Map<DomainError, String>,
+    ): RecurringListState {
+        try {
+            write()
+            reload(ActionOutcome.Success(success))
+        } catch (e: DomainException) {
+            val message = when (e.error) {
+                DomainError.RecurringRuleNotFound -> "${verb}失敗，此週期紀錄規則已不存在。"
+                else -> stateErrors[e.error]
+            }
+            if (message != null) reload(ActionOutcome.Failure(message)) else writeFailed(verb)
+        } catch (e: Exception) {
+            writeFailed(verb)
+        }
+        return state
+    }
+
+    private fun writeFailed(verb: String) {
+        state = state.copy(busy = false, message = ActionOutcome.Failure("${verb}失敗，請重新操作。"))
+    }
+
+    private fun deleteFailed() {
+        state = state.copy(
+            deleteDialog = state.deleteDialog?.copy(saving = false),
+            message = ActionOutcome.Failure("刪除失敗，請重新操作。"),
+        )
+    }
+
+    /** The list reads again (call [load]) and then shows [message]. The dialog closes. */
+    private fun reload(message: ActionOutcome) {
+        pendingLoad = true
+        pendingMessage = message
+        state = state.copy(deleteDialog = null, message = null)
+    }
+
+    private fun item(rule: RecurringRule): RecurringRowItem {
+        val account = accountName(rule.accountId)
+        val paused = rule.state == RecurringState.PAUSED
+        return RecurringRowItem(
+            id = rule.id,
+            type = rule.type,
+            typeText = when (rule.type) {
+                TransactionType.EXPENSE -> "支出"
+                TransactionType.INCOME -> "收入"
+                TransactionType.TRANSFER -> "轉帳"
+            },
+            amountText = MoneyFormat.twd(rule.amount).removePrefix("NT$ "),
+            accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" } ?: account,
+            categoryText = rule.categoryId?.let(::categoryName) ?: "-",
+            periodText = when (rule.period) {
+                RecurringPeriod.DAILY -> "每日"
+                RecurringPeriod.WEEKLY -> "每週"
+                RecurringPeriod.MONTHLY -> "每月"
+                RecurringPeriod.YEARLY -> "每年"
+            },
+            startDateText = formatDate(rule.startDate),
+            stateText = if (paused) "暫停中" else "啟用中",
+            reasons = rules.blockers(rule).map {
+                when (it) {
+                    is RuleBlocker.ArchivedAccount -> "帳戶「${accountName(it.accountId)}」已封存，暫不產生紀錄"
+                    is RuleBlocker.DisabledCategory -> "分類「${categoryName(it.categoryId)}」已停用，暫不產生紀錄"
+                }
+            },
+            actions = listOf(
+                RecurringAction.EDIT,
+                if (paused) RecurringAction.RESUME else RecurringAction.PAUSE,
+                RecurringAction.DELETE,
+            ),
+        )
+    }
+
+    private fun accountName(id: String): String = accounts.get(id)?.name ?: "-"
+
+    private fun categoryName(id: String): String = categories.get(id)?.name ?: "-"
+
+    companion object {
+        const val QUERY_FAILURE = "查詢失敗，請重新操作。"
+        private const val EMPTY = "尚無週期紀錄"
+    }
+}
