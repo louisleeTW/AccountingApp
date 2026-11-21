@@ -91,6 +91,9 @@ DELETE FROM record WHERE id = ?;
 selectBudgetsOf:
 SELECT * FROM budget WHERE kind = ? AND target_id = ?;
 
+selectBudgetsOfKind:
+SELECT * FROM budget WHERE kind = ?;
+
 -- One row per month of one target; amount NULL is "no limit". No UPSERT in SQLite 3.18, so REPLACE on the primary key.
 saveBudget:
 INSERT OR REPLACE INTO budget (kind, target_id, month, amount) VALUES (:kind, :target_id, :month, :amount);

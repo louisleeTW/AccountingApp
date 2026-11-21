@@ -19,6 +19,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
+/** Counts how often the settings of a target are read from the repository. */
+private class CountingBudgetRepository(private val inner: BudgetRepository) : BudgetRepository by inner {
+    var reads = 0
+
+    override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> =
+        inner.settingsOf(target).also { reads++ }
+
+    override fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>> =
+        inner.settingsOfAll(kind).also { reads++ }
+}
+
 class BudgetServiceTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
@@ -37,6 +48,10 @@ class BudgetServiceTest {
     private fun month(year: Int, month: Int) = YearMonth(year, month)
 
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
+
+    private fun accountRow(month: YearMonth, id: String) = budgets.accountRows(month).first { it.targetId == id }
+
+    private fun categoryRow(month: YearMonth, id: String) = budgets.categoryRows(month).first { it.targetId == id }
 
     // 預算月份規則
 
@@ -165,7 +180,7 @@ class BudgetServiceTest {
     fun monthWithoutExpensesHasUsedZeroAndRemainingEqualToTheBudget() {
         budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
 
-        val row = budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }
+        val row = accountRow(month(2026, 11), cash.id)
 
         assertEquals(0L, row.used)
         assertEquals(5_000L, row.remaining)
@@ -177,7 +192,7 @@ class BudgetServiceTest {
         expense(CalendarDate(2026, 11, 3), 5_000, cash.id, food.id)
         budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
 
-        val row = budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }
+        val row = accountRow(month(2026, 11), cash.id)
 
         assertEquals(0L, row.remaining)
         assertEquals(false, row.overspent)
@@ -190,16 +205,16 @@ class BudgetServiceTest {
         expense(CalendarDate(2026, 10, 31), 400, cash.id, food.id)
         expense(CalendarDate(2030, 6, 15), 70, cash.id, food.id)
 
-        assertEquals(30L, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.used)
-        assertEquals(70L, budgets.categoryRows(month(2030, 6)).first { it.targetId == food.id }.used)
+        assertEquals(30L, accountRow(month(2026, 11), cash.id).used)
+        assertEquals(70L, categoryRow(month(2030, 6), food.id).used)
     }
 
     @Test
     fun budgetOfAMonthWithoutOwnAmountFollowsTheEarlierMonthInTheRows() {
         budgets.setAmount(BudgetTarget.category(food.id), month(2026, 9), 800)
 
-        assertEquals(800L, budgets.categoryRows(month(2026, 12)).first { it.targetId == food.id }.budget)
-        assertNull(budgets.categoryRows(month(2026, 8)).first { it.targetId == food.id }.budget)
+        assertEquals(800L, categoryRow(month(2026, 12), food.id).budget)
+        assertNull(categoryRow(month(2026, 8), food.id).budget)
     }
 
     // 列出的對象
@@ -232,7 +247,7 @@ class BudgetServiceTest {
         assertEquals(false, cash.id in budgets.accountRows(month(2026, 11)).map { it.targetId })
         accounts.unarchive(cash.id)
 
-        assertEquals(5_000L, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.budget)
+        assertEquals(5_000L, accountRow(month(2026, 11), cash.id).budget)
     }
 
     @Test
@@ -243,7 +258,7 @@ class BudgetServiceTest {
         assertEquals(false, food.id in budgets.categoryRows(month(2026, 11)).map { it.targetId })
         categories.enable(food.id)
 
-        assertEquals(8_000L, budgets.categoryRows(month(2026, 11)).first { it.targetId == food.id }.budget)
+        assertEquals(8_000L, categoryRow(month(2026, 11), food.id).budget)
     }
 
     @Test
@@ -254,8 +269,8 @@ class BudgetServiceTest {
         accounts.update(cash.id, "錢包", 0)
         categories.rename(food.id, "外食")
 
-        assertEquals(BudgetRow(cash.id, "錢包", 5_000, 0), budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id })
-        assertEquals(BudgetRow(food.id, "外食", 8_000, 0), budgets.categoryRows(month(2026, 11)).first { it.targetId == food.id })
+        assertEquals(BudgetRow(cash.id, "錢包", 5_000, 0), accountRow(month(2026, 11), cash.id))
+        assertEquals(BudgetRow(food.id, "外食", 8_000, 0), categoryRow(month(2026, 11), food.id))
     }
 
     // 設定時的檢查
@@ -313,6 +328,47 @@ class BudgetServiceTest {
         val saved = expense(CalendarDate(2026, 11, 3), 5_000, cash.id, food.id)
 
         assertEquals(5_000L, transactions.get(saved.id)!!.amount)
-        assertEquals(true, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.overspent)
+        assertEquals(true, accountRow(month(2026, 11), cash.id).overspent)
+    }
+
+    // 預算金額範圍
+
+    @Test
+    fun budgetAmountTypeAcceptsOnly1To999999999() {
+        assertEquals(1L, BudgetSetting.Amount(1).amount)
+        assertEquals(999_999_999L, BudgetSetting.Amount(999_999_999).amount)
+        listOf(0L, -5L, 1_000_000_000L).forEach { value ->
+            assertFailsWith<IllegalArgumentException>(value.toString()) { BudgetSetting.Amount(value) }
+        }
+    }
+
+    @Test
+    fun rowsGiveTheSameRowsAsTheTwoTables() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 100)
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 200)
+        expense(CalendarDate(2026, 11, 3), 150, cash.id, food.id)
+
+        val rows = budgets.rows(month(2026, 11))
+
+        assertEquals(budgets.accountRows(month(2026, 11)), rows.accounts)
+        assertEquals(budgets.categoryRows(month(2026, 11)), rows.categories)
+        assertEquals(BudgetRow(cash.id, "現金", 100, 150), rows.accounts.first { it.targetId == cash.id })
+    }
+
+    // 讀取次數
+
+    @Test
+    fun rowsOfBothTablesReadTheSettingsOncePerKindWhateverTheNumberOfRows() {
+        val counting = CountingBudgetRepository(InMemoryBudgetRepository())
+        val service = BudgetService(counting, accounts, categories, transactionRepo)
+        accounts.create("悠遊卡", AccountType.CASH, 0)
+        categories.add(CategoryType.EXPENSE, "娛樂")
+        service.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 100)
+        counting.reads = 0
+
+        service.accountRows(month(2026, 11))
+        service.categoryRows(month(2026, 11))
+
+        assertEquals(2, counting.reads)
     }
 }

@@ -1,5 +1,6 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
@@ -34,7 +35,7 @@ data class BudgetPageState(
     val message: ActionOutcome?,
 ) {
     /** The month in the switcher, `yyyy/MM`. */
-    val monthText: String get() = "${month.year.toString().padStart(4, '0')}/${month.month.toString().padStart(2, '0')}"
+    val monthText: String get() = month.text()
 }
 
 /** The set budget dialog for one target and one month. */
@@ -51,7 +52,7 @@ data class BudgetDialog(
 
     /** `名稱（yyyy/MM）`. */
     val subjectText: String
-        get() = "$name（${month.year.toString().padStart(4, '0')}/${month.month.toString().padStart(2, '0')}）"
+        get() = "$name（${month.text()}）"
 
     val scopeNote: String get() = "此變更也會套用到之後沒有自己金額的月份"
 }
@@ -80,6 +81,8 @@ sealed class BudgetAmountInput {
     data class Valid(val amount: Long) : BudgetAmountInput()
 }
 
+private fun YearMonth.text() = "${year.toString().padStart(4, '0')}/${month.toString().padStart(2, '0')}"
+
 private const val BUDGET_AMOUNT_ERROR = "預算金額須為 1 至 999,999,999 的整數。"
 private val digitsOnly = Regex("""\d+""")
 
@@ -89,7 +92,7 @@ fun parseBudgetAmount(text: String): BudgetAmountInput {
     if (trimmed.isEmpty()) return BudgetAmountInput.Empty
     if (!digitsOnly.matches(trimmed)) return BudgetAmountInput.Invalid
     val amount = trimmed.toLongOrNull() ?: return BudgetAmountInput.Invalid
-    return if (amount in 1..999_999_999L) BudgetAmountInput.Valid(amount) else BudgetAmountInput.Invalid
+    return if (amount in 1..Amounts.MAX_INPUT) BudgetAmountInput.Valid(amount) else BudgetAmountInput.Invalid
 }
 
 /** The red-box message of the amount field; null when the field is empty or valid. */
@@ -138,8 +141,9 @@ class BudgetPageModel(
         pendingMonth = null
         pendingMessage = null
         state = try {
-            val accounts = budgets.accountRows(month).map(::item)
-            val categories = budgets.categoryRows(month).map(::item)
+            val rows = budgets.rows(month)
+            val accounts = rows.accounts.map(::item)
+            val categories = rows.categories.map(::item)
             BudgetPageState(
                 month = month,
                 loading = false,
@@ -177,7 +181,7 @@ class BudgetPageModel(
         val month = state.month
         return try {
             budgets.checkSettable(target)
-            val name = budgets.nameOf(target) ?: throw DomainException(DomainError.AccountNotFound)
+            val name = budgets.nameOf(target) ?: return reject(month, GENERAL_FAILURE)
             val amount = budgets.effectiveBudget(target, month)
             BudgetTapResult.OpenDialog(
                 BudgetDialog(
@@ -189,17 +193,20 @@ class BudgetPageModel(
                 ),
             )
         } catch (e: Exception) {
-            val message = stateMessage(target, e) ?: GENERAL_FAILURE
-            startLoad(month, ActionOutcome.Failure(message))
-            BudgetTapResult.Rejected(message)
+            reject(month, stateMessage(target, e) ?: GENERAL_FAILURE)
         }
+    }
+
+    private fun reject(month: YearMonth, message: String): BudgetTapResult {
+        startLoad(month, ActionOutcome.Failure(message))
+        return BudgetTapResult.Rejected(message)
     }
 
     private fun save(dialog: BudgetDialog, write: () -> Unit): BudgetSaveResult {
         val month = state.month
         return try {
             write()
-            val name = budgets.nameOf(dialog.target) ?: dialog.name
+            val name = nameOrNull(dialog.target) ?: dialog.name
             val outcome = ActionOutcome.Success("設定成功，此對象($name)的預算已更新。")
             startLoad(month, outcome)
             BudgetSaveResult.Closed(outcome)
@@ -214,15 +221,23 @@ class BudgetPageModel(
         }
     }
 
-    /** The message for an archived account or a disabled category; null for any other failure. */
+    /** The message for an archived account or a disabled category; null for any other failure, also when the name cannot be read. */
     private fun stateMessage(target: BudgetTarget, error: Exception): String? {
-        val name = budgets.nameOf(target)
-        return when ((error as? DomainException)?.error) {
+        val domainError = (error as? DomainException)?.error
+        if (domainError != DomainError.AccountArchived && domainError != DomainError.CategoryDisabled) return null
+        val name = nameOrNull(target) ?: return null
+        return when (domainError) {
             DomainError.AccountArchived -> "設定失敗，此帳戶($name)已封存。"
-            DomainError.CategoryDisabled -> "設定失敗，此分類($name)已停用。"
-            else -> null
+            else -> "設定失敗，此分類($name)已停用。"
         }
     }
+
+    private fun nameOrNull(target: BudgetTarget): String? =
+        try {
+            budgets.nameOf(target)
+        } catch (e: Exception) {
+            null
+        }
 
     private fun startLoad(month: YearMonth, message: ActionOutcome?): BudgetPageState {
         pendingMonth = month

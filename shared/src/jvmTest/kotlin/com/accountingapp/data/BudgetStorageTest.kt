@@ -12,7 +12,6 @@ import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
-import java.io.File
 import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -29,14 +28,14 @@ class SqlDelightBudgetRepositoryTest : BudgetRepositoryContract() {
 
 /** Budgets are stored in the database file: they survive a restart and the upgrade of an installed database. */
 class BudgetStorageTest {
-    private val file = File.createTempFile("budget", ".db").also { it.delete() }
+    private val databaseFile = TempDatabaseFile("budget")
 
     @AfterTest
     fun removeFile() {
-        file.delete()
+        databaseFile.delete()
     }
 
-    private fun openDriver(): SqlDriver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties())
+    private fun openDriver(): SqlDriver = databaseFile.openDriver()
 
     @Test
     fun budgetsAndTheirEffectiveAmountsSurviveClosingAndReopeningTheDatabaseFile() {
@@ -84,16 +83,7 @@ class BudgetStorageTest {
 
     private fun createDatabaseOfSchemaVersion(version: Int) {
         val driver = openDriver()
-        val statements = mutableListOf(
-            """CREATE TABLE account (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
-                initial_balance INTEGER NOT NULL, maturity_date TEXT, interest_rate TEXT, archived INTEGER NOT NULL,
-                currency TEXT NOT NULL)""",
-            """CREATE TABLE category (id TEXT NOT NULL PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL,
-                enabled INTEGER NOT NULL, created_order INTEGER NOT NULL)""",
-            """CREATE TABLE record (id TEXT NOT NULL PRIMARY KEY, type TEXT NOT NULL, date TEXT NOT NULL,
-                amount INTEGER NOT NULL, account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT,
-                note TEXT NOT NULL, created_order INTEGER NOT NULL)""",
-        )
+        val statements = stage1CreateStatements.toMutableList()
         if (version >= 2) statements += "ALTER TABLE account ADD COLUMN minimum_balance INTEGER"
         statements += listOf(
             "INSERT INTO account (id, name, type, initial_balance, archived, currency) VALUES ('account-1', '錢包', 'CASH', 500, 0, 'TWD')",
@@ -105,17 +95,11 @@ class BudgetStorageTest {
         driver.close()
     }
 
-    private fun upgradeFrom(version: Long): AccountingDatabase {
-        val driver = openDriver()
-        AccountingDatabase.Schema.migrate(driver, version, AccountingDatabase.Schema.version)
-        return AccountingDatabase(driver)
-    }
-
     @Test
     fun stage1DatabaseUpgradesToHaveBudgetsAndKeepsItsData() {
         createDatabaseOfSchemaVersion(1)
 
-        val services = AccountingServices(upgradeFrom(1))
+        val services = AccountingServices(databaseFile.upgradeFrom(1))
         services.budgets.setAmount(BudgetTarget.account("account-1"), YearMonth(2026, 10), 400)
 
         assertEquals(listOf("錢包"), services.accounts.list().map { it.name })
@@ -128,7 +112,7 @@ class BudgetStorageTest {
     fun databaseWithMinimumBalanceButWithoutBudgetsUpgradesAndKeepsItsData() {
         createDatabaseOfSchemaVersion(2)
 
-        val services = AccountingServices(upgradeFrom(2))
+        val services = AccountingServices(databaseFile.upgradeFrom(2))
         services.accounts.update("account-1", "錢包", 500, minimumBalance = 100)
         services.budgets.setUnlimited(BudgetTarget.category("category-1"), YearMonth(2026, 10))
 

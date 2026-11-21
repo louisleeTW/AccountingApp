@@ -1,5 +1,6 @@
 package com.accountingapp.domain.budget
 
+import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.YearMonth
 
 enum class BudgetKind { ACCOUNT, CATEGORY }
@@ -15,7 +16,11 @@ data class BudgetTarget(val kind: BudgetKind, val id: String) {
 /** What one month holds for one target: its own amount, or its own "no limit" (不設限). */
 sealed class BudgetSetting {
     /** Whole New Taiwan dollars, 1 to 999,999,999. */
-    data class Amount(val amount: Long) : BudgetSetting()
+    data class Amount(val amount: Long) : BudgetSetting() {
+        init {
+            require(amount in 1..Amounts.MAX_INPUT) { "Budget amount must be 1 to ${Amounts.MAX_INPUT}: $amount" }
+        }
+    }
 
     data object Unlimited : BudgetSetting()
 }
@@ -28,9 +33,16 @@ data class BudgetRow(val targetId: String, val name: String, val budget: Long?, 
     val overspent: Boolean get() = budget != null && used > budget
 }
 
+/** Both tables of the budget page for one month. */
+data class BudgetRows(val accounts: List<BudgetRow>, val categories: List<BudgetRow>)
+
 /** Stores the settings of each month. A month without a setting has no entry. */
 interface BudgetRepository {
     fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting>
+
+    /** The settings of every target of one kind that has any, by target id. One read for all targets. */
+    fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>>
+
     fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting)
 }
 
@@ -39,6 +51,9 @@ class InMemoryBudgetRepository : BudgetRepository {
 
     override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> =
         settings[target]?.toMap() ?: emptyMap()
+
+    override fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>> =
+        settings.filterKeys { it.kind == kind }.entries.associate { (target, months) -> target.id to months.toMap() }
 
     override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
         settings.getOrPut(target) { mutableMapOf() }[month] = setting

@@ -1,14 +1,10 @@
 package com.accountingapp.data
 
-import app.cash.sqldelight.db.SqlDriver
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.accountingapp.data.db.AccountingDatabase
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.transaction.TransactionType
-import java.io.File
-import java.util.Properties
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,41 +16,28 @@ import kotlin.test.assertNull
  * data adds a `.sqm` file and a test of the same kind here.
  */
 class StorageUpgradeTest {
-    private val file = File.createTempFile("stage1", ".db").also { it.delete() }
+    private val databaseFile = TempDatabaseFile("stage1")
 
     @AfterTest
     fun removeFile() {
-        file.delete()
+        databaseFile.delete()
     }
-
-    private fun openDriver(): SqlDriver = JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", Properties())
 
     /** The three tables exactly as the stage-1 app created them, with data, and `user_version` 1. */
     private fun createStage1Database() {
-        val driver = openDriver()
-        listOf(
-            """CREATE TABLE account (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
-                initial_balance INTEGER NOT NULL, maturity_date TEXT, interest_rate TEXT, archived INTEGER NOT NULL,
-                currency TEXT NOT NULL)""",
-            """CREATE TABLE category (id TEXT NOT NULL PRIMARY KEY, type TEXT NOT NULL, name TEXT NOT NULL,
-                enabled INTEGER NOT NULL, created_order INTEGER NOT NULL)""",
-            """CREATE TABLE record (id TEXT NOT NULL PRIMARY KEY, type TEXT NOT NULL, date TEXT NOT NULL,
-                amount INTEGER NOT NULL, account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT,
-                note TEXT NOT NULL, created_order INTEGER NOT NULL)""",
+        val driver = databaseFile.openDriver()
+        val statements = stage1CreateStatements + listOf(
             "INSERT INTO account VALUES ('account-1', '錢包', 'CASH', 500, NULL, NULL, 0, 'TWD')",
             "INSERT INTO account VALUES ('account-2', '定存', 'FIXED_DEPOSIT', 10000, '2027-03-15', '1.55', 1, 'TWD')",
             "INSERT INTO category VALUES ('category-1', 'EXPENSE', '餐飲', 1, 1)",
             "INSERT INTO record VALUES ('record-1', 'EXPENSE', '2026-10-30', 120, 'account-1', NULL, 'category-1', '午餐', 1)",
             "PRAGMA user_version = 1",
-        ).forEach { driver.execute(null, it, 0) }
+        )
+        statements.forEach { driver.execute(null, it, 0) }
         driver.close()
     }
 
-    private fun upgrade(): AccountingDatabase {
-        val driver = openDriver()
-        AccountingDatabase.Schema.migrate(driver, 1, AccountingDatabase.Schema.version)
-        return AccountingDatabase(driver)
-    }
+    private fun upgrade(): AccountingDatabase = databaseFile.upgradeFrom(1)
 
     @Test
     fun currentSchemaIsNewerThanStage1SoTheAndroidDriverUpgradesAnInstalledFile() {

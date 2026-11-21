@@ -3,9 +3,11 @@ package com.accountingapp.presentation
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.budget.BudgetSetting
@@ -16,6 +18,7 @@ import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
@@ -36,14 +39,45 @@ private class FlakyBudgetRepository(private val inner: BudgetRepository) : Budge
         return inner.settingsOf(target)
     }
 
+    override fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>> {
+        if (failReads) throw IllegalStateException("read failed")
+        return inner.settingsOfAll(kind)
+    }
+
     override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
         if (failWrites) throw IllegalStateException("write failed")
         inner.save(target, month, setting)
     }
 }
 
+/** An account repository whose reads by id can be told to fail after a number of working reads. */
+private class FlakyAccountRepository(private val inner: AccountRepository) : AccountRepository {
+    /** How many reads by id still work; null for no failure. */
+    var readsBeforeFailure: Int? = null
+
+    override fun get(id: String): Account? {
+        val left = readsBeforeFailure
+        if (left != null) {
+            if (left <= 0) throw IllegalStateException("read failed")
+            readsBeforeFailure = left - 1
+        }
+        return inner.get(id)
+    }
+
+    override fun getAll(): List<Account> = inner.getAll()
+
+    override fun save(account: Account) = inner.save(account)
+}
+
+/** Counts how often all records are read. */
+private class CountingTransactionRepository(private val inner: TransactionRepository) : TransactionRepository by inner {
+    var getAllCalls = 0
+
+    override fun getAll() = inner.getAll().also { getAllCalls++ }
+}
+
 class BudgetPageModelTest {
-    private val accountRepo = InMemoryAccountRepository()
+    private val accountRepo = FlakyAccountRepository(InMemoryAccountRepository())
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
     private val budgetRepo = FlakyBudgetRepository(InMemoryBudgetRepository())
@@ -94,7 +128,8 @@ class BudgetPageModelTest {
         assertTrue(state.loading)
         assertEquals(YearMonth(2026, 11), state.month)
         assertEquals("2026/11", state.monthText)
-        assertTrue(state.accounts.isEmpty() && state.categories.isEmpty())
+        assertTrue(state.accounts.isEmpty())
+        assertTrue(state.categories.isEmpty())
         assertNull(state.message)
     }
 
@@ -191,6 +226,22 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun switchingToThePreviousMonthShowsLoadingForThatMonthThenItsContent() {
+        val example = calculationExample()
+        budgets.setAmount(BudgetTarget.account(example.cash.id), YearMonth(2026, 10), 300)
+        model.load()
+
+        val loading = model.previousMonth()
+        val loaded = model.load()
+
+        assertTrue(loading.loading)
+        assertEquals("2026/10", loading.monthText)
+        assertTrue(loading.accounts.isEmpty())
+        assertEquals("2026/10", loaded.monthText)
+        assertEquals(listOf("現金", "300", "0", "300"), loaded.accounts.first().texts())
+    }
+
+    @Test
     fun monthsCanBeSwitchedAcrossYearsWithNoRange() {
         model.load()
 
@@ -255,7 +306,8 @@ class BudgetPageModelTest {
 
         assertFalse(state.loading)
         assertEquals("2026/11", state.monthText)
-        assertTrue(state.accounts.isEmpty() && state.categories.isEmpty())
+        assertTrue(state.accounts.isEmpty())
+        assertTrue(state.categories.isEmpty())
         assertNull(state.accountsEmptyText)
         assertNull(state.categoriesEmptyText)
         assertEquals(ActionOutcome.Failure("查詢失敗，請重新操作。"), state.message)
@@ -291,6 +343,50 @@ class BudgetPageModelTest {
         assertTrue(state.loading)
         assertEquals("2026/11", state.monthText)
         assertTrue(state.accounts.isEmpty())
+    }
+
+    @Test
+    fun enteringThePageAgainUsesTheDeviceDateOfThatMoment() {
+        calculationExample()
+        model.load()
+        today = CalendarDate(2026, 12, 1)
+
+        val state = model.open()
+
+        assertTrue(state.loading)
+        assertEquals("2026/12", state.monthText)
+        assertEquals("2026/12", model.load().monthText)
+    }
+
+    @Test
+    fun failureOnTheFirstLoadAfterEnteringAgainShowsNoRowsAndTheCurrentMonth() {
+        calculationExample()
+        model.load()
+        model.nextMonth()
+        model.load()
+        model.open()
+        budgetRepo.failReads = true
+
+        val state = model.load()
+
+        assertFalse(state.loading)
+        assertEquals("2026/11", state.monthText)
+        assertTrue(state.accounts.isEmpty())
+        assertTrue(state.categories.isEmpty())
+        assertNull(state.accountsEmptyText)
+        assertNull(state.categoriesEmptyText)
+        assertEquals(ActionOutcome.Failure("查詢失敗，請重新操作。"), state.message)
+    }
+
+    @Test
+    fun loadingThePageReadsAllRecordsOnce() {
+        calculationExample()
+        val counting = CountingTransactionRepository(transactionRepo)
+        val countingModel = BudgetPageModel(BudgetService(budgetRepo, accounts, categories, counting), today = { today })
+
+        countingModel.load()
+
+        assertEquals(1, counting.getAllCalls)
     }
 
     // 點擊資料列
@@ -377,6 +473,38 @@ class BudgetPageModelTest {
         assertEquals(BudgetTapResult.Rejected("設定失敗，請重新操作。"), model.tapCategory("category-404"))
     }
 
+    @Test
+    fun tappingARowWhenTheReadFailsFailsWithTheGeneralMessageAndReloads() {
+        val example = calculationExample()
+        model.load()
+        budgetRepo.failReads = true
+
+        val result = model.tapAccount(example.cash.id)
+
+        assertEquals(BudgetTapResult.Rejected("設定失敗，請重新操作。"), result)
+        assertTrue(model.state.loading)
+        budgetRepo.failReads = false
+        val reloaded = model.load()
+        assertEquals(2, reloaded.accounts.size)
+        assertEquals(ActionOutcome.Failure("設定失敗，請重新操作。"), reloaded.message)
+    }
+
+    @Test
+    fun tappingARowWhenTheAccountReadFailsFailsWithTheGeneralMessageAndReloads() {
+        val example = calculationExample()
+        model.load()
+        accountRepo.readsBeforeFailure = 0
+
+        val result = model.tapAccount(example.cash.id)
+
+        assertEquals(BudgetTapResult.Rejected("設定失敗，請重新操作。"), result)
+        assertTrue(model.state.loading)
+        accountRepo.readsBeforeFailure = null
+        val reloaded = model.load()
+        assertEquals(2, reloaded.accounts.size)
+        assertEquals(ActionOutcome.Failure("設定失敗，請重新操作。"), reloaded.message)
+    }
+
     // 設定預算 Dialog
 
     @Test
@@ -423,6 +551,32 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun messagesNameTheCurrentNameWhenTheTargetIsRenamedWhileTheDialogIsOpen() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.bank.id)
+        accounts.update(example.bank.id, "活存", 0)
+
+        val result = model.saveAmount(dialog, "1500")
+
+        assertEquals(BudgetSaveResult.Closed(ActionOutcome.Success("設定成功，此對象(活存)的預算已更新。")), result)
+        assertEquals("活存", model.load().accounts.first { it.id == example.bank.id }.name)
+    }
+
+    @Test
+    fun savedAmountIsReportedAsSuccessWhenTheNameCannotBeReadAfterTheWrite() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.bank.id)
+        accountRepo.readsBeforeFailure = 1
+
+        val result = model.saveAmount(dialog, "1500")
+
+        assertEquals(BudgetSaveResult.Closed(ActionOutcome.Success("設定成功，此對象(銀行)的預算已更新。")), result)
+        assertTrue(model.state.loading)
+        accountRepo.readsBeforeFailure = null
+        assertEquals(1_500L, budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
+    }
+
+    @Test
     fun settingNoLimitClosesTheDialogReloadsAndShowsTheSuccessMessage() {
         val example = calculationExample()
         model.load()
@@ -450,6 +604,26 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun savingAndRejectingInASwitchedMonthUseTheSelectedMonth() {
+        val example = calculationExample()
+        model.load()
+        model.nextMonth()
+        model.load()
+        val dialog = assertIs<BudgetTapResult.OpenDialog>(model.tapAccount(example.bank.id)).dialog
+
+        val result = model.saveAmount(dialog, "700")
+
+        assertEquals(YearMonth(2026, 12), dialog.month)
+        assertEquals(BudgetSaveResult.Closed(ActionOutcome.Success("設定成功，此對象(銀行)的預算已更新。")), result)
+        assertEquals("2026/12", model.state.monthText)
+        assertEquals(listOf("銀行", "700", "0", "700"), model.load().accounts[1].texts())
+        assertNull(budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
+        accounts.archive(example.cash.id)
+        assertIs<BudgetTapResult.Rejected>(model.tapAccount(example.cash.id))
+        assertEquals("2026/12", model.state.monthText)
+    }
+
+    @Test
     fun savingAnArchivedAccountClosesTheDialogReloadsAndShowsTheArchivedMessage() {
         val example = calculationExample()
         val dialog = openAccountDialog(example.cash.id)
@@ -462,7 +636,8 @@ class BudgetPageModelTest {
         assertEquals(listOf("銀行"), reloaded.accounts.map { it.name })
         assertEquals(ActionOutcome.Failure("設定失敗，此帳戶(現金)已封存。"), reloaded.message)
         accounts.unarchive(example.cash.id)
-        assertEquals("5,000", model.open().let { model.load() }.accounts[0].budgetText)
+        model.open()
+        assertEquals("5,000", model.load().accounts[0].budgetText)
     }
 
     @Test
@@ -523,14 +698,5 @@ class BudgetPageModelTest {
         assertEquals(BudgetSaveResult.FieldError("預算金額須為 1 至 999,999,999 的整數。"), result)
         assertFalse(model.state.loading)
         assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
-    }
-
-    @Test
-    fun savingARecordShowsNoBudgetWarningAndIsNotBlocked() {
-        val example = calculationExample()
-
-        val saved = expense(CalendarDate(2026, 11, 29), 999_999, example.cash, example.food)
-
-        assertEquals(999_999L, transactions.get(saved.id)!!.amount)
     }
 }

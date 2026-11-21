@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
@@ -159,8 +160,15 @@ class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepositor
 
     override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> =
         queries.selectBudgetsOf(target.kind.name, target.id).executeAsList().associate { row ->
-            parseYearMonth(row.month) to (row.amount?.let { BudgetSetting.Amount(it) } ?: BudgetSetting.Unlimited)
+            parseYearMonth(row.month) to settingOf(row.amount)
         }
+
+    override fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>> =
+        queries.selectBudgetsOfKind(kind.name).executeAsList()
+            .groupBy { it.target_id }
+            .mapValues { (_, rows) -> rows.associate { parseYearMonth(it.month) to settingOf(it.amount) } }
+
+    private fun settingOf(amount: Long?): BudgetSetting = amount?.let { BudgetSetting.Amount(it) } ?: BudgetSetting.Unlimited
 
     override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
         queries.saveBudget(

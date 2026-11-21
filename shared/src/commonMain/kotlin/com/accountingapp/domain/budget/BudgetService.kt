@@ -43,27 +43,35 @@ class BudgetService(
         BudgetKind.CATEGORY -> categories.get(target.id)?.name
     }
 
+    /** Both tables of the budget page for one month. The records are read once for both. */
+    fun rows(month: YearMonth): BudgetRows {
+        val expenses = monthlyExpenses(month)
+        return BudgetRows(accountRows(month, expenses), categoryRows(month, expenses))
+    }
+
     /** Active accounts in the order of the account list. Archived accounts keep their settings but are not listed. */
-    fun accountRows(month: YearMonth): List<BudgetRow> {
-        val used = monthlyExpenses(month).groupBy { it.accountId }
+    fun accountRows(month: YearMonth, expenses: List<Transaction> = monthlyExpenses(month)): List<BudgetRow> {
+        val used = expenses.groupBy { it.accountId }
+        val settings = repository.settingsOfAll(BudgetKind.ACCOUNT)
         return accounts.list().map { account ->
             BudgetRow(
                 targetId = account.id,
                 name = account.name,
-                budget = effectiveBudget(BudgetTarget.account(account.id), month),
+                budget = effective(settings[account.id].orEmpty(), month),
                 used = used[account.id].orEmpty().sumOf(Transaction::amount),
             )
         }
     }
 
     /** Enabled expense categories in the order of the category list. Used amounts cover all accounts. */
-    fun categoryRows(month: YearMonth): List<BudgetRow> {
-        val used = monthlyExpenses(month).groupBy { it.categoryId }
+    fun categoryRows(month: YearMonth, expenses: List<Transaction> = monthlyExpenses(month)): List<BudgetRow> {
+        val used = expenses.groupBy { it.categoryId }
+        val settings = repository.settingsOfAll(BudgetKind.CATEGORY)
         return categories.list(CategoryType.EXPENSE).filter { it.enabled }.map { category ->
             BudgetRow(
                 targetId = category.id,
                 name = category.name,
-                budget = effectiveBudget(BudgetTarget.category(category.id), month),
+                budget = effective(settings[category.id].orEmpty(), month),
                 used = used[category.id].orEmpty().sumOf(Transaction::amount),
             )
         }
