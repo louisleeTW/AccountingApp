@@ -2,6 +2,9 @@ package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
@@ -490,10 +498,10 @@ fun RecurringFormScreen(
                         Button(enabled = m.canSave, onClick = ::save, modifier = Modifier.weight(1f)) { Text("儲存") }
                     }
                 }
-                if (m.state.saving) BusyScrim()
+                if (m.state.saving) SavingMask()
             }
             if (m.state.discardDialogOpen) {
-                DiscardDialog(
+                DiscardChangesDialog(
                     onCancel = { m.cancelDiscard(); changed() },
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
                 )
@@ -519,13 +527,10 @@ private fun RecurringFormFields(
     }
     fun pairs(options: List<RecurringOption>) = options.map { it.id to it.label }
 
+    val fieldShape = MaterialTheme.shapes.small
+
     Column(modifier, Arrangement.spacedBy(16.dp)) {
-        m.optionsError?.let { error ->
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRetry) { Text(m.retryLabel) }
-            }
-        }
+        m.optionsError?.let { error -> OptionsErrorBanner(error, m.retryLabel, onRetry) }
         RadioOptions(
             label = "類型 *",
             options = listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳"),
@@ -541,54 +546,61 @@ private fun RecurringFormFields(
             placeholder = "請輸入金額",
             error = m.shownError(RecurringField.Amount),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = fieldShape,
         )
-        PickerField(
-            label = if (transfer) "轉出帳戶 *" else "帳戶 *",
-            placeholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
-            selectedId = form.accountId,
-            options = pairs(m.accountOptions),
-            enabled = m.accountFieldEnabled,
-            error = m.shownError(RecurringField.Account),
-            onPick = { id -> edit { m.selectAccount(id) } },
-            showArrow = true,
-            loading = m.optionsLoading,
-            helper = m.accountHint,
-            helperWarning = true,
-        )
-        if (transfer) {
+        FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
             PickerField(
-                label = "轉入帳戶 *",
-                placeholder = "請選擇轉入帳戶",
-                selectedId = form.toAccountId,
-                options = pairs(m.toAccountOptions),
+                label = if (transfer) "轉出帳戶 *" else "帳戶 *",
+                placeholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
+                selectedId = form.accountId,
+                options = pairs(m.accountOptions),
                 enabled = m.accountFieldEnabled,
-                error = m.shownError(RecurringField.ToAccount),
-                onPick = { id -> edit { m.selectToAccount(id) } },
+                error = m.shownError(RecurringField.Account),
                 showArrow = true,
                 loading = m.optionsLoading,
-                helper = m.toAccountHint,
+                helper = m.accountHint,
                 helperWarning = true,
+                disabledAlpha = DISABLED_FIELD_ALPHA,
+                shape = fieldShape,
+                onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
-        m.noAccountsHint?.let { hint ->
-            HintWithLink(hint, m.addAccountLinkLabel) { onLink(m.tapAddAccountLink()) }
+        if (transfer) {
+            FieldWithHint(m.noAccountsHint, m.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+                PickerField(
+                    label = "轉入帳戶 *",
+                    placeholder = "請選擇轉入帳戶",
+                    selectedId = form.toAccountId,
+                    options = pairs(m.toAccountOptions),
+                    enabled = m.accountFieldEnabled,
+                    error = m.shownError(RecurringField.ToAccount),
+                    showArrow = true,
+                    loading = m.optionsLoading,
+                    helper = m.toAccountHint,
+                    helperWarning = true,
+                    disabledAlpha = DISABLED_FIELD_ALPHA,
+                    shape = fieldShape,
+                    onPick = { id -> edit { m.selectToAccount(id) } },
+                )
+            }
         }
         if (!transfer) {
-            PickerField(
-                label = "分類 *",
-                placeholder = "請選擇分類",
-                selectedId = form.categoryId,
-                options = pairs(m.categoryOptions),
-                enabled = m.categoryFieldEnabled,
-                error = m.shownError(RecurringField.Category),
-                onPick = { id -> edit { m.selectCategory(id) } },
-                showArrow = true,
-                loading = m.optionsLoading,
-                helper = m.categoryHint,
-                helperWarning = true,
-            )
-            m.noCategoriesHint?.let { hint ->
-                HintWithLink(hint, m.addCategoryLinkLabel) { onLink(m.tapAddCategoryLink()) }
+            FieldWithHint(m.noCategoriesHint, m.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
+                PickerField(
+                    label = "分類 *",
+                    placeholder = "請選擇分類",
+                    selectedId = form.categoryId,
+                    options = pairs(m.categoryOptions),
+                    enabled = m.categoryFieldEnabled,
+                    error = m.shownError(RecurringField.Category),
+                    showArrow = true,
+                    loading = m.optionsLoading,
+                    helper = m.categoryHint,
+                    helperWarning = true,
+                    disabledAlpha = DISABLED_FIELD_ALPHA,
+                    shape = fieldShape,
+                    onPick = { id -> edit { m.selectCategory(id) } },
+                )
             }
         }
         PickerField(
@@ -598,8 +610,9 @@ private fun RecurringFormFields(
             options = pairs(m.periodOptions),
             enabled = !m.state.saving,
             error = m.shownError(RecurringField.Period),
-            onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
             showArrow = true,
+            shape = fieldShape,
+            onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
         )
         DateField(
             label = "起始日 *",
@@ -611,6 +624,8 @@ private fun RecurringFormFields(
             enabled = m.startDateEnabled && !m.state.saving,
             showIcon = true,
             disabledTitle = m.startDateDisabledTitle,
+            disabledAlpha = DISABLED_START_DATE_ALPHA,
+            shape = fieldShape,
         )
         FormTextField(
             value = form.note,
@@ -619,15 +634,88 @@ private fun RecurringFormFields(
             placeholder = "選填備註",
             error = m.shownError(RecurringField.Note),
             singleLine = false,
+            shape = fieldShape,
         )
     }
 }
 
-/** The hint that no account or category can be chosen, with the link that leaves the form. */
+/** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
+private const val DISABLED_FIELD_ALPHA = 0.6f
+
+/** Opacity of the start date field after the rule generated a record (frame 編輯 帳戶已封存). */
+private const val DISABLED_START_DATE_ALPHA = 0.5f
+
+/** The error above the form after a failed read of the options: the text and the 重試 button (frame 選項讀取失敗). */
 @Composable
-private fun HintWithLink(hint: String, linkLabel: String, onLink: () -> Unit) {
+private fun OptionsErrorBanner(text: String, retryLabel: String, onRetry: () -> Unit) {
+    val danger = MaterialTheme.colorScheme.error
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(danger.copy(alpha = 0.08f))
+            .border(1.dp, danger, MaterialTheme.shapes.small)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = danger,
+        )
+        OutlinedButton(
+            onClick = onRetry,
+            modifier = Modifier.height(36.dp).widthIn(min = 64.dp),
+            shape = TealFinancePillShape,
+            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+        ) { Text(retryLabel, style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+/** A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set. */
+@Composable
+private fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = onLink, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(linkLabel) }
+        field()
+        if (hint != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    linkLabel,
+                    Modifier.clickable(role = Role.Button, onClick = onLink),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                )
+            }
+        }
+    }
+}
+
+/** The mask over the form while the save runs: the surface at 70% with a small spinner (frame 儲存中). Blocks all taps below. */
+@Composable
+private fun SavingMask() {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+}
+
+/** The discard changes dialog (size S): 取消 as a text button, 確認 as the primary button (frame 捨棄變更 Dialog). */
+@Composable
+private fun DiscardChangesDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
+    DialogFrame(
+        title = RecurringFormModel.DISCARD_TITLE,
+        saving = false,
+        onDismiss = onCancel,
+        actions = {
+            TextButton(onClick = onCancel) { Text(RecurringFormModel.DISCARD_CANCEL_LABEL) }
+            Button(onClick = onConfirm) { Text(RecurringFormModel.DISCARD_CONFIRM_LABEL) }
+        },
+    ) {
+        Text(RecurringFormModel.DISCARD_BODY, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
 }

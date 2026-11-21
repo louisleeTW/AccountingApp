@@ -38,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -82,6 +84,8 @@ fun FormTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     /** Shown in place of an empty value, with or without focus. It is a display only: it is never the field text. */
     emptyDisplay: String? = null,
+    /** Corner shape of the field; the recurring rule frames use the small (12dp) corner. */
+    shape: Shape = MaterialTheme.shapes.medium,
 ) {
     OutlinedTextField(
         value = value,
@@ -93,7 +97,7 @@ fun FormTextField(
         supportingText = (error ?: helper)?.let { { Text(it) } },
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
-        shape = MaterialTheme.shapes.medium,
+        shape = shape,
         colors = fieldColors(),
         modifier = Modifier.fillMaxWidth(),
     )
@@ -113,9 +117,21 @@ internal class EmptyValueDisplay(private val display: String) : VisualTransforma
 }
 
 @Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
-    unfocusedBorderColor = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme),
-)
+private fun fieldColors(dimWhenDisabled: Boolean = false): TextFieldColors {
+    val scheme = MaterialTheme.colorScheme
+    val outline = tealFinanceFieldOutlineColor(scheme)
+    if (!dimWhenDisabled) return OutlinedTextFieldDefaults.colors(unfocusedBorderColor = outline)
+    // The recurring rule frames dim a disabled field as a whole (opacity), so its parts keep their normal colours.
+    return OutlinedTextFieldDefaults.colors(
+        unfocusedBorderColor = outline,
+        disabledTextColor = scheme.onSurface,
+        disabledBorderColor = outline,
+        disabledLabelColor = scheme.onSurfaceVariant,
+        disabledPlaceholderColor = scheme.onSurfaceVariant,
+        disabledTrailingIconColor = scheme.onSurfaceVariant,
+        disabledSupportingTextColor = scheme.onSurfaceVariant,
+    )
+}
 
 /** Read-only field that opens a picker when pressed. */
 @Composable
@@ -132,6 +148,9 @@ private fun PressField(
     helperWarning: Boolean = false,
     /** Spoken description of a disabled field, for the Title of the specification. */
     disabledTitle: String? = null,
+    /** When set, a disabled field is drawn at this opacity with its normal colours (the recurring rule frames). */
+    disabledAlpha: Float? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
 ) {
     val interactions = remember { MutableInteractionSource() }
     LaunchedEffect(interactions) {
@@ -150,10 +169,13 @@ private fun PressField(
         },
         trailingIcon = trailing,
         singleLine = true,
-        shape = MaterialTheme.shapes.medium,
-        colors = fieldColors(),
+        shape = shape,
+        colors = fieldColors(dimWhenDisabled = disabledAlpha != null),
         interactionSource = interactions,
-        modifier = Modifier.fillMaxWidth().semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (!enabled && disabledAlpha != null) disabledAlpha else 1f)
+            .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
     )
 }
 
@@ -170,6 +192,8 @@ fun DateField(
     /** Draws the `calendar_today` icon at the end, as the recurring rule frames do. */
     showIcon: Boolean = false,
     disabledTitle: String? = null,
+    disabledAlpha: Float? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -189,6 +213,8 @@ fun DateField(
             else -> null
         },
         disabledTitle = disabledTitle,
+        disabledAlpha = disabledAlpha,
+        shape = shape,
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
@@ -220,6 +246,8 @@ fun PickerField(
     loading: Boolean = false,
     helper: String? = null,
     helperWarning: Boolean = false,
+    disabledAlpha: Float? = null,
+    shape: Shape = MaterialTheme.shapes.medium,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -233,7 +261,7 @@ fun PickerField(
             onClick = { open = true },
             trailing = when {
                 loading -> {
-                    { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                    { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
                 }
                 showArrow -> {
                     { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp)) }
@@ -242,6 +270,8 @@ fun PickerField(
             },
             helper = helper,
             helperWarning = helperWarning,
+            disabledAlpha = disabledAlpha,
+            shape = shape,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (id, text) ->
