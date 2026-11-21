@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
@@ -214,14 +214,14 @@ fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
 /** Pill switch of the category type, fixed above the list. */
 @Composable
 private fun TypeTabs(selected: CategoryType, onSelect: (CategoryType) -> Unit) {
-    Row(Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)) {
+    Row(Modifier.clip(TealFinancePillShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, TealFinancePillShape)) {
         listOf(CategoryType.EXPENSE to "支出", CategoryType.INCOME to "收入").forEach { (t, label) ->
             val on = selected == t
             Box(
                 Modifier
                     .width(72.dp)
                     .height(40.dp)
-                    .clip(CircleShape)
+                    .clip(TealFinancePillShape)
                     .background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent)
                     .selectable(selected = on, role = Role.Tab, onClick = { onSelect(t) }),
                 contentAlignment = Alignment.Center,

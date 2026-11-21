@@ -12,3 +12,6 @@ val TealFinanceShapes = Shapes(
     large = RoundedCornerShape(16.dp),
     extraLarge = RoundedCornerShape(16.dp),
 )
+
+/** Fully rounded shape of pill switches. */
+val TealFinancePillShape = RoundedCornerShape(percent = 50)
