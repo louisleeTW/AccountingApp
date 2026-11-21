@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.presentation.calendarDateFromPickerMillis
 import com.accountingapp.presentation.formatDate
@@ -50,6 +49,7 @@ fun FormTextField(
         isError = error != null,
         supportingText = error?.let { { Text(it) } },
         singleLine = singleLine,
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -80,6 +80,7 @@ private fun PressField(
         supportingText = error?.let { { Text(it) } },
         trailingIcon = trailing,
         singleLine = true,
+        shape = MaterialTheme.shapes.medium,
         interactionSource = interactions,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -153,7 +154,7 @@ fun PickerField(
 @Composable
 fun LoadingOverlay() {
     Box(
-        Modifier.fillMaxSize().background(Color(0x66FFFFFF)).clickable(enabled = true, onClick = {}),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f)).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
     ) { CircularProgressIndicator() }
 }

@@ -1,0 +1,101 @@
+package com.accountingapp.app.theme
+
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+
+/** One variant of the teal-finance theme. The values are those of `design/style.json`. */
+private class Palette(
+    val bg: Color,
+    val surface: Color,
+    val text: Color,
+    val muted: Color,
+    val border: Color,
+    val accent: Color,
+    val accentText: Color,
+    val danger: Color,
+    val success: Color,
+    val warning: Color,
+)
+
+private val LightPalette = Palette(
+    bg = Color(0xFFF4FAF8),
+    surface = Color(0xFFFFFFFF),
+    text = Color(0xFF17201E),
+    muted = Color(0xFF5B6B67),
+    border = Color(0xFFD5E3DF),
+    accent = Color(0xFF00796B),
+    accentText = Color(0xFFFFFFFF),
+    danger = Color(0xFFC62828),
+    success = Color(0xFF2E7D32),
+    warning = Color(0xFFB26A00),
+)
+
+private val DarkPalette = Palette(
+    bg = Color(0xFF0F1514),
+    surface = Color(0xFF18211F),
+    text = Color(0xFFE3ECEA),
+    muted = Color(0xFF9DB0AB),
+    border = Color(0xFF2C3A37),
+    accent = Color(0xFF4FD8C4),
+    accentText = Color(0xFF00382F),
+    danger = Color(0xFFFF8A80),
+    success = Color(0xFF81C784),
+    warning = Color(0xFFFFB74D),
+)
+
+/** Colors that Material 3 has no slot for: income and savings (success), warnings (warning). Danger is `colorScheme.error`. */
+@Immutable
+class TealFinanceExtraColors(val success: Color, val warning: Color)
+
+fun tealFinanceExtraColors(dark: Boolean): TealFinanceExtraColors {
+    val p = if (dark) DarkPalette else LightPalette
+    return TealFinanceExtraColors(success = p.success, warning = p.warning)
+}
+
+fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
+    val p = if (dark) DarkPalette else LightPalette
+    return if (dark) {
+        darkColorScheme(
+            primary = p.accent, onPrimary = p.accentText,
+            primaryContainer = p.accent, onPrimaryContainer = p.accentText,
+            secondary = p.accent, onSecondary = p.accentText,
+            secondaryContainer = p.border, onSecondaryContainer = p.text,
+            tertiary = p.warning, onTertiary = p.bg,
+            error = p.danger, onError = p.bg,
+            errorContainer = p.surface, onErrorContainer = p.danger,
+            background = p.bg, onBackground = p.text,
+            surface = p.surface, onSurface = p.text,
+            surfaceVariant = p.border, onSurfaceVariant = p.muted,
+            outline = p.muted, outlineVariant = p.border,
+            surfaceContainerLowest = p.bg,
+            surfaceContainerLow = p.surface,
+            surfaceContainer = p.surface,
+            surfaceContainerHigh = p.surface,
+            surfaceContainerHighest = p.border,
+            inverseSurface = p.text, inverseOnSurface = p.bg, inversePrimary = p.accent,
+        )
+    } else {
+        lightColorScheme(
+            primary = p.accent, onPrimary = p.accentText,
+            primaryContainer = p.border, onPrimaryContainer = p.text,
+            secondary = p.accent, onSecondary = p.accentText,
+            secondaryContainer = p.border, onSecondaryContainer = p.text,
+            tertiary = p.warning, onTertiary = p.surface,
+            error = p.danger, onError = p.surface,
+            errorContainer = p.surface, onErrorContainer = p.danger,
+            background = p.bg, onBackground = p.text,
+            surface = p.surface, onSurface = p.text,
+            surfaceVariant = p.border, onSurfaceVariant = p.muted,
+            outline = p.muted, outlineVariant = p.border,
+            surfaceContainerLowest = p.surface,
+            surfaceContainerLow = p.surface,
+            surfaceContainer = p.surface,
+            surfaceContainerHigh = p.surface,
+            surfaceContainerHighest = p.border,
+            inverseSurface = p.text, inverseOnSurface = p.bg, inversePrimary = p.accent,
+        )
+    }
+}
