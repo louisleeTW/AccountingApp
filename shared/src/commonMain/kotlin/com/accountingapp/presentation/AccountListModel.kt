@@ -120,14 +120,12 @@ class AccountListModel(private val accounts: AccountService, private val balance
         return try {
             action()
             ActionOutcome.Success(ok.replace("%s", name))
-        } catch (e: DomainException) {
-            if (e.error == DomainError.AccountArchived || e.error == DomainError.AccountNotArchived) {
-                ActionOutcome.Failure(stateError.replace("%s", name))
-            } else {
-                ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
-            }
         } catch (e: Exception) {
-            ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
+            rethrowCancellation(e)
+            val stateFailure = e is DomainException &&
+                (e.error == DomainError.AccountArchived || e.error == DomainError.AccountNotArchived)
+            if (stateFailure) ActionOutcome.Failure(stateError.replace("%s", name))
+            else ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
         }
     }
 }

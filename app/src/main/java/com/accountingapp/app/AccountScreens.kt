@@ -59,7 +59,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.presentation.AccountListTable
 import com.accountingapp.presentation.accountListTable
-import kotlinx.coroutines.CancellationException
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.presentation.AccountEditLoad
 import com.accountingapp.presentation.AccountFormModel
@@ -69,6 +68,8 @@ import com.accountingapp.presentation.AccountRow
 import com.accountingapp.presentation.AccountSaveOutcome
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
+import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
+import com.accountingapp.presentation.rethrowCancellation
 import com.accountingapp.presentation.validate
 import kotlinx.coroutines.launch
 
@@ -89,11 +90,10 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
         try {
             state = app.db { AccountListModel(it.accounts, it.balances).load(showArchived) }
             loadFailed = false
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowCancellation(e)
             loadFailed = true
-            onMessage("查詢失敗，請重新操作。", true)
+            onMessage(QUERY_FAILED_MESSAGE, true)
         }
         loading = false
     }
@@ -104,6 +104,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
             val outcome = try {
                 app.db { block(AccountListModel(it.accounts, it.balances)) }
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 ActionOutcome.Failure(failureMessage, retryable = true)
             }
             when (outcome) {
@@ -307,7 +308,8 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                     is AccountEditLoad.Rejected -> onDone(load.message, true)
                 }
             } catch (e: Exception) {
-                onDone("查詢失敗，請重新操作。", true)
+                rethrowCancellation(e)
+                onDone(QUERY_FAILED_MESSAGE, true)
             }
         }
     }
@@ -385,6 +387,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                                             if (editId == null) m.create(f) else m.update(editId, f)
                                         }
                                     } catch (e: Exception) {
+                                        rethrowCancellation(e)
                                         AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
                                     }
                                     saving = false
