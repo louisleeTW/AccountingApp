@@ -1,0 +1,265 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.budget.BudgetKind
+import com.accountingapp.domain.budget.BudgetRow
+import com.accountingapp.domain.budget.BudgetService
+import com.accountingapp.domain.budget.BudgetTarget
+
+/** One row of the budget page, with texts ready to show. [remainingText] is `-` for no limit, `超支 n` when overspent. */
+data class BudgetRowItem(
+    val id: String,
+    val name: String,
+    val budgetText: String,
+    val usedText: String,
+    val remainingText: String,
+    /** True when the used amount is above the budget: the remaining cell shows the warning style. */
+    val overspent: Boolean,
+)
+
+/**
+ * What the budget page shows. While [loading], the rows are empty and the page shows a loading indicator in both areas.
+ * [accountsEmptyText] and [categoriesEmptyText] are set only after a successful load that found no row.
+ */
+data class BudgetPageState(
+    val month: YearMonth,
+    val loading: Boolean,
+    val accounts: List<BudgetRowItem>,
+    val categories: List<BudgetRowItem>,
+    val accountsEmptyText: String?,
+    val categoriesEmptyText: String?,
+    val message: ActionOutcome?,
+) {
+    /** The month in the switcher, `yyyy/MM`. */
+    val monthText: String get() = "${month.year.toString().padStart(4, '0')}/${month.month.toString().padStart(2, '0')}"
+}
+
+/** The set budget dialog for one target and one month. */
+data class BudgetDialog(
+    val target: BudgetTarget,
+    val month: YearMonth,
+    val name: String,
+    /** The amount in effect as the field's text; empty when there is no limit, so the user types a new amount. */
+    val amountText: String,
+    /** The amount in effect as the specification shows it: thousands separators, or `-` for no limit. */
+    val defaultText: String,
+) {
+    val title: String get() = "設定預算"
+
+    /** `名稱（yyyy/MM）`. */
+    val subjectText: String
+        get() = "$name（${month.year.toString().padStart(4, '0')}/${month.month.toString().padStart(2, '0')}）"
+
+    val scopeNote: String get() = "此變更也會套用到之後沒有自己金額的月份"
+}
+
+sealed class BudgetTapResult {
+    data class OpenDialog(val dialog: BudgetDialog) : BudgetTapResult()
+
+    /** The row cannot be set. The page reloads (call [BudgetPageModel.load]) and then shows [message] as an error. */
+    data class Rejected(val message: String) : BudgetTapResult()
+}
+
+sealed class BudgetSaveResult {
+    /** The dialog closes and the page reloads (call [BudgetPageModel.load]); [outcome] shows after the reload. */
+    data class Closed(val outcome: ActionOutcome) : BudgetSaveResult()
+
+    /** The write failed: the dialog stays open with its input and shows [message] as an error. */
+    data class StayOpen(val message: String) : BudgetSaveResult()
+
+    /** The amount text is not valid. The dialog keeps Save disabled, so the user cannot reach this. */
+    data class FieldError(val message: String) : BudgetSaveResult()
+}
+
+sealed class BudgetAmountInput {
+    data object Empty : BudgetAmountInput()
+    data object Invalid : BudgetAmountInput()
+    data class Valid(val amount: Long) : BudgetAmountInput()
+}
+
+private const val BUDGET_AMOUNT_ERROR = "預算金額須為 1 至 999,999,999 的整數。"
+private val digitsOnly = Regex("""\d+""")
+
+/** The amount field of the dialog: blank is empty; anything but an integer from 1 to 999,999,999 is invalid. */
+fun parseBudgetAmount(text: String): BudgetAmountInput {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return BudgetAmountInput.Empty
+    if (!digitsOnly.matches(trimmed)) return BudgetAmountInput.Invalid
+    val amount = trimmed.toLongOrNull() ?: return BudgetAmountInput.Invalid
+    return if (amount in 1..999_999_999L) BudgetAmountInput.Valid(amount) else BudgetAmountInput.Invalid
+}
+
+/** The red-box message of the amount field; null when the field is empty or valid. */
+fun budgetAmountError(text: String): String? =
+    if (parseBudgetAmount(text) == BudgetAmountInput.Invalid) BUDGET_AMOUNT_ERROR else null
+
+/** Save is disabled, with no message, when the amount is empty or invalid. */
+fun canSaveBudget(text: String): Boolean = parseBudgetAmount(text) is BudgetAmountInput.Valid
+
+/**
+ * Screen logic of the budget page and its set budget dialog. It has no Android types and does no waiting by itself:
+ * [open], [previousMonth], [nextMonth], and a rejected tap or a closed dialog set [state] to loading, and the caller
+ * then calls [load] (on the IO thread) to get the content.
+ */
+class BudgetPageModel(
+    private val budgets: BudgetService,
+    private val today: () -> CalendarDate,
+) {
+    private var settledMonth: YearMonth = currentMonth()
+    private var pendingMonth: YearMonth? = settledMonth
+    private var pendingMessage: ActionOutcome? = null
+    private var lastContent: BudgetPageState? = null
+
+    /** Starts as loading the current month, so a new model is ready for its first [load]. */
+    var state: BudgetPageState = loadingState(settledMonth)
+        private set
+
+    /** Enter the page: the current month by the device date, loading, with no earlier content. */
+    fun open(): BudgetPageState {
+        settledMonth = currentMonth()
+        lastContent = null
+        return startLoad(settledMonth, message = null)
+    }
+
+    fun previousMonth(): BudgetPageState = startLoad(state.month.previous(), message = null)
+
+    fun nextMonth(): BudgetPageState = startLoad(state.month.next(), message = null)
+
+    /**
+     * Reads the budgets of the month that is loading. On failure it keeps the earlier content and month, or, when
+     * nothing loaded before, shows no rows in the current month. Does nothing when no load is waiting.
+     */
+    fun load(): BudgetPageState {
+        val month = pendingMonth ?: return state
+        val message = pendingMessage
+        pendingMonth = null
+        pendingMessage = null
+        state = try {
+            val accounts = budgets.accountRows(month).map(::item)
+            val categories = budgets.categoryRows(month).map(::item)
+            BudgetPageState(
+                month = month,
+                loading = false,
+                accounts = accounts,
+                categories = categories,
+                accountsEmptyText = NO_DATA.takeIf { accounts.isEmpty() },
+                categoriesEmptyText = NO_DATA.takeIf { categories.isEmpty() },
+                message = message,
+            ).also {
+                settledMonth = month
+                lastContent = it.copy(message = null)
+            }
+        } catch (e: Exception) {
+            val failure = ActionOutcome.Failure("查詢失敗，請重新操作。")
+            lastContent?.copy(message = failure)
+                ?: loadingState(settledMonth).copy(loading = false, message = failure)
+        }
+        return state
+    }
+
+    fun tapAccount(id: String): BudgetTapResult = tap(BudgetTarget.account(id))
+
+    fun tapCategory(id: String): BudgetTapResult = tap(BudgetTarget.category(id))
+
+    fun saveAmount(dialog: BudgetDialog, amountText: String): BudgetSaveResult {
+        // An invalid text goes to the service as 0, so the archived and disabled checks still come first.
+        val amount = (parseBudgetAmount(amountText) as? BudgetAmountInput.Valid)?.amount ?: 0L
+        return save(dialog) { budgets.setAmount(dialog.target, dialog.month, amount) }
+    }
+
+    fun saveUnlimited(dialog: BudgetDialog): BudgetSaveResult =
+        save(dialog) { budgets.setUnlimited(dialog.target, dialog.month) }
+
+    private fun tap(target: BudgetTarget): BudgetTapResult {
+        val month = state.month
+        return try {
+            budgets.checkSettable(target)
+            val name = budgets.nameOf(target) ?: throw DomainException(DomainError.AccountNotFound)
+            val amount = budgets.effectiveBudget(target, month)
+            BudgetTapResult.OpenDialog(
+                BudgetDialog(
+                    target = target,
+                    month = month,
+                    name = name,
+                    amountText = amount?.toString() ?: "",
+                    defaultText = amount?.let(::grouped) ?: "-",
+                ),
+            )
+        } catch (e: Exception) {
+            val message = stateMessage(target, e) ?: GENERAL_FAILURE
+            startLoad(month, ActionOutcome.Failure(message))
+            BudgetTapResult.Rejected(message)
+        }
+    }
+
+    private fun save(dialog: BudgetDialog, write: () -> Unit): BudgetSaveResult {
+        val month = state.month
+        return try {
+            write()
+            val name = budgets.nameOf(dialog.target) ?: dialog.name
+            val outcome = ActionOutcome.Success("設定成功，此對象($name)的預算已更新。")
+            startLoad(month, outcome)
+            BudgetSaveResult.Closed(outcome)
+        } catch (e: DomainException) {
+            if (e.error == DomainError.BudgetAmountOutOfRange) return BudgetSaveResult.FieldError(BUDGET_AMOUNT_ERROR)
+            val message = stateMessage(dialog.target, e) ?: return BudgetSaveResult.StayOpen(GENERAL_FAILURE)
+            val outcome = ActionOutcome.Failure(message)
+            startLoad(month, outcome)
+            BudgetSaveResult.Closed(outcome)
+        } catch (e: Exception) {
+            BudgetSaveResult.StayOpen(GENERAL_FAILURE)
+        }
+    }
+
+    /** The message for an archived account or a disabled category; null for any other failure. */
+    private fun stateMessage(target: BudgetTarget, error: Exception): String? {
+        val name = budgets.nameOf(target)
+        return when ((error as? DomainException)?.error) {
+            DomainError.AccountArchived -> "設定失敗，此帳戶($name)已封存。"
+            DomainError.CategoryDisabled -> "設定失敗，此分類($name)已停用。"
+            else -> null
+        }
+    }
+
+    private fun startLoad(month: YearMonth, message: ActionOutcome?): BudgetPageState {
+        pendingMonth = month
+        pendingMessage = message
+        state = loadingState(month)
+        return state
+    }
+
+    private fun loadingState(month: YearMonth) = BudgetPageState(
+        month = month,
+        loading = true,
+        accounts = emptyList(),
+        categories = emptyList(),
+        accountsEmptyText = null,
+        categoriesEmptyText = null,
+        message = null,
+    )
+
+    private fun currentMonth(): YearMonth = today().yearMonth
+
+    private fun item(row: BudgetRow) = BudgetRowItem(
+        id = row.targetId,
+        name = row.name,
+        budgetText = row.budget?.let(::grouped) ?: "不設限",
+        usedText = grouped(row.used),
+        remainingText = when {
+            row.remaining == null -> "-"
+            row.overspent -> "超支 ${grouped(-row.remaining!!)}"
+            else -> grouped(row.remaining!!)
+        },
+        overspent = row.overspent,
+    )
+
+    private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
+
+    private companion object {
+        const val NO_DATA = "查無資料"
+        const val GENERAL_FAILURE = "設定失敗，請重新操作。"
+    }
+}

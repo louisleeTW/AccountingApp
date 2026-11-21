@@ -33,6 +33,14 @@ CREATE TABLE record (
     created_order INTEGER NOT NULL
 );
 
+CREATE TABLE budget (
+    kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    amount INTEGER,
+    PRIMARY KEY (kind, target_id, month)
+);
+
 selectAccount:
 SELECT * FROM account WHERE id = ?;
 
@@ -79,3 +87,10 @@ WHERE id = :id;
 
 deleteRecord:
 DELETE FROM record WHERE id = ?;
+
+selectBudgetsOf:
+SELECT * FROM budget WHERE kind = ? AND target_id = ?;
+
+-- One row per month of one target; amount NULL is "no limit". No UPSERT in SQLite 3.18, so REPLACE on the primary key.
+saveBudget:
+INSERT OR REPLACE INTO budget (kind, target_id, month, amount) VALUES (:kind, :target_id, :month, :amount);

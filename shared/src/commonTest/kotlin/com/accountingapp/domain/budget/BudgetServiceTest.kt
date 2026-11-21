@@ -1,0 +1,318 @@
+package com.accountingapp.domain.budget
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionService
+import com.accountingapp.domain.transaction.TransactionType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class BudgetServiceTest {
+    private val accountRepo = InMemoryAccountRepository()
+    private val categoryRepo = InMemoryCategoryRepository()
+    private val transactionRepo = InMemoryTransactionRepository()
+    private val accounts = AccountService(accountRepo)
+    private val categories = CategoryService(categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    private val budgets = BudgetService(InMemoryBudgetRepository(), accounts, categories, transactionRepo)
+
+    private val cash = accounts.create("現金", AccountType.CASH, 0)
+    private val bank = accounts.create("銀行", AccountType.CURRENT, 0)
+    private val food = categories.add(CategoryType.EXPENSE, "餐飲")
+    private val traffic = categories.add(CategoryType.EXPENSE, "交通")
+    private val salary = categories.add(CategoryType.INCOME, "薪資")
+
+    private fun month(year: Int, month: Int) = YearMonth(year, month)
+
+    private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
+
+    // 預算月份規則
+
+    @Test
+    fun monthExampleOfTheSpecificationGivesUnlimited5000_3000_Unlimited_2000() {
+        val target = BudgetTarget.account(cash.id)
+        budgets.setAmount(target, month(2026, 9), 5_000)
+        budgets.setAmount(target, month(2026, 11), 3_000)
+        budgets.setUnlimited(target, month(2027, 1))
+        budgets.setAmount(target, month(2027, 3), 2_000)
+
+        assertNull(budgets.effectiveBudget(target, month(2026, 8)))
+        assertEquals(5_000L, budgets.effectiveBudget(target, month(2026, 10)))
+        assertEquals(3_000L, budgets.effectiveBudget(target, month(2026, 12)))
+        assertNull(budgets.effectiveBudget(target, month(2027, 2)))
+        assertEquals(2_000L, budgets.effectiveBudget(target, month(2027, 4)))
+    }
+
+    @Test
+    fun monthWithItsOwnAmountUsesItAndMonthsBeforeTheFirstSettingHaveNoLimit() {
+        val target = BudgetTarget.category(food.id)
+        budgets.setAmount(target, month(2026, 9), 5_000)
+
+        assertEquals(5_000L, budgets.effectiveBudget(target, month(2026, 9)))
+        assertNull(budgets.effectiveBudget(target, month(2026, 8)))
+        assertNull(budgets.effectiveBudget(target, month(2025, 12)))
+    }
+
+    @Test
+    fun changeOfOneMonthAppliesToLaterMonthsWithoutOwnAmountOnly() {
+        val target = BudgetTarget.account(cash.id)
+        budgets.setAmount(target, month(2026, 9), 5_000)
+        budgets.setAmount(target, month(2026, 11), 3_000)
+        budgets.setUnlimited(target, month(2027, 2))
+
+        budgets.setAmount(target, month(2026, 9), 4_000)
+
+        assertEquals(4_000L, budgets.effectiveBudget(target, month(2026, 10)))
+        assertEquals(3_000L, budgets.effectiveBudget(target, month(2026, 11)))
+        assertEquals(3_000L, budgets.effectiveBudget(target, month(2027, 1)))
+        assertNull(budgets.effectiveBudget(target, month(2027, 2)))
+        assertNull(budgets.effectiveBudget(target, month(2027, 6)))
+    }
+
+    @Test
+    fun anyMonthCanBeChangedIncludingPastAndFutureMonths() {
+        val target = BudgetTarget.account(cash.id)
+
+        budgets.setAmount(target, month(2020, 1), 100)
+        budgets.setAmount(target, month(2099, 12), 900)
+
+        assertEquals(100L, budgets.effectiveBudget(target, month(2026, 11)))
+        assertEquals(900L, budgets.effectiveBudget(target, month(2100, 1)))
+    }
+
+    @Test
+    fun accountAndCategoryBudgetsAreIndependent() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+
+        assertNull(budgets.effectiveBudget(BudgetTarget.account(bank.id), month(2026, 11)))
+        assertNull(budgets.effectiveBudget(BudgetTarget.category(food.id), month(2026, 11)))
+    }
+
+    // 預算金額規則
+
+    @Test
+    fun amountMustBeAnIntegerFrom1To999999999() {
+        val target = BudgetTarget.account(cash.id)
+
+        assertEquals(DomainError.BudgetAmountOutOfRange, errorOf { budgets.setAmount(target, month(2026, 11), 0) })
+        assertEquals(DomainError.BudgetAmountOutOfRange, errorOf { budgets.setAmount(target, month(2026, 11), -5) })
+        assertEquals(DomainError.BudgetAmountOutOfRange, errorOf { budgets.setAmount(target, month(2026, 11), 1_000_000_000) })
+        assertNull(budgets.effectiveBudget(target, month(2026, 11)))
+
+        budgets.setAmount(target, month(2026, 11), 1)
+        assertEquals(1L, budgets.effectiveBudget(target, month(2026, 11)))
+        budgets.setAmount(target, month(2026, 12), 999_999_999)
+        assertEquals(999_999_999L, budgets.effectiveBudget(target, month(2026, 12)))
+    }
+
+    // 計算規則
+
+    private fun expense(date: CalendarDate, amount: Long, accountId: String, categoryId: String) =
+        transactions.add(TransactionDraft(TransactionType.EXPENSE, date, amount, accountId, categoryId = categoryId))
+
+    @Test
+    fun calculationExampleOfTheSpecificationGivesTheSpecifiedRows() {
+        val oldCard = accounts.create("舊卡", AccountType.CURRENT, 0)
+        expense(CalendarDate(2026, 11, 3), 1_200, cash.id, food.id)
+        expense(CalendarDate(2026, 11, 10), 2_000, bank.id, food.id)
+        expense(CalendarDate(2026, 11, 12), 500, oldCard.id, food.id)
+        expense(CalendarDate(2026, 11, 15), 300, cash.id, traffic.id)
+        transactions.add(TransactionDraft(TransactionType.INCOME, CalendarDate(2026, 11, 20), 50_000, cash.id, categoryId = salary.id))
+        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2026, 11, 22), 1_000, cash.id, toAccountId = bank.id))
+        expense(CalendarDate(2026, 11, 28), 3_600, cash.id, food.id)
+        expense(CalendarDate(2026, 12, 1), 800, cash.id, food.id)
+        accounts.archive(oldCard.id)
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 8_000)
+
+        val accountRows = budgets.accountRows(month(2026, 11))
+        val categoryRows = budgets.categoryRows(month(2026, 11))
+
+        assertEquals(
+            listOf(
+                BudgetRow(cash.id, "現金", budget = 5_000, used = 5_100),
+                BudgetRow(bank.id, "銀行", budget = null, used = 2_000),
+            ),
+            accountRows,
+        )
+        assertEquals(-100L, accountRows[0].remaining)
+        assertEquals(true, accountRows[0].overspent)
+        assertNull(accountRows[1].remaining)
+        assertEquals(
+            listOf(
+                BudgetRow(food.id, "餐飲", budget = 8_000, used = 7_300),
+                BudgetRow(traffic.id, "交通", budget = null, used = 300),
+            ),
+            categoryRows,
+        )
+        assertEquals(700L, categoryRows[0].remaining)
+        assertEquals(false, categoryRows[0].overspent)
+    }
+
+    @Test
+    fun monthWithoutExpensesHasUsedZeroAndRemainingEqualToTheBudget() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+
+        val row = budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }
+
+        assertEquals(0L, row.used)
+        assertEquals(5_000L, row.remaining)
+        assertEquals(false, row.overspent)
+    }
+
+    @Test
+    fun usedEqualToTheBudgetIsNotOverspent() {
+        expense(CalendarDate(2026, 11, 3), 5_000, cash.id, food.id)
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+
+        val row = budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }
+
+        assertEquals(0L, row.remaining)
+        assertEquals(false, row.overspent)
+    }
+
+    @Test
+    fun recordsOnTheFirstAndLastDayBelongToTheMonthAndFutureDatesCount() {
+        expense(CalendarDate(2026, 11, 1), 10, cash.id, food.id)
+        expense(CalendarDate(2026, 11, 30), 20, cash.id, food.id)
+        expense(CalendarDate(2026, 10, 31), 400, cash.id, food.id)
+        expense(CalendarDate(2030, 6, 15), 70, cash.id, food.id)
+
+        assertEquals(30L, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.used)
+        assertEquals(70L, budgets.categoryRows(month(2030, 6)).first { it.targetId == food.id }.used)
+    }
+
+    @Test
+    fun budgetOfAMonthWithoutOwnAmountFollowsTheEarlierMonthInTheRows() {
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 9), 800)
+
+        assertEquals(800L, budgets.categoryRows(month(2026, 12)).first { it.targetId == food.id }.budget)
+        assertNull(budgets.categoryRows(month(2026, 8)).first { it.targetId == food.id }.budget)
+    }
+
+    // 列出的對象
+
+    @Test
+    fun accountRowsListActiveAccountsSortedAsTheAccountList() {
+        val abc = accounts.create("A帳戶", AccountType.CASH, 0)
+        accounts.archive(bank.id)
+
+        assertEquals(accounts.list().map { it.id }, budgets.accountRows(month(2026, 11)).map { it.targetId })
+        assertEquals(listOf(abc.id, cash.id), budgets.accountRows(month(2026, 11)).map { it.targetId })
+    }
+
+    @Test
+    fun categoryRowsListEnabledExpenseCategoriesInTheOrderOfTheCategoryList() {
+        categories.disable(food.id)
+        val shopping = categories.add(CategoryType.EXPENSE, "購物")
+
+        val ids = budgets.categoryRows(month(2026, 11)).map { it.targetId }
+
+        assertEquals(listOf(traffic.id, shopping.id), ids)
+        assertEquals(false, salary.id in ids)
+    }
+
+    @Test
+    fun archivedAccountKeepsItsBudgetAndShowsItAgainAfterRestore() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+
+        accounts.archive(cash.id)
+        assertEquals(false, cash.id in budgets.accountRows(month(2026, 11)).map { it.targetId })
+        accounts.unarchive(cash.id)
+
+        assertEquals(5_000L, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.budget)
+    }
+
+    @Test
+    fun disabledCategoryKeepsItsBudgetAndShowsItAgainAfterEnable() {
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 8_000)
+
+        categories.disable(food.id)
+        assertEquals(false, food.id in budgets.categoryRows(month(2026, 11)).map { it.targetId })
+        categories.enable(food.id)
+
+        assertEquals(8_000L, budgets.categoryRows(month(2026, 11)).first { it.targetId == food.id }.budget)
+    }
+
+    @Test
+    fun renamedAccountAndCategoryKeepTheirBudgetUnderTheNewName() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 8_000)
+
+        accounts.update(cash.id, "錢包", 0)
+        categories.rename(food.id, "外食")
+
+        assertEquals(BudgetRow(cash.id, "錢包", 5_000, 0), budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id })
+        assertEquals(BudgetRow(food.id, "外食", 8_000, 0), budgets.categoryRows(month(2026, 11)).first { it.targetId == food.id })
+    }
+
+    // 設定時的檢查
+
+    @Test
+    fun settingBudgetOfAnArchivedAccountFailsAndKeepsTheStoredBudget() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+        accounts.archive(cash.id)
+
+        assertEquals(DomainError.AccountArchived, errorOf { budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 1) })
+        assertEquals(DomainError.AccountArchived, errorOf { budgets.setUnlimited(BudgetTarget.account(cash.id), month(2026, 11)) })
+        accounts.unarchive(cash.id)
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(cash.id), month(2026, 11)))
+    }
+
+    @Test
+    fun settingBudgetOfADisabledCategoryFailsAndKeepsTheStoredBudget() {
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 8_000)
+        categories.disable(food.id)
+
+        assertEquals(DomainError.CategoryDisabled, errorOf { budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 1) })
+        assertEquals(DomainError.CategoryDisabled, errorOf { budgets.setUnlimited(BudgetTarget.category(food.id), month(2026, 11)) })
+        categories.enable(food.id)
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(food.id), month(2026, 11)))
+    }
+
+    @Test
+    fun missingTargetsAndIncomeCategoriesCannotHaveABudget() {
+        assertEquals(DomainError.AccountNotFound, errorOf { budgets.setAmount(BudgetTarget.account("nope"), month(2026, 11), 1) })
+        assertEquals(DomainError.CategoryNotFound, errorOf { budgets.setAmount(BudgetTarget.category("nope"), month(2026, 11), 1) })
+        assertEquals(DomainError.CategoryTypeMismatch, errorOf { budgets.setAmount(BudgetTarget.category(salary.id), month(2026, 11), 1) })
+    }
+
+    @Test
+    fun stateCheckComesBeforeTheAmountCheck() {
+        accounts.archive(cash.id)
+
+        assertEquals(DomainError.AccountArchived, errorOf { budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 0) })
+    }
+
+    @Test
+    fun nameOfGivesTheCurrentNameOfAnAccountOrCategory() {
+        assertEquals("現金", budgets.nameOf(BudgetTarget.account(cash.id)))
+        assertEquals("餐飲", budgets.nameOf(BudgetTarget.category(food.id)))
+        assertNull(budgets.nameOf(BudgetTarget.account("nope")))
+    }
+
+    // 儲存紀錄不受預算影響
+
+    @Test
+    fun savingARecordIsNeverBlockedByABudget() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 100)
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 100)
+
+        val saved = expense(CalendarDate(2026, 11, 3), 5_000, cash.id, food.id)
+
+        assertEquals(5_000L, transactions.get(saved.id)!!.amount)
+        assertEquals(true, budgets.accountRows(month(2026, 11)).first { it.targetId == cash.id }.overspent)
+    }
+}

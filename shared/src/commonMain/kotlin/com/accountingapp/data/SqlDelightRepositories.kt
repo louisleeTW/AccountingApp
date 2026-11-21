@@ -6,7 +6,11 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.Currency
+import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.budget.BudgetRepository
+import com.accountingapp.domain.budget.BudgetSetting
+import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
@@ -150,6 +154,24 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
     )
 }
 
+class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepository {
+    private val queries = database.accountingQueries
+
+    override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> =
+        queries.selectBudgetsOf(target.kind.name, target.id).executeAsList().associate { row ->
+            parseYearMonth(row.month) to (row.amount?.let { BudgetSetting.Amount(it) } ?: BudgetSetting.Unlimited)
+        }
+
+    override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
+        queries.saveBudget(
+            kind = target.kind.name,
+            target_id = target.id,
+            month = month.toIsoText(),
+            amount = (setting as? BudgetSetting.Amount)?.amount,
+        )
+    }
+}
+
 private fun Boolean.toLong(): Long = if (this) 1L else 0L
 
 /** `2026-10-30`. Text order equals date order for years 1000 to 9999. */
@@ -159,4 +181,12 @@ private fun CalendarDate.toIsoText(): String =
 private fun parseIsoDate(text: String): CalendarDate {
     val (year, month, day) = text.split('-').map(String::toInt)
     return CalendarDate(year, month, day)
+}
+
+/** `2026-10`. Text order equals month order for years 1000 to 9999. */
+private fun YearMonth.toIsoText(): String = "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}"
+
+private fun parseYearMonth(text: String): YearMonth {
+    val (year, month) = text.split('-').map(String::toInt)
+    return YearMonth(year, month)
 }

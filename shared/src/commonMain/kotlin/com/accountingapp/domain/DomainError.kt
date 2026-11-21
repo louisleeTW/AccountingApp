@@ -7,6 +7,7 @@ sealed class DomainError {
     data object DuplicateName : DomainError()
     data object AmountOutOfRange : DomainError()
     data object MinimumBalanceOutOfRange : DomainError()
+    data object BudgetAmountOutOfRange : DomainError()
     data object RateOutOfRange : DomainError()
     data object RateTooManyDecimals : DomainError()
     data object AccountNotFound : DomainError()
