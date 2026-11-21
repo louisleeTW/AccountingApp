@@ -216,25 +216,8 @@ class RecurringStorageTest {
         driver.close()
     }
 
-    private fun createDatabaseOfSchemaVersion(version: Int) {
-        val driver = openDriver()
-        val statements = stage1CreateStatements.toMutableList()
-        if (version >= 2) statements += "ALTER TABLE account ADD COLUMN minimum_balance INTEGER"
-        if (version >= 3) {
-            statements += "CREATE TABLE budget (kind TEXT NOT NULL, target_id TEXT NOT NULL, month TEXT NOT NULL, amount INTEGER, PRIMARY KEY (kind, target_id, month))"
-        }
-        statements += listOf(
-            "INSERT INTO account (id, name, type, initial_balance, archived, currency) VALUES ('account-1', '錢包', 'CASH', 500, 0, 'TWD')",
-            "INSERT INTO category VALUES ('category-1', 'EXPENSE', '餐飲', 1, 1)",
-            "INSERT INTO record VALUES ('record-1', 'EXPENSE', '2026-10-30', 120, 'account-1', NULL, 'category-1', '午餐', 1)",
-            "PRAGMA user_version = $version",
-        )
-        statements.forEach { driver.execute(null, it, 0) }
-        driver.close()
-    }
-
     private fun assertUpgradeKeepsDataAndAllowsRules(version: Long) {
-        createDatabaseOfSchemaVersion(version.toInt())
+        databaseFile.createOfSchemaVersion(version.toInt())
 
         val database = databaseFile.upgradeFrom(version)
         val services = AccountingServices(database)

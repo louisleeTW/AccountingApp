@@ -19,10 +19,7 @@ class TransactionService(
 
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
-        val transaction = draft.toTransaction(
-            id = newId(),
-            createdOrder = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
-        )
+        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder())
         repository.save(transaction)
         return transaction
     }
@@ -32,7 +29,7 @@ class TransactionService(
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
-        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder).copy(recurring = original.recurring)
+        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder, recurring = original.recurring)
         repository.save(transaction)
         return transaction
     }
@@ -42,9 +39,9 @@ class TransactionService(
      * records, in the order of [drafts]. The caller saves them, so that a run saves all records or none.
      */
     fun prepareRecurring(drafts: List<TransactionDraft>): List<Transaction> {
-        val firstOrder = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
+        val firstOrder = nextCreatedOrder()
         return drafts.mapIndexed { index, draft ->
-            draft.toTransaction(id = newId(), createdOrder = firstOrder + index).copy(recurring = true)
+            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true)
         }
     }
 
@@ -60,6 +57,8 @@ class TransactionService(
         repository.get(id) ?: fail(DomainError.TransactionNotFound)
         repository.delete(id)
     }
+
+    private fun nextCreatedOrder(): Long = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
 
     private fun validate(draft: TransactionDraft, original: Transaction?) {
         validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId)
@@ -93,7 +92,7 @@ class TransactionService(
         if (!category.enabled && categoryId != originalCategoryId) fail(DomainError.CategoryDisabled)
     }
 
-    private fun TransactionDraft.toTransaction(id: String, createdOrder: Long) = Transaction(
+    private fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false) = Transaction(
         id = id,
         type = type,
         date = date,
@@ -103,6 +102,7 @@ class TransactionService(
         categoryId = categoryId.takeIf { type != TransactionType.TRANSFER },
         note = note,
         createdOrder = createdOrder,
+        recurring = recurring,
     )
 
     companion object {

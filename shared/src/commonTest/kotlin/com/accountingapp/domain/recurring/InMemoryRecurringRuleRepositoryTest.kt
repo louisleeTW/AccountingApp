@@ -39,4 +39,24 @@ class InMemoryRecurringRuleRepositoryTest : RecurringRuleRepositoryContract() {
         assertEquals(emptyList(), records.getAll())
         assertEquals(original, repository.get("recurring-1"))
     }
+
+    @Test
+    fun failedSaveAllRestoresARecordThatItOverwrote() {
+        val records = FlakyTransactionRepository(InMemoryTransactionRepository())
+        val repository = InMemoryRecurringRuleRepository(records)
+        val stored = Transaction(
+            id = "transaction-1", type = com.accountingapp.domain.transaction.TransactionType.EXPENSE,
+            date = date(2027, 3, 1), amount = 120, accountId = "account-1", categoryId = "category-1", createdOrder = 1,
+        )
+        records.save(stored)
+        records.saveCount = 0
+        // Only the second write fails, so that the restore of the first record can be written.
+        records.onSave = { records.failOnSave = records.saveCount == 2 }
+
+        assertFailsWith<IllegalStateException> {
+            repository.saveAll(listOf(stored.copy(amount = 999), stored.copy(id = "transaction-2")), emptyList())
+        }
+
+        assertEquals(listOf(stored), records.getAll())
+    }
 }

@@ -77,15 +77,14 @@ class InMemoryRecurringRuleRepository(private val transactions: TransactionRepos
 
     override fun saveAll(transactions: List<Transaction>, rules: List<RecurringRule>) {
         val rulesBefore = LinkedHashMap(this.rules)
-        val savedIds = mutableListOf<String>()
+        val recordsBefore = transactions.associate { it.id to this.transactions.get(it.id) }
         try {
-            transactions.forEach {
-                this.transactions.save(it)
-                savedIds += it.id
-            }
+            transactions.forEach(this.transactions::save)
             rules.forEach(::save)
         } catch (e: Exception) {
-            savedIds.forEach(this.transactions::delete)
+            recordsBefore.forEach { (id, before) ->
+                if (before == null) this.transactions.delete(id) else this.transactions.save(before)
+            }
             this.rules.clear()
             this.rules.putAll(rulesBefore)
             throw e

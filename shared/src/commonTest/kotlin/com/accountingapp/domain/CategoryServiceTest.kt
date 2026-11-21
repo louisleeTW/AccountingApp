@@ -99,4 +99,29 @@ class CategoryServiceTest {
         assertEquals(listOf("餐飲", "交通", "購物", "居家", "娛樂", "醫療", "其他"), service.list(CategoryType.EXPENSE).map { it.name })
         assertEquals(listOf("薪資", "獎金", "利息", "其他"), service.list(CategoryType.INCOME).map { it.name })
     }
+
+    @Test
+    fun failingBeforeEnableHookStopsTheEnable() {
+        val repository = InMemoryCategoryRepository()
+        val seed = CategoryService(repository).add(CategoryType.EXPENSE, "餐飲").also { CategoryService(repository).disable(it.id) }
+        val failing = CategoryService(repository, beforeEnable = { throw IllegalStateException("write failed") })
+
+        assertFailsWith<IllegalStateException> { failing.enable(seed.id) }
+
+        assertEquals(false, repository.get(seed.id)?.enabled)
+    }
+
+    @Test
+    fun beforeEnableHookRunsOnlyAfterTheChecksPass() {
+        val calls = mutableListOf<String>()
+        val hooked = CategoryService(InMemoryCategoryRepository(), beforeEnable = { calls += it })
+        val category = hooked.add(CategoryType.EXPENSE, "餐飲")
+
+        assertFailsWith<DomainException> { hooked.enable(category.id) }
+        assertFailsWith<DomainException> { hooked.enable("missing") }
+        assertEquals(emptyList(), calls)
+        hooked.disable(category.id)
+        hooked.enable(category.id)
+        assertEquals(listOf(category.id), calls)
+    }
 }
