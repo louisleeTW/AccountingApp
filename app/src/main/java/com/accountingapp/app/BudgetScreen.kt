@@ -48,13 +48,12 @@ import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.BudgetDialog
+import com.accountingapp.presentation.BudgetDialogState
 import com.accountingapp.presentation.BudgetPageModel
 import com.accountingapp.presentation.BudgetPageState
 import com.accountingapp.presentation.BudgetRowItem
 import com.accountingapp.presentation.BudgetSaveResult
 import com.accountingapp.presentation.BudgetTapResult
-import com.accountingapp.presentation.budgetAmountError
-import com.accountingapp.presentation.canSaveBudget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -76,8 +75,7 @@ private fun startState() = BudgetPageState(
 fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
     var model by remember { mutableStateOf<BudgetPageModel?>(null) }
     var state by remember { mutableStateOf(startState()) }
-    var dialog by remember { mutableStateOf<BudgetDialog?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<BudgetDialogState?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -92,10 +90,11 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         }
     }
 
-    /** An error that the model did not catch (the database cannot open): the loading mask, saving and working go off, and the query failure shows. */
+    /** An error that the model did not catch (the database cannot open): the loading mask and saving go off, the dialog keeps its input, and the query failure shows. */
     fun failed() {
         state = state.stopLoading()
-        saving = false
+        model?.abortSave()
+        dialog = model?.dialogState
         working = false
         onMessage(BudgetPageModel.QUERY_FAILURE, true)
     }
@@ -142,8 +141,9 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         val m = model ?: return
         launchAction {
             when (val result = app.db { if (account) m.tapAccount(id) else m.tapCategory(id) }) {
-                is BudgetTapResult.OpenDialog -> dialog = result.dialog
+                is BudgetTapResult.OpenDialog -> dialog = m.dialogState
                 is BudgetTapResult.Rejected -> {
+                    dialog = null
                     state = app.db { m.state }
                     load(m)
                 }
@@ -153,8 +153,8 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
 
     fun save(d: BudgetDialog, text: String, unlimited: Boolean) {
         val m = model ?: return
-        if (saving) return
-        saving = true
+        if (!m.beginSave()) return
+        dialog = m.dialogState
         scope.launch {
             try {
                 val result = try {
@@ -162,20 +162,16 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    BudgetSaveResult.StayOpen(BudgetPageModel.SAVE_FAILURE)
+                    m.abortSave()
                 }
+                dialog = m.dialogState
                 when (result) {
                     is BudgetSaveResult.Closed -> {
-                        dialog = null
-                        saving = false
                         state = app.db { m.state }
                         load(m)
                     }
-                    is BudgetSaveResult.StayOpen -> {
-                        saving = false
-                        onMessage(result.message, true)
-                    }
-                    is BudgetSaveResult.FieldError -> saving = false
+                    is BudgetSaveResult.StayOpen -> onMessage(result.message, true)
+                    is BudgetSaveResult.FieldError -> Unit
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -206,10 +202,10 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
     dialog?.let { d ->
         BudgetDialogView(
             dialog = d,
-            saving = saving,
-            onCancel = { dialog = null },
-            onSave = { text -> save(d, text, unlimited = false) },
-            onUnlimited = { save(d, "", unlimited = true) },
+            onEdit = { text -> dialog = model?.editAmount(text) ?: d },
+            onCancel = { model?.cancelDialog(); dialog = null },
+            onSave = { save(d.dialog, d.text, unlimited = false) },
+            onUnlimited = { save(d.dialog, "", unlimited = true) },
         )
     }
 }
@@ -304,21 +300,18 @@ private fun ProgressBar(progress: Float, color: Color) {
     }
 }
 
-/** The set budget dialog. Save stays disabled, with no hint, while the amount is blank or out of range. */
+/** The set budget dialog. Everything it shows (field text, error, saving, Save on or off) comes from [BudgetDialogState]. */
 @Composable
 private fun BudgetDialogView(
-    dialog: BudgetDialog,
-    saving: Boolean,
+    dialog: BudgetDialogState,
+    onEdit: (String) -> Unit,
     onCancel: () -> Unit,
-    onSave: (String) -> Unit,
+    onSave: () -> Unit,
     onUnlimited: () -> Unit,
 ) {
-    var text by remember(dialog) { mutableStateOf(dialog.amountText) }
-    var edited by remember(dialog) { mutableStateOf(false) }
-    // The amount in effect is `-` when there is no limit: it shows in the empty field until the user types.
-    val hint = dialog.amountHint(edited)
+    val saving = dialog.saving
     DialogFrame(
-        title = dialog.title,
+        title = dialog.dialog.title,
         saving = saving,
         savingLabel = "儲存中",
         onDismiss = onCancel,
@@ -330,18 +323,18 @@ private fun BudgetDialogView(
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
             TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
-            Button(enabled = !saving && canSaveBudget(text), onClick = { onSave(text) }) { Text("儲存") }
+            Button(enabled = dialog.canSave, onClick = onSave) { Text("儲存") }
         },
     ) {
-        Text(dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(dialog.dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         FormTextField(
-            value = text,
-            onValueChange = { text = it; edited = true },
+            value = dialog.text,
+            onValueChange = onEdit,
             label = "預算金額",
-            placeholder = hint,
-            error = budgetAmountError(text),
+            placeholder = dialog.placeholder,
+            error = dialog.error,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
-        SecondaryText(dialog.scopeNote)
+        SecondaryText(dialog.dialog.scopeNote)
     }
 }

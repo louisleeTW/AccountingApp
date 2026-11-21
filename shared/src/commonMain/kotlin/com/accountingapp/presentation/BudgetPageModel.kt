@@ -61,8 +61,25 @@ data class BudgetDialog(
 
     val scopeNote: String get() = "此變更也會套用到之後沒有自己金額的月份"
 
-    /** The amount field's placeholder: `-` while a no-limit target is not edited, else the prompt. */
-    fun amountHint(edited: Boolean): String = if (!edited && defaultText == "-") "-" else "請輸入預算金額"
+    /** The field's text when the dialog opens: the amount in effect, or `-` when there is no limit (frame 分類不設限). */
+    val fieldText: String get() = if (defaultText == NO_LIMIT_FIELD_TEXT) NO_LIMIT_FIELD_TEXT else amountText
+}
+
+/** What the set budget dialog shows: the target, the amount field's [text], and whether a save is running. */
+data class BudgetDialogState(
+    val dialog: BudgetDialog,
+    val text: String,
+    /** True from the click on 儲存 or 不設限 until the write ends: the dialog shows the saving mask and every control is off. */
+    val saving: Boolean,
+) {
+    /** The placeholder of the empty field. */
+    val placeholder: String get() = "請輸入預算金額"
+
+    /** The red-box message of the field; null when it is empty or valid. */
+    val error: String? get() = budgetAmountError(text)
+
+    /** 儲存 is on only when the amount is valid and no save runs. */
+    val canSave: Boolean get() = !saving && canSaveBudget(text)
 }
 
 sealed class BudgetTapResult {
@@ -91,13 +108,14 @@ sealed class BudgetAmountInput {
 
 private fun YearMonth.text() = "${year.toString().padStart(4, '0')}/${month.toString().padStart(2, '0')}"
 
+private const val NO_LIMIT_FIELD_TEXT = "-"
 private const val BUDGET_AMOUNT_ERROR = "預算金額須為 1 至 999,999,999 的整數。"
 private val digitsOnly = Regex("""\d+""")
 
-/** The amount field of the dialog: blank is empty; anything but an integer from 1 to 999,999,999 is invalid. */
+/** The amount field of the dialog: blank (or the `-` of a no-limit target) is empty; anything but an integer from 1 to 999,999,999 is invalid. */
 fun parseBudgetAmount(text: String): BudgetAmountInput {
     val trimmed = text.trim()
-    if (trimmed.isEmpty()) return BudgetAmountInput.Empty
+    if (trimmed.isEmpty() || trimmed == NO_LIMIT_FIELD_TEXT) return BudgetAmountInput.Empty
     if (!digitsOnly.matches(trimmed)) return BudgetAmountInput.Invalid
     val amount = trimmed.toLongOrNull() ?: return BudgetAmountInput.Invalid
     return if (amount in 1..Amounts.MAX_INPUT) BudgetAmountInput.Valid(amount) else BudgetAmountInput.Invalid
@@ -126,6 +144,10 @@ class BudgetPageModel(
 
     /** Starts as loading the current month, so a new model is ready for its first [load]. */
     var state: BudgetPageState = loadingState(settledMonth)
+        private set
+
+    /** The open set budget dialog; null when none is open. */
+    var dialogState: BudgetDialogState? = null
         private set
 
     /** Enter the page: the current month by the device date, loading, with no earlier content. */
@@ -172,6 +194,39 @@ class BudgetPageModel(
         return state
     }
 
+    /**
+     * The user typed [typed] in the amount field. While the field holds the `-` of a no-limit target, a typed `-` is
+     * dropped, so typing replaces the dash. Does nothing without an open dialog, or while a save runs.
+     */
+    fun editAmount(typed: String): BudgetDialogState? {
+        val current = dialogState ?: return null
+        if (current.saving) return current
+        val text = if (current.text == NO_LIMIT_FIELD_TEXT) typed.replace("-", "") else typed
+        return current.copy(text = text).also { dialogState = it }
+    }
+
+    /** 取消: the dialog closes; the budgets and the page stay as they are. */
+    fun cancelDialog() {
+        dialogState = null
+    }
+
+    /**
+     * The click on 儲存 or 不設限: the dialog state is saving until [saveAmount] or [saveUnlimited] (or [abortSave])
+     * ends. False when no dialog is open or a save already runs, so a second click does nothing.
+     */
+    fun beginSave(): Boolean {
+        val current = dialogState ?: return false
+        if (current.saving) return false
+        dialogState = current.copy(saving = true)
+        return true
+    }
+
+    /** A save failed outside the model (the database cannot open): saving ends, the input stays, the save failure shows. */
+    fun abortSave(): BudgetSaveResult.StayOpen {
+        dialogState = dialogState?.copy(saving = false)
+        return BudgetSaveResult.StayOpen(SAVE_FAILURE)
+    }
+
     fun tapAccount(id: String): BudgetTapResult = tap(BudgetTarget.account(id))
 
     fun tapCategory(id: String): BudgetTapResult = tap(BudgetTarget.category(id))
@@ -191,15 +246,15 @@ class BudgetPageModel(
             budgets.checkSettable(target)
             val name = budgets.nameOf(target) ?: return reject(month, SAVE_FAILURE)
             val amount = budgets.effectiveBudget(target, month)
-            BudgetTapResult.OpenDialog(
-                BudgetDialog(
-                    target = target,
-                    month = month,
-                    name = name,
-                    amountText = amount?.toString() ?: "",
-                    defaultText = amount?.let(::grouped) ?: "-",
-                ),
+            val dialog = BudgetDialog(
+                target = target,
+                month = month,
+                name = name,
+                amountText = amount?.toString() ?: "",
+                defaultText = amount?.let(::grouped) ?: NO_LIMIT_FIELD_TEXT,
             )
+            dialogState = BudgetDialogState(dialog, dialog.fieldText, saving = false)
+            BudgetTapResult.OpenDialog(dialog)
         } catch (e: Exception) {
             reject(month, stateMessage(target, e) ?: SAVE_FAILURE)
         }
@@ -211,6 +266,13 @@ class BudgetPageModel(
     }
 
     private fun save(dialog: BudgetDialog, write: () -> Unit): BudgetSaveResult {
+        val result = performSave(dialog, write)
+        // Saving ends with every result; the dialog closes (see startLoad) or stays open with its input.
+        dialogState = dialogState?.copy(saving = false)
+        return result
+    }
+
+    private fun performSave(dialog: BudgetDialog, write: () -> Unit): BudgetSaveResult {
         val month = state.month
         return try {
             write()
@@ -250,6 +312,7 @@ class BudgetPageModel(
     private fun startLoad(month: YearMonth, message: ActionOutcome?): BudgetPageState {
         pendingMonth = month
         pendingMessage = message
+        dialogState = null
         state = loadingState(month)
         return state
     }

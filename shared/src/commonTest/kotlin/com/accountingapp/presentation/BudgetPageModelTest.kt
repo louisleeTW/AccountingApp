@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -426,16 +427,71 @@ class BudgetPageModelTest {
     }
 
     @Test
-    fun amountHintShowsDashForAnUnlimitedTargetUntilTheFirstEditAndThePromptOtherwise() {
+    fun fieldOfAnUnlimitedTargetHoldsTheDashFromTheStartAndOtherFieldsHoldTheirAmount() {
         val example = calculationExample()
         model.load()
-        val withBudget = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.food.id))
-        val unlimited = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.traffic.id))
 
-        assertEquals("-", unlimited.dialog.amountHint(edited = false))
-        assertEquals("請輸入預算金額", unlimited.dialog.amountHint(edited = true))
-        assertEquals("請輸入預算金額", withBudget.dialog.amountHint(edited = false))
-        assertEquals("請輸入預算金額", withBudget.dialog.amountHint(edited = true))
+        val withBudget = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.food.id)).dialog
+        val withBudgetState = assertNotNull(model.dialogState)
+        val unlimited = assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(example.traffic.id)).dialog
+        val unlimitedState = assertNotNull(model.dialogState)
+
+        assertEquals("8000", withBudgetState.text)
+        assertEquals(withBudget, withBudgetState.dialog)
+        assertTrue(withBudgetState.canSave)
+        assertEquals("-", unlimitedState.text)
+        assertEquals(unlimited, unlimitedState.dialog)
+        assertFalse(unlimitedState.saving)
+        // Save is disabled, and the dash shows no red box.
+        assertFalse(unlimitedState.canSave)
+        assertNull(unlimitedState.error)
+        assertEquals("請輸入預算金額", unlimitedState.placeholder)
+    }
+
+    @Test
+    fun typingOverTheDashReplacesItAndClearingTheFieldShowsThePromptWithoutTheDash() {
+        val example = calculationExample()
+        model.load()
+        model.tapCategory(example.traffic.id)
+
+        val typed = assertNotNull(model.editAmount("-5"))
+        val more = assertNotNull(model.editAmount("500"))
+        val cleared = assertNotNull(model.editAmount(""))
+        val again = assertNotNull(model.editAmount("7"))
+
+        assertEquals("5", typed.text)
+        assertTrue(typed.canSave)
+        assertEquals("500", more.text)
+        assertEquals("", cleared.text)
+        assertFalse(cleared.canSave)
+        assertNull(cleared.error)
+        assertEquals("7", again.text)
+    }
+
+    @Test
+    fun anInvalidTypedAmountShowsTheMessageInTheDialogStateAndDisablesSave() {
+        val example = calculationExample()
+        model.load()
+        model.tapAccount(example.cash.id)
+
+        val state = assertNotNull(model.editAmount("0"))
+
+        assertEquals("預算金額須為 1 至 999,999,999 的整數。", state.error)
+        assertFalse(state.canSave)
+    }
+
+    @Test
+    fun theDashAloneIsNotAnAmountAndShowsNoMessage() {
+        assertEquals(BudgetAmountInput.Empty, parseBudgetAmount("-"))
+        assertNull(budgetAmountError("-"))
+        assertFalse(canSaveBudget("-"))
+    }
+
+    @Test
+    fun editingWithoutAnOpenDialogDoesNothing() {
+        assertNull(model.dialogState)
+        assertNull(model.editAmount("5"))
+        assertFalse(model.beginSave())
     }
 
     @Test
@@ -827,5 +883,277 @@ class BudgetPageModelTest {
         assertEquals(BudgetSaveResult.FieldError("預算金額須為 1 至 999,999,999 的整數。"), result)
         assertFalse(model.state.loading)
         assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+    }
+
+    // Dialog state: saving, input kept, closed
+
+    private fun openCategoryDialog(id: String): BudgetDialog {
+        model.load()
+        return assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(id)).dialog
+    }
+
+    @Test
+    fun theDialogStateIsSavingFromTheClickUntilTheWriteEndsAndThenTheDialogCloses() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        model.editAmount("6000")
+
+        assertTrue(model.beginSave())
+        val during = assertNotNull(model.dialogState)
+        val result = model.saveAmount(dialog, "6000")
+
+        assertTrue(during.saving)
+        assertFalse(during.canSave)
+        assertIs<BudgetSaveResult.Closed>(result)
+        assertNull(model.dialogState)
+        assertEquals(6_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+    }
+
+    @Test
+    fun theDialogStateIsSavingFromTheNoLimitClickUntilTheWriteEnds() {
+        val example = calculationExample()
+        val dialog = openCategoryDialog(example.food.id)
+
+        assertTrue(model.beginSave())
+        assertTrue(assertNotNull(model.dialogState).saving)
+        val result = model.saveUnlimited(dialog)
+
+        assertIs<BudgetSaveResult.Closed>(result)
+        assertNull(model.dialogState)
+    }
+
+    @Test
+    fun aSecondClickWhileSavingIsIgnoredAndTheInputCannotBeEdited() {
+        val example = calculationExample()
+        openAccountDialog(example.cash.id)
+        model.editAmount("6000")
+        assertTrue(model.beginSave())
+
+        assertFalse(model.beginSave())
+        val edited = assertNotNull(model.editAmount("7000"))
+
+        assertEquals("6000", edited.text)
+        assertTrue(edited.saving)
+    }
+
+    @Test
+    fun cancellingTheDialogClosesItAndLeavesTheBudgetsAndThePageUnchanged() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        val before = model.state
+        model.editAmount("1")
+
+        model.cancelDialog()
+
+        assertNull(model.dialogState)
+        assertEquals(before, model.state)
+        assertEquals(5_000L, budgets.effectiveBudget(dialog.target, nov))
+    }
+
+    @Test
+    fun writeFailureOfSavingAndOfNoLimitEndsSavingKeepsTheInputAndTheStoredBudgetThenTheSameClickSucceeds() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        model.editAmount("6000")
+        budgetRepo.failWrites = true
+
+        assertTrue(model.beginSave())
+        val failedSave = model.saveAmount(dialog, "6000")
+        val afterSave = assertNotNull(model.dialogState)
+        assertTrue(model.beginSave())
+        val failedNoLimit = model.saveUnlimited(dialog)
+        val afterNoLimit = assertNotNull(model.dialogState)
+
+        assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), failedSave)
+        assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), failedNoLimit)
+        listOf(afterSave, afterNoLimit).forEach {
+            assertFalse(it.saving)
+            assertEquals("6000", it.text)
+            assertEquals(dialog, it.dialog)
+            assertTrue(it.canSave)
+        }
+        assertEquals(5_000L, budgets.effectiveBudget(dialog.target, nov))
+
+        budgetRepo.failWrites = false
+        assertTrue(model.beginSave())
+        val retried = model.saveAmount(dialog, "6000")
+
+        val success = ActionOutcome.Success("設定成功，此對象(現金)的預算已更新。")
+        assertEquals(BudgetSaveResult.Closed(success), retried)
+        assertNull(model.dialogState)
+        assertTrue(model.state.loading)
+        val reloaded = model.load()
+        assertEquals(success, reloaded.message)
+        assertEquals("6,000", reloaded.accounts[0].budgetText)
+    }
+
+    @Test
+    fun anAmountFieldErrorEndsSavingAndKeepsTheDialogOpen() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        model.editAmount("0")
+        assertTrue(model.beginSave())
+
+        val result = model.saveAmount(dialog, "0")
+
+        assertIs<BudgetSaveResult.FieldError>(result)
+        val state = assertNotNull(model.dialogState)
+        assertFalse(state.saving)
+        assertEquals("0", state.text)
+    }
+
+    @Test
+    fun anErrorOutsideTheModelEndsSavingKeepsTheInputAndGivesTheSaveFailure() {
+        val example = calculationExample()
+        openAccountDialog(example.cash.id)
+        model.editAmount("6000")
+        assertTrue(model.beginSave())
+
+        val result = model.abortSave()
+
+        assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), result)
+        val state = assertNotNull(model.dialogState)
+        assertFalse(state.saving)
+        assertEquals("6000", state.text)
+    }
+
+    @Test
+    fun savingAnAccountArchivedAfterTheDialogOpenedClosesTheDialogEndsSavingReloadsAndKeepsTheBudget() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        model.editAmount("6000")
+        accounts.archive(example.cash.id)
+
+        assertTrue(model.beginSave())
+        val result = model.saveAmount(dialog, "6000")
+
+        val message = ActionOutcome.Failure("設定失敗，此帳戶(現金)已封存。")
+        assertEquals(BudgetSaveResult.Closed(message), result)
+        assertNull(model.dialogState)
+        assertTrue(model.state.loading)
+        val reloaded = model.load()
+        assertEquals(message, reloaded.message)
+        assertEquals(listOf("銀行"), reloaded.accounts.map { it.name })
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+    }
+
+    @Test
+    fun settingNoLimitOnACategoryDisabledAfterTheDialogOpenedClosesTheDialogEndsSavingReloadsAndKeepsTheBudget() {
+        val example = calculationExample()
+        val dialog = openCategoryDialog(example.food.id)
+        categories.disable(example.food.id)
+
+        assertTrue(model.beginSave())
+        val result = model.saveUnlimited(dialog)
+
+        val message = ActionOutcome.Failure("設定失敗，此分類(餐飲)已停用。")
+        assertEquals(BudgetSaveResult.Closed(message), result)
+        assertNull(model.dialogState)
+        assertTrue(model.state.loading)
+        assertEquals(message, model.load().message)
+        categories.enable(example.food.id)
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(example.food.id), nov))
+    }
+
+    @Test
+    fun aRejectedTapOfAnArchivedAccountOpensNoDialogReloadsKeepsTheMonthAndTheStoredBudgets() {
+        val example = calculationExample()
+        model.load()
+        model.nextMonth()
+        model.load()
+        accounts.archive(example.cash.id)
+
+        val result = model.tapAccount(example.cash.id)
+
+        assertEquals(BudgetTapResult.Rejected("設定失敗，此帳戶(現金)已封存。"), result)
+        assertNull(model.dialogState)
+        assertTrue(model.state.loading)
+        assertEquals("2026/12", model.state.monthText)
+        val reloaded = model.load()
+        assertEquals("2026/12", reloaded.monthText)
+        assertEquals(listOf("銀行"), reloaded.accounts.map { it.name })
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+        assertNull(budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(example.food.id), nov))
+    }
+
+    @Test
+    fun aRejectedTapOfADisabledCategoryOpensNoDialogReloadsKeepsTheMonthAndTheStoredBudgets() {
+        val example = calculationExample()
+        model.load()
+        model.nextMonth()
+        model.load()
+        categories.disable(example.food.id)
+
+        val result = model.tapCategory(example.food.id)
+
+        assertEquals(BudgetTapResult.Rejected("設定失敗，此分類(餐飲)已停用。"), result)
+        assertNull(model.dialogState)
+        assertTrue(model.state.loading)
+        assertEquals("2026/12", model.state.monthText)
+        val reloaded = model.load()
+        assertEquals("2026/12", reloaded.monthText)
+        assertEquals(listOf("交通"), reloaded.categories.map { it.name })
+        assertEquals(8_000L, budgets.effectiveBudget(BudgetTarget.category(example.food.id), nov))
+        assertEquals(5_000L, budgets.effectiveBudget(BudgetTarget.account(example.cash.id), nov))
+        assertNull(budgets.effectiveBudget(BudgetTarget.category(example.traffic.id), nov))
+    }
+
+    // Retry after a failed load
+
+    @Test
+    fun aSuccessfulSwitchAfterAFailedLoadSetsTheRowsAndTheMonthOfTheNewMonth() {
+        val example = calculationExample()
+        budgets.setAmount(BudgetTarget.account(example.cash.id), YearMonth(2026, 12), 100)
+        model.load()
+        budgetRepo.failReads = true
+        model.nextMonth()
+        val failed = model.load()
+        budgetRepo.failReads = false
+
+        model.nextMonth()
+        val retried = model.load()
+
+        assertEquals("2026/11", failed.monthText)
+        assertEquals("2026/12", retried.monthText)
+        assertNull(retried.message)
+        assertEquals(listOf("現金", "100", "800", "超支 700"), retried.accounts[0].texts())
+        assertEquals(listOf("銀行", "不設限", "0", "-"), retried.accounts[1].texts())
+        assertEquals(listOf("餐飲", "8,000", "800", "7,200"), retried.categories[0].texts())
+    }
+
+    @Test
+    fun afterTheFaultEndsTheCurrentMonthShowsItsRowsAfterSwitchingAwayAndBackAndAfterEnteringAgain() {
+        calculationExample()
+        budgetRepo.failReads = true
+        val failed = model.load()
+        model.nextMonth()
+        val failedSwitch = model.load()
+        budgetRepo.failReads = false
+
+        model.nextMonth()
+        model.load()
+        model.previousMonth()
+        val back = model.load()
+        model.open()
+        val entered = model.load()
+
+        assertTrue(failed.accounts.isEmpty())
+        assertTrue(failed.categories.isEmpty())
+        assertNull(failed.accountsEmptyText)
+        assertEquals("2026/11", failedSwitch.monthText)
+        assertTrue(failedSwitch.accounts.isEmpty())
+        listOf(back, entered).forEach {
+            assertEquals("2026/11", it.monthText)
+            assertNull(it.message)
+            assertEquals(
+                listOf(listOf("現金", "5,000", "5,100", "超支 100"), listOf("銀行", "不設限", "2,000", "-")),
+                it.accounts.map { row -> row.texts() },
+            )
+            assertEquals(
+                listOf(listOf("餐飲", "8,000", "7,300", "700"), listOf("交通", "不設限", "300", "-")),
+                it.categories.map { row -> row.texts() },
+            )
+        }
     }
 }
