@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
@@ -38,11 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
@@ -238,11 +238,11 @@ private fun LazyListScope.section(
 private fun MonthSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(40.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         IconButton(onClick = onPrevious, Modifier.size(40.dp)) {
-            Icon(painterResource(R.drawable.ic_budget_chevron_left), contentDescription = "上個月", Modifier.size(24.dp))
+            Icon(TealFinanceIcons.ChevronLeft, contentDescription = "上個月", Modifier.size(24.dp))
         }
         Text(monthText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
         IconButton(onClick = onNext, Modifier.size(40.dp)) {
-            Icon(painterResource(R.drawable.ic_budget_chevron_right), contentDescription = "下個月", Modifier.size(24.dp))
+            Icon(TealFinanceIcons.ChevronRight, contentDescription = "下個月", Modifier.size(24.dp))
         }
     }
 }
@@ -298,7 +298,7 @@ private fun SummaryColumn(label: String, value: String, valueColor: Color, modif
 /** Used share of the budget in [color] on the border-colored track. */
 @Composable
 private fun ProgressBar(progress: Float, color: Color) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = TealFinancePillShape
     Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(MaterialTheme.colorScheme.outlineVariant)) {
         Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(shape).background(color))
     }

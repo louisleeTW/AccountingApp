@@ -157,7 +157,7 @@ class BudgetPageModelTest {
 
     @Test
     fun progressIsTheUsedShareOfTheBudgetCappedAtFullAndAbsentWithoutLimit() {
-        val example = calculationExample()
+        calculationExample()
         val unused = accounts.create("郵局", AccountType.CURRENT, 0)
         budgets.setAmount(BudgetTarget.account(unused.id), nov, 1_000)
 
@@ -171,7 +171,6 @@ class BudgetPageModelTest {
         // 餐飲 7,300 of 8,000.
         assertEquals(7_300f / 8_000f, state.categories.first { it.name == "餐飲" }.progress)
         assertNull(state.categories.first { it.name == "交通" }.progress)
-        assertEquals(example.food.name, "餐飲")
     }
 
     @Test

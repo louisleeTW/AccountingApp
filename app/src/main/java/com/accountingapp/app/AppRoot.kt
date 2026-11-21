@@ -20,17 +20,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 
-private enum class Tab(val label: String, val icon: Int) {
-    Home("首頁", R.drawable.ic_nav_home),
-    Accounts("帳戶", R.drawable.ic_nav_card),
-    Categories("分類", R.drawable.ic_nav_apps),
-    Month("月份", R.drawable.ic_nav_calendar),
-    Budget("預算", R.drawable.ic_nav_wallet),
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Home("首頁", TealFinanceIcons.Home),
+    Accounts("帳戶", TealFinanceIcons.Card),
+    Categories("分類", TealFinanceIcons.Apps),
+    Month("月份", TealFinanceIcons.Calendar),
+    Budget("預算", TealFinanceIcons.Wallet),
 }
 
 private sealed class Page {
@@ -69,7 +70,7 @@ fun AppRoot(app: AppContainer) {
                         NavigationBarItem(
                             selected = current.tab == tab,
                             onClick = { page = Page.Main(tab); reload++ },
-                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
+                            icon = { Icon(tab.icon, contentDescription = null) },
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
