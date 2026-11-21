@@ -11,14 +11,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import androidx.compose.foundation.layout.Arrangement
@@ -284,14 +280,6 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     if (discarding) DiscardDialog({ discarding = false }, { onDone(null, false) })
 }
 
-/** The Material `arrow_back` icon of the frames. The project has no icon library, so the path is drawn here. */
-private val ArrowBackIcon: ImageVector = ImageVector.Builder(
-    name = "arrow_back", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = true,
-).addPath(
-    pathData = addPathNodes("M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"),
-    fill = SolidColor(androidx.compose.ui.graphics.Color.Black),
-).build()
-
 /** Top app bar of a form page: `arrow_back` and the title, on the surface color. */
 @Composable
 private fun FormTopBar(title: String, onBack: () -> Unit) {
@@ -301,11 +289,11 @@ private fun FormTopBar(title: String, onBack: () -> Unit) {
         Alignment.CenterVertically,
     ) {
         Icon(
-            ArrowBackIcon,
+            TealFinanceIcons.ArrowBack,
             contentDescription = "返回",
             modifier = Modifier.size(24.dp).clickable(onClick = onBack),
         )
-        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 30.sp))
+        Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
 

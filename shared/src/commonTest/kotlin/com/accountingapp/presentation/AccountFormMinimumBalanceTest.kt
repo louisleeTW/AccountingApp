@@ -93,15 +93,23 @@ class AccountFormMinimumBalanceTest {
     }
 
     @Test
-    fun editChangesAndClearsTheMinimumBalance() {
+    fun editChangesTheMinimumBalance() {
         val account = service.create("活存", AccountType.CURRENT, 0, minimumBalance = 1_000)
         val form = (model.loadForEdit(account.id) as AccountEditLoad.Form).form
 
         val changed = model.update(account.id, form.copy(minimumBalanceText = "2500"))
+
         assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(活存)已更新。"), changed)
         assertEquals("2500", (model.loadForEdit(account.id) as AccountEditLoad.Form).form.minimumBalanceText)
+    }
+
+    @Test
+    fun editClearsTheMinimumBalanceWhenTheFieldIsBlank() {
+        val account = service.create("活存", AccountType.CURRENT, 0, minimumBalance = 1_000)
+        val form = (model.loadForEdit(account.id) as AccountEditLoad.Form).form
 
         model.update(account.id, form.copy(minimumBalanceText = ""))
+
         assertNull(service.get(account.id)!!.minimumBalance)
         assertEquals("", (model.loadForEdit(account.id) as AccountEditLoad.Form).form.minimumBalanceText)
     }

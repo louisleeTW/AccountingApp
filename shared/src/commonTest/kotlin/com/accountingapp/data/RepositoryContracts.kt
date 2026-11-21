@@ -48,15 +48,23 @@ abstract class AccountRepositoryContract {
     }
 
     @Test
-    fun minimumBalanceIsSavedChangedAndClearedWithTheAccount() {
+    fun minimumBalanceIsSavedWithTheAccount() {
         val repository = newRepository()
+
         repository.save(cash.copy(minimumBalance = 0))
         repository.save(fixedDeposit.copy(minimumBalance = 999_999_999))
 
         assertEquals(0L, repository.get("account-2")!!.minimumBalance)
         assertEquals(999_999_999L, repository.get("account-1")!!.minimumBalance)
+    }
+
+    @Test
+    fun minimumBalanceIsClearedWhenTheAccountIsSavedWithNull() {
+        val repository = newRepository()
+        repository.save(cash.copy(minimumBalance = 0))
 
         repository.save(cash.copy(minimumBalance = null))
+
         assertNull(repository.get("account-2")!!.minimumBalance)
     }
 
