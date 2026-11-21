@@ -2,6 +2,8 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
@@ -219,6 +221,91 @@ class AccountListWarningTest {
         assertEquals("-", row.detailText)
     }
 
+    // The archive dialog: it closes for success and for "already archived", and stays open when the save fails.
+
+    private class FailingSaveRepository(private val inner: AccountRepository) : AccountRepository {
+        var failSave = false
+        override fun get(id: String): Account? = inner.get(id)
+        override fun getAll(): List<Account> = inner.getAll()
+        override fun save(account: Account) {
+            if (failSave) throw IllegalStateException("disk full")
+            inner.save(account)
+        }
+    }
+
+    private fun modelWithFailingSave(): Pair<AccountListModel, FailingSaveRepository> {
+        val repo = FailingSaveRepository(accountRepo)
+        return AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo)) to repo
+    }
+
+    @Test
+    fun archivingAnActiveAccountSucceedsAndClosesTheDialog() {
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+
+        val outcome = model.archive(a.id)
+
+        assertEquals(ActionOutcome.Success("封存成功，此帳戶(活存A)已封存。"), outcome)
+        assertTrue(outcome.closesArchiveDialog)
+    }
+
+    @Test
+    fun archivingAnAlreadyArchivedAccountFailsAndClosesTheDialog() {
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+        model.archive(a.id)
+
+        val outcome = model.archive(a.id)
+
+        assertEquals(ActionOutcome.Failure("封存失敗，此帳戶(活存A)已封存。"), outcome)
+        assertTrue(outcome.closesArchiveDialog)
+    }
+
+    @Test
+    fun archivingAnAccountThatNoLongerExistsFailsAndClosesTheDialog() {
+        val outcome = model.archive("nope")
+
+        assertEquals(ActionOutcome.Failure("封存失敗，此帳戶已不存在。"), outcome)
+        assertTrue(outcome.closesArchiveDialog)
+    }
+
+    @Test
+    fun aFailedSaveOfTheArchiveKeepsTheDialogOpenWithTheArchiveMessage() {
+        val (failing, repo) = modelWithFailingSave()
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+        repo.failSave = true
+
+        val outcome = failing.archive(a.id)
+
+        assertEquals(ActionOutcome.Failure("封存失敗，請重新操作。", retryable = true), outcome)
+        assertFalse(outcome.closesArchiveDialog)
+        assertFalse(accounts.get(a.id)!!.archived)
+    }
+
+    @Test
+    fun theArchiveCanBeRetriedAfterAFailedSave() {
+        val (failing, repo) = modelWithFailingSave()
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+        repo.failSave = true
+        failing.archive(a.id)
+        repo.failSave = false
+
+        val retry = failing.archive(a.id)
+
+        assertEquals(ActionOutcome.Success("封存成功，此帳戶(活存A)已封存。"), retry)
+        assertTrue(accounts.get(a.id)!!.archived)
+    }
+
+    @Test
+    fun aFailedSaveOfTheRestoreShowsTheRestoreMessage() {
+        val (failing, repo) = modelWithFailingSave()
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+        accounts.archive(a.id)
+        repo.failSave = true
+
+        val outcome = failing.unarchive(a.id)
+
+        assertEquals(ActionOutcome.Failure("還原失敗，請重新操作。", retryable = true), outcome)
+    }
+
     // The table area: Loading, empty, the list, and a failed load that keeps the previous list.
 
     private val oneRow = AccountListState(
@@ -232,8 +319,8 @@ class AccountListWarningTest {
     }
 
     @Test
-    fun aReloadWithNoPreviousListShowsLoading() {
-        assertEquals(AccountListTable.Loading, accountListTable(null, loading = true, loadFailed = false))
+    fun withNoListAndNoLoadRunningTheTableStillShowsLoading() {
+        assertEquals(AccountListTable.Loading, accountListTable(state = null, loading = false, loadFailed = false))
     }
 
     @Test

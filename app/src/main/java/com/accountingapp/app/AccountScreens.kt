@@ -98,19 +98,19 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
         loading = false
     }
 
-    fun run(block: (AccountListModel) -> ActionOutcome, closeDialog: Boolean) {
+    fun run(block: (AccountListModel) -> ActionOutcome, closeDialog: Boolean, failureMessage: String) {
         busy = true
         scope.launch {
             val outcome = try {
                 app.db { block(AccountListModel(it.accounts, it.balances)) }
             } catch (e: Exception) {
-                ActionOutcome.Failure("儲存失敗，請重新操作。")
+                ActionOutcome.Failure(failureMessage, retryable = true)
             }
             when (outcome) {
                 is ActionOutcome.Success -> onMessage(outcome.message, false)
                 is ActionOutcome.Failure -> onMessage(outcome.message, true)
             }
-            if (closeDialog) archiving = null
+            if (closeDialog && outcome.closesArchiveDialog) archiving = null
             key++
             busy = false
         }
@@ -118,7 +118,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ListTopBar("帳戶")
+            PageTopBar("帳戶")
             Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
@@ -159,7 +159,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
                                     }
                                 },
                                 onArchive = { archiving = row },
-                                onUnarchive = { run({ it.unarchive(row.id) }, false) },
+                                onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
                             )
                         }
                     }
@@ -174,18 +174,9 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
             accountName = row.name,
             busy = busy,
             onCancel = { archiving = null },
-            onConfirm = { run({ it.archive(row.id) }, true) },
+            onConfirm = { run({ it.archive(row.id) }, true, "封存失敗，請重新操作。") },
         )
     }
-}
-
-/** Top app bar of a list page: the title on the surface color. */
-@Composable
-private fun ListTopBar(title: String) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) { Text(title, style = MaterialTheme.typography.titleLarge) }
 }
 
 /** The card shape of the frames: surface, 1dp border, radius 16. */
@@ -330,7 +321,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     androidx.activity.compose.BackHandler { cancel() }
 
     Column(Modifier.fillMaxSize()) {
-        FormTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
+        PageTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
         if (f == null) {
             LoadingCard()
         } else {
@@ -415,19 +406,21 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     if (discarding) DiscardDialog({ discarding = false }, { onDone(null, false) })
 }
 
-/** Top app bar of a form page: `arrow_back` and the title, on the surface color. */
+/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given. */
 @Composable
-private fun FormTopBar(title: String, onBack: () -> Unit) {
+private fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        Icon(
-            TealFinanceIcons.ArrowBack,
-            contentDescription = "返回",
-            modifier = Modifier.size(24.dp).clickable(onClick = onBack),
-        )
+        if (onBack != null) {
+            Icon(
+                TealFinanceIcons.ArrowBack,
+                contentDescription = "返回",
+                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
+            )
+        }
         Text(title, style = MaterialTheme.typography.titleLarge)
     }
 }
@@ -440,11 +433,7 @@ private fun FormTopBar(title: String, onBack: () -> Unit) {
 private fun LoadingCard(margin: Dp = 16.dp) {
     Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
-            Modifier.fillMaxWidth().height(128.dp)
-                .clip(MaterialTheme.shapes.medium)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.medium)
-                .padding(16.dp),
+            cardModifier().height(128.dp).padding(16.dp),
             Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             Alignment.CenterHorizontally,
         ) {

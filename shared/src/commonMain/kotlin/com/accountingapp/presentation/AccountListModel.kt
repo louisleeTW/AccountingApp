@@ -18,7 +18,12 @@ object MoneyFormat {
 /** The result of one user action: a message to show as success or as error. */
 sealed class ActionOutcome {
     data class Success(val message: String) : ActionOutcome()
-    data class Failure(val message: String) : ActionOutcome()
+
+    /** [retryable] is true for a failed save: the user can try the same action again. */
+    data class Failure(val message: String, val retryable: Boolean = false) : ActionOutcome()
+
+    /** The archive dialog closes for success and for a state failure; it stays open after a failed save. */
+    val closesArchiveDialog: Boolean get() = !(this is Failure && retryable)
 }
 
 data class AccountRow(
@@ -119,8 +124,10 @@ class AccountListModel(private val accounts: AccountService, private val balance
             if (e.error == DomainError.AccountArchived || e.error == DomainError.AccountNotArchived) {
                 ActionOutcome.Failure(stateError.replace("%s", name))
             } else {
-                ActionOutcome.Failure("${verb}失敗，請重新操作。")
+                ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
             }
+        } catch (e: Exception) {
+            ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
         }
     }
 }
