@@ -9,7 +9,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The database opens at the first call, on Dispatchers.IO, not here on the main thread.
-        val app = AppContainer(applicationContext)
+        val app = (application as AccountingApplication).container
         setContent {
             AccountingAppTheme {
                 AppRoot(app)

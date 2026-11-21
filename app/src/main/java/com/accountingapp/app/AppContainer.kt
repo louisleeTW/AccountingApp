@@ -14,7 +14,10 @@ class AppContainer(private val context: Context) {
     private val mutex = Mutex()
     private var services: AccountingServices? = null
 
-    /** The last recurring rule list that a query read, for the whole run of the app (see [RecurringListMemory]). */
+    /**
+     * The last recurring rule list that a query read, for the whole run of the app: the container lives as long as
+     * the process (see [AccountingApplication] and [RecurringListMemory]).
+     */
     val recurringListMemory = RecurringListMemory()
 
     suspend fun <T> db(block: (AccountingServices) -> T): T = withContext(Dispatchers.IO) {
