@@ -10,6 +10,8 @@ import com.accountingapp.domain.fail
 class AccountService(
     private val repository: AccountRepository,
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
+    /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
+    private val beforeUnarchive: (accountId: String) -> Unit = {},
 ) {
     fun get(id: String): Account? = repository.get(id)
 
@@ -72,6 +74,7 @@ class AccountService(
     fun unarchive(id: String): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (!current.archived) fail(DomainError.AccountNotArchived)
+        beforeUnarchive(id)
         return current.copy(archived = false).also(repository::save)
     }
 

@@ -24,6 +24,10 @@ sealed class DomainError {
     data object CategoryNotAllowed : DomainError()
     data object SameTransferAccounts : DomainError()
     data object NoteTooLong : DomainError()
+    data object RecurringRuleNotFound : DomainError()
+    data object RecurringRuleAlreadyPaused : DomainError()
+    data object RecurringRuleAlreadyActive : DomainError()
+    data object StartDateBeforeToday : DomainError()
 }
 
 class DomainException(val error: DomainError) : RuntimeException(error.toString())

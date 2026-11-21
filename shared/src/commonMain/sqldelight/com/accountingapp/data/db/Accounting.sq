@@ -30,7 +30,8 @@ CREATE TABLE record (
     to_account_id TEXT,
     category_id TEXT,
     note TEXT NOT NULL,
-    created_order INTEGER NOT NULL
+    created_order INTEGER NOT NULL,
+    recurring INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE budget (
@@ -39,6 +40,23 @@ CREATE TABLE budget (
     month TEXT NOT NULL,
     amount INTEGER,
     PRIMARY KEY (kind, target_id, month)
+);
+
+CREATE TABLE recurring_rule (
+    id TEXT NOT NULL PRIMARY KEY,
+    type TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    account_id TEXT NOT NULL,
+    to_account_id TEXT,
+    category_id TEXT,
+    period TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    anchor_date TEXT NOT NULL,
+    note TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_order INTEGER NOT NULL,
+    last_processed_due TEXT,
+    generated INTEGER NOT NULL
 );
 
 selectAccount:
@@ -77,12 +95,13 @@ selectAllRecords:
 SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
-INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
-    to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order
+    to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
+    recurring = :recurring
 WHERE id = :id;
 
 deleteRecord:
@@ -97,3 +116,23 @@ SELECT * FROM budget WHERE kind = ?;
 -- One row per month of one target; amount NULL is "no limit". No UPSERT in SQLite 3.18, so REPLACE on the primary key.
 saveBudget:
 INSERT OR REPLACE INTO budget (kind, target_id, month, amount) VALUES (:kind, :target_id, :month, :amount);
+
+selectRecurringRule:
+SELECT * FROM recurring_rule WHERE id = ?;
+
+selectAllRecurringRules:
+SELECT * FROM recurring_rule ORDER BY rowid;
+
+insertRecurringRuleIfMissing:
+INSERT OR IGNORE INTO recurring_rule (id, type, amount, account_id, to_account_id, category_id, period, start_date,
+    anchor_date, note, state, created_order, last_processed_due, generated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateRecurringRule:
+UPDATE recurring_rule SET type = :type, amount = :amount, account_id = :account_id, to_account_id = :to_account_id,
+    category_id = :category_id, period = :period, start_date = :start_date, anchor_date = :anchor_date, note = :note,
+    state = :state, created_order = :created_order, last_processed_due = :last_processed_due, generated = :generated
+WHERE id = :id;
+
+deleteRecurringRule:
+DELETE FROM recurring_rule WHERE id = ?;

@@ -1,23 +1,31 @@
 package com.accountingapp.data
 
 import com.accountingapp.data.db.AccountingDatabase
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
+import com.accountingapp.domain.recurring.RecurringService
+import com.accountingapp.domain.systemToday
 import com.accountingapp.domain.transaction.TransactionService
 
-/** The domain services of the app, all stored in one SQLDelight database. */
-class AccountingServices(database: AccountingDatabase) {
+/**
+ * The domain services of the app, all stored in one SQLDelight database.
+ * [today] gives the date for the actions that skip recurring due dates, such as restoring an account.
+ */
+class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate = ::systemToday) {
     private val accountRepository = SqlDelightAccountRepository(database)
     private val categoryRepository = SqlDelightCategoryRepository(database)
     private val transactionRepository = SqlDelightTransactionRepository(database)
     private val budgetRepository = SqlDelightBudgetRepository(database)
+    private val recurringRepository = SqlDelightRecurringRuleRepository(database)
 
-    val accounts = AccountService(accountRepository)
-    val categories = CategoryService(categoryRepository)
     val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository)
+    val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
+    val accounts = AccountService(accountRepository, beforeUnarchive = { recurring.onAccountRestored(it, today()) })
+    val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
     val balances = BalanceService(accountRepository, transactionRepository)
     val monthly = MonthlyService(transactionRepository, categoryRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)

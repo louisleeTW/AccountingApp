@@ -32,9 +32,28 @@ class TransactionService(
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
-        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder)
+        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder).copy(recurring = original.recurring)
         repository.save(transaction)
         return transaction
+    }
+
+    /**
+     * Builds one recurring record for each draft, without saving. Ids and creation orders continue after the stored
+     * records, in the order of [drafts]. The caller saves them, so that a run saves all records or none.
+     */
+    fun prepareRecurring(drafts: List<TransactionDraft>): List<Transaction> {
+        val firstOrder = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
+        return drafts.mapIndexed { index, draft ->
+            draft.toTransaction(id = newId(), createdOrder = firstOrder + index).copy(recurring = true)
+        }
+    }
+
+    /**
+     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds] and the category [keepCategoryId]
+     * may be archived or disabled, because the thing that is edited already uses them.
+     */
+    fun check(draft: TransactionDraft, keepAccountIds: Set<String> = emptySet(), keepCategoryId: String? = null) {
+        validate(draft, keepAccountIds, keepCategoryId)
     }
 
     fun delete(id: String) {
@@ -43,9 +62,12 @@ class TransactionService(
     }
 
     private fun validate(draft: TransactionDraft, original: Transaction?) {
+        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId)
+    }
+
+    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?) {
         if (draft.amount !in 1..Amounts.MAX_INPUT) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
-        val originalAccounts = setOfNotNull(original?.accountId, original?.toAccountId)
         checkAccount(draft.accountId, originalAccounts)
         when (draft.type) {
             TransactionType.TRANSFER -> {
@@ -53,8 +75,8 @@ class TransactionService(
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
             }
-            TransactionType.EXPENSE -> checkCategory(draft.categoryId, CategoryType.EXPENSE, original?.categoryId)
-            TransactionType.INCOME -> checkCategory(draft.categoryId, CategoryType.INCOME, original?.categoryId)
+            TransactionType.EXPENSE -> checkCategory(draft.categoryId, CategoryType.EXPENSE, originalCategoryId)
+            TransactionType.INCOME -> checkCategory(draft.categoryId, CategoryType.INCOME, originalCategoryId)
         }
     }
 

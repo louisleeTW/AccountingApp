@@ -15,12 +15,17 @@ import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRule
+import com.accountingapp.domain.recurring.RecurringRuleRepository
+import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Record as RecordRow
+import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 
 class SqlDelightAccountRepository(database: AccountingDatabase) : AccountRepository {
     private val queries = database.accountingQueries
@@ -123,6 +128,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 category_id = transaction.categoryId,
                 note = transaction.note,
                 created_order = transaction.createdOrder,
+                recurring = transaction.recurring.toLong(),
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -134,6 +140,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 category_id = transaction.categoryId,
                 note = transaction.note,
                 created_order = transaction.createdOrder,
+                recurring = transaction.recurring.toLong(),
             )
         }
     }
@@ -152,6 +159,82 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         categoryId = category_id,
         note = note,
         createdOrder = created_order,
+        recurring = recurring != 0L,
+    )
+}
+
+class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase) : RecurringRuleRepository {
+    private val queries = database.accountingQueries
+    private val transactions = SqlDelightTransactionRepository(database)
+
+    override fun get(id: String): RecurringRule? = queries.selectRecurringRule(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<RecurringRule> = queries.selectAllRecurringRules().executeAsList().map { it.toDomain() }
+
+    override fun save(rule: RecurringRule) {
+        queries.transaction {
+            queries.insertRecurringRuleIfMissing(
+                id = rule.id,
+                type = rule.type.name,
+                amount = rule.amount,
+                account_id = rule.accountId,
+                to_account_id = rule.toAccountId,
+                category_id = rule.categoryId,
+                period = rule.period.name,
+                start_date = rule.startDate.toIsoText(),
+                anchor_date = rule.anchorDate.toIsoText(),
+                note = rule.note,
+                state = rule.state.name,
+                created_order = rule.createdOrder,
+                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                generated = rule.generated.toLong(),
+            )
+            queries.updateRecurringRule(
+                id = rule.id,
+                type = rule.type.name,
+                amount = rule.amount,
+                account_id = rule.accountId,
+                to_account_id = rule.toAccountId,
+                category_id = rule.categoryId,
+                period = rule.period.name,
+                start_date = rule.startDate.toIsoText(),
+                anchor_date = rule.anchorDate.toIsoText(),
+                note = rule.note,
+                state = rule.state.name,
+                created_order = rule.createdOrder,
+                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                generated = rule.generated.toLong(),
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deleteRecurringRule(id)
+    }
+
+    /** One database transaction: an exception rolls back every record and rule of the call. */
+    override fun saveAll(transactions: List<Transaction>, rules: List<RecurringRule>) {
+        database.transaction {
+            transactions.forEach(this@SqlDelightRecurringRuleRepository.transactions::save)
+            rules.forEach(::save)
+        }
+    }
+
+    private fun RecurringRuleRow.toDomain() = RecurringRule(
+        id = id,
+        type = TransactionType.valueOf(type),
+        amount = amount,
+        accountId = account_id,
+        toAccountId = to_account_id,
+        categoryId = category_id,
+        period = RecurringPeriod.valueOf(period),
+        startDate = parseIsoDate(start_date),
+        note = note,
+        state = RecurringState.valueOf(state),
+        createdOrder = created_order,
+        anchorDate = parseIsoDate(anchor_date),
+        lastProcessedDue = last_processed_due?.let(::parseIsoDate),
+        generated = generated != 0L,
     )
 }
 

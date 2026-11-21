@@ -9,6 +9,8 @@ import com.accountingapp.domain.fail
 class CategoryService(
     private val repository: CategoryRepository,
     private val newId: () -> String = SequentialIds("category") { repository.getAll().map { it.id } },
+    /** Called with the category id after an enable is checked and before it is saved. A failure stops the enable. */
+    private val beforeEnable: (categoryId: String) -> Unit = {},
 ) {
     fun get(id: String): Category? = repository.get(id)
 
@@ -44,6 +46,7 @@ class CategoryService(
     fun enable(id: String): Category {
         val current = repository.get(id) ?: fail(DomainError.CategoryNotFound)
         if (current.enabled) fail(DomainError.CategoryNotDisabled)
+        beforeEnable(id)
         return current.copy(enabled = true).also(repository::save)
     }
 

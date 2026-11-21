@@ -1,0 +1,217 @@
+package com.accountingapp.domain.recurring
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.SequentialIds
+import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.category.CategoryRepository
+import com.accountingapp.domain.fail
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionService
+import com.accountingapp.domain.transaction.TransactionType
+import kotlinx.coroutines.sync.Mutex
+
+/** Why a rule cannot generate records now. */
+sealed class RuleBlocker {
+    data class ArchivedAccount(val accountId: String) : RuleBlocker()
+    data class DisabledCategory(val categoryId: String) : RuleBlocker()
+}
+
+/** The result of a catch-up run. */
+sealed class CatchUpResult {
+    /** The run ended. [generated] records were saved together; 0 means that nothing was due. */
+    data class Done(val generated: Int) : CatchUpResult()
+
+    /** Another run was in progress, so no new run started. */
+    data object AlreadyRunning : CatchUpResult()
+
+    /** A write failed. No record of the run was saved, and the next run generates them. */
+    data object Failed : CatchUpResult()
+}
+
+/** The saved rule, and the number of records that the save generated at once (0 or 1). */
+data class RecurringSaveResult(val rule: RecurringRule, val generated: Int)
+
+/**
+ * Recurring rules and the generation of their records. "Today" is always a parameter.
+ *
+ * A rule handles its due dates in order, so one date [RecurringRule.lastProcessedDue] says that every due date up to it
+ * is processed. A due date is processed once: it is generated, or skipped because the rule was paused or an account or
+ * category could not be used.
+ */
+class RecurringService(
+    private val rules: RecurringRuleRepository,
+    private val transactions: TransactionService,
+    private val accounts: AccountRepository,
+    private val categories: CategoryRepository,
+    private val newId: () -> String = SequentialIds("recurring") { rules.getAll().map { it.id } },
+) {
+    private val running = Mutex()
+
+    fun get(id: String): RecurringRule? = rules.get(id)
+
+    /** Newest rule first. */
+    fun list(): List<RecurringRule> = rules.getAll().sortedByDescending { it.createdOrder }
+
+    /** The reasons why [rule] generates no records now: archived accounts first, then the disabled category. */
+    fun blockers(rule: RecurringRule): List<RuleBlocker> {
+        val blockers = mutableListOf<RuleBlocker>()
+        listOfNotNull(rule.accountId, rule.toAccountId).forEach { id ->
+            if (accounts.get(id)?.archived != false) blockers += RuleBlocker.ArchivedAccount(id)
+        }
+        rule.categoryId?.let { id ->
+            if (categories.get(id)?.enabled != true) blockers += RuleBlocker.DisabledCategory(id)
+        }
+        return blockers
+    }
+
+    /** Creates an active rule. A rule that starts [today] generates today's record at once. */
+    fun create(draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult {
+        transactions.check(draft.toTransactionDraft())
+        if (draft.startDate < today) fail(DomainError.StartDateBeforeToday)
+        val rule = RecurringRule(
+            id = newId(),
+            type = draft.type,
+            amount = draft.amount,
+            accountId = requireNotNull(draft.accountId),
+            toAccountId = draft.toAccountId.takeIf { draft.type == TransactionType.TRANSFER },
+            categoryId = draft.categoryId.takeIf { draft.type != TransactionType.TRANSFER },
+            period = draft.period,
+            startDate = draft.startDate,
+            note = draft.note,
+            createdOrder = (rules.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
+            anchorDate = draft.startDate,
+        )
+        return saveWithImmediateRecord(rule, today)
+    }
+
+    /**
+     * Edits a rule; its state and type stay. Earlier unprocessed due dates are skipped first, under the old period.
+     * A start date change counts only while the rule has generated nothing. A period change continues from the last
+     * processed due date.
+     */
+    fun update(id: String, draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult {
+        val stored = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
+        if (draft.type != stored.type) fail(DomainError.TransactionTypeChanged)
+        transactions.check(
+            draft.toTransactionDraft(),
+            keepAccountIds = setOfNotNull(stored.accountId, stored.toAccountId),
+            keepCategoryId = stored.categoryId,
+        )
+        val startChanged = !stored.generated && draft.startDate != stored.startDate
+        if (startChanged && draft.startDate < today) fail(DomainError.StartDateBeforeToday)
+        val skipped = skipBefore(stored, today)
+        val anchor = when {
+            startChanged -> draft.startDate
+            draft.period != skipped.period -> skipped.lastProcessedDue ?: skipped.startDate
+            else -> skipped.anchorDate
+        }
+        val rule = skipped.copy(
+            amount = draft.amount,
+            accountId = requireNotNull(draft.accountId),
+            toAccountId = draft.toAccountId.takeIf { stored.type == TransactionType.TRANSFER },
+            categoryId = draft.categoryId.takeIf { stored.type != TransactionType.TRANSFER },
+            period = draft.period,
+            startDate = if (startChanged) draft.startDate else skipped.startDate,
+            note = draft.note,
+            anchorDate = anchor,
+        )
+        return saveWithImmediateRecord(rule, today)
+    }
+
+    fun pause(id: String): RecurringRule {
+        val rule = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
+        if (rule.state == RecurringState.PAUSED) fail(DomainError.RecurringRuleAlreadyPaused)
+        return rule.copy(state = RecurringState.PAUSED).also(rules::save)
+    }
+
+    /** Resumes a rule. The due dates before [today] are skipped; the record of today comes with the next catch-up. */
+    fun resume(id: String, today: CalendarDate): RecurringRule {
+        val rule = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
+        if (rule.state == RecurringState.ACTIVE) fail(DomainError.RecurringRuleAlreadyActive)
+        return skipBefore(rule, today).copy(state = RecurringState.ACTIVE).also(rules::save)
+    }
+
+    /** Deletes the rule. The records that it generated stay, with their recurring mark. */
+    fun delete(id: String) {
+        rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
+        rules.delete(id)
+    }
+
+    /** Skips the earlier unprocessed due dates of the rules that use the restored account. Nothing is generated. */
+    fun onAccountRestored(accountId: String, today: CalendarDate) {
+        skipBeforeAll(today) { it.accountId == accountId || it.toAccountId == accountId }
+    }
+
+    /** Skips the earlier unprocessed due dates of the rules that use the enabled category. Nothing is generated. */
+    fun onCategoryEnabled(categoryId: String, today: CalendarDate) {
+        skipBeforeAll(today) { it.categoryId == categoryId }
+    }
+
+    /**
+     * Generates one record for each due date up to [today] of every active rule that can be used, and saves all of
+     * them together. One run at a time: a request during a run gets [CatchUpResult.AlreadyRunning].
+     */
+    fun catchUp(today: CalendarDate): CatchUpResult {
+        if (!running.tryLock()) return CatchUpResult.AlreadyRunning
+        try {
+            val updated = mutableListOf<RecurringRule>()
+            val due = mutableListOf<Pair<CalendarDate, RecurringRule>>()
+            for (rule in rules.getAll()) {
+                if (rule.state != RecurringState.ACTIVE || blockers(rule).isNotEmpty()) continue
+                val dates = unprocessedDueDates(rule, today)
+                if (dates.isEmpty()) continue
+                updated += rule.copy(lastProcessedDue = dates.last(), generated = true)
+                dates.forEach { due += it to rule }
+            }
+            if (due.isEmpty()) return CatchUpResult.Done(0)
+            val sorted = due.sortedWith(compareBy({ it.first }, { it.second.createdOrder }))
+            val records = transactions.prepareRecurring(sorted.map { (date, rule) -> rule.toTransactionDraft(date) })
+            rules.saveAll(records, updated)
+            return CatchUpResult.Done(records.size)
+        } catch (e: Exception) {
+            return CatchUpResult.Failed
+        } finally {
+            running.unlock()
+        }
+    }
+
+    private fun saveWithImmediateRecord(rule: RecurringRule, today: CalendarDate): RecurringSaveResult {
+        val immediate = rule.state == RecurringState.ACTIVE && !rule.generated && rule.startDate == today &&
+            blockers(rule).isEmpty()
+        if (!immediate) {
+            rules.save(rule)
+            return RecurringSaveResult(rule, 0)
+        }
+        val saved = rule.copy(lastProcessedDue = today, generated = true)
+        rules.saveAll(transactions.prepareRecurring(listOf(rule.toTransactionDraft(today))), listOf(saved))
+        return RecurringSaveResult(saved, 1)
+    }
+
+    private fun skipBeforeAll(today: CalendarDate, uses: (RecurringRule) -> Boolean) {
+        val changed = rules.getAll().filter(uses).map { skipBefore(it, today) }
+            .filter { it != rules.get(it.id) }
+        if (changed.isNotEmpty()) rules.saveAll(emptyList(), changed)
+    }
+
+    /** Marks the unprocessed due dates before [today] as processed. */
+    private fun skipBefore(rule: RecurringRule, today: CalendarDate): RecurringRule {
+        val last = unprocessedDueDates(rule).takeWhile { it < today }.lastOrNull() ?: return rule
+        return rule.copy(lastProcessedDue = last)
+    }
+
+    private fun unprocessedDueDates(rule: RecurringRule, upTo: CalendarDate): List<CalendarDate> =
+        unprocessedDueDates(rule).takeWhile { it <= upTo }.toList()
+
+    /** The due dates after the last processed one, in order. The sequence has no end. */
+    private fun unprocessedDueDates(rule: RecurringRule): Sequence<CalendarDate> {
+        val processed = rule.lastProcessedDue
+        return rule.period.dueDates(rule.anchorDate).dropWhile { processed != null && it <= processed }
+    }
+
+    private fun RecurringRuleDraft.toTransactionDraft() =
+        TransactionDraft(type, startDate, amount, accountId, toAccountId, categoryId, note)
+
+    private fun RecurringRule.toTransactionDraft(date: CalendarDate) =
+        TransactionDraft(type, date, amount, accountId, toAccountId, categoryId, note)
+}
