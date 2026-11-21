@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -66,6 +67,7 @@ import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.AccountListState
 import com.accountingapp.presentation.AccountRow
 import com.accountingapp.presentation.AccountSaveOutcome
+import com.accountingapp.presentation.ActionGate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
@@ -83,6 +85,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
     var key by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var archiving by remember { mutableStateOf<AccountRow?>(null) }
+    val gate = remember { ActionGate() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(showArchived, key, reloadKey) {
@@ -96,9 +99,14 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
             onMessage(QUERY_FAILED_MESSAGE, true)
         }
         loading = false
+        // A tap that is already queued can still land on the old screen: wait until two frames of the new state are drawn.
+        withFrameNanos { }
+        withFrameNanos { }
+        gate.screenShowsNewState()
     }
 
     fun run(block: (AccountListModel) -> ActionOutcome, closeDialog: Boolean, failureMessage: String) {
+        if (!gate.tryStart()) return
         busy = true
         scope.launch {
             val outcome = try {
@@ -112,6 +120,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
                 is ActionOutcome.Failure -> onMessage(outcome.message, true)
             }
             if (closeDialog && outcome.closesArchiveDialog) archiving = null
+            gate.finish(outcome)
             key++
             busy = false
         }
