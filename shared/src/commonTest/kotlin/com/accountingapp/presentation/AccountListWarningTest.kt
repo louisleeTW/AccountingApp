@@ -206,20 +206,20 @@ class AccountListWarningTest {
 
     @Test
     fun aTransferMovesTheWarningAndALaterDatedTransferMovesItAgain() {
-        val out = accounts.create("轉出", AccountType.CURRENT, 2_000, minimumBalance = 1_500)
-        val inn = accounts.create("轉入", AccountType.CURRENT, 400, minimumBalance = 1_000)
+        val sender = accounts.create("轉出", AccountType.CURRENT, 2_000, minimumBalance = 1_500)
+        val receiver = accounts.create("轉入", AccountType.CURRENT, 400, minimumBalance = 1_000)
         assertEquals("NT$ 2,000", row("轉出").balanceText)
         assertFalse(row("轉出").belowMinimum)
         assertEquals("NT$ 400", row("轉入").balanceText)
         assertTrue(row("轉入").belowMinimum)
 
-        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2026, 10, 3), 600, accountId = out.id, toAccountId = inn.id))
+        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2026, 10, 3), 600, accountId = sender.id, toAccountId = receiver.id))
         assertEquals("NT$ 1,400", row("轉出").balanceText)
         assertTrue(row("轉出").belowMinimum)
         assertEquals("NT$ 1,000", row("轉入").balanceText)
         assertFalse(row("轉入").belowMinimum)
 
-        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2099, 12, 21), 1, accountId = out.id, toAccountId = inn.id))
+        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2099, 12, 21), 1, accountId = sender.id, toAccountId = receiver.id))
         assertEquals("NT$ 1,399", row("轉出").balanceText)
         assertTrue(row("轉出").belowMinimum)
         assertEquals("NT$ 1,001", row("轉入").balanceText)
@@ -268,7 +268,7 @@ class AccountListWarningTest {
 
     // The archive dialog: it closes for success and for "already archived", and stays open when the save fails.
 
-    private class FailingSaveRepository(private val inner: AccountRepository) : AccountRepository {
+    private class FaultyAccountRepository(private val inner: AccountRepository) : AccountRepository {
         var failSave = false
         var failRead = false
         var cancelSave = false
@@ -295,8 +295,8 @@ class AccountListWarningTest {
         override fun save(account: Account) = inner.save(account)
     }
 
-    private fun modelWithFailingSave(): Pair<AccountListModel, FailingSaveRepository> {
-        val repo = FailingSaveRepository(accountRepo)
+    private fun modelWithFailingSave(): Pair<AccountListModel, FaultyAccountRepository> {
+        val repo = FaultyAccountRepository(accountRepo)
         return AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo)) to repo
     }
 
@@ -411,7 +411,7 @@ class AccountListWarningTest {
 
     @Test
     fun aFailedQueryGivesTheQueryFailureMessageAndTheTableKeepsThePreviousRows() {
-        val repo = FailingSaveRepository(accountRepo)
+        val repo = FaultyAccountRepository(accountRepo)
         val failing = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
         accounts.create("一年期定存", AccountType.FIXED_DEPOSIT, 100_000)
         accounts.create("現金", AccountType.CASH, 3_200)
@@ -430,7 +430,7 @@ class AccountListWarningTest {
 
     @Test
     fun aCancelledSaveIsNotReportedAsAFailedSave() {
-        val repo = FailingSaveRepository(accountRepo)
+        val repo = FaultyAccountRepository(accountRepo)
         val cancelling = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
         val active = accounts.create("活存A", AccountType.CURRENT, 0)
         val old = accounts.create("活存B", AccountType.CURRENT, 0)
