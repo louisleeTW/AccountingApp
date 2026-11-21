@@ -77,6 +77,18 @@ class MonthlyAndHomeModelTest {
     }
 
     @Test
+    fun recordRowsCarryTheTransactionTypeSoTheScreenCanColorTheAmount() {
+        specExample()
+
+        val rows = monthly.load(YearMonth(2026, 10)).records
+
+        assertEquals(
+            listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER, TransactionType.EXPENSE, TransactionType.EXPENSE),
+            rows.map { it.type },
+        )
+    }
+
+    @Test
     fun emptyMonthIsEmptyAndMonthNavigationCrossesYears() {
         val state = monthly.load(YearMonth(2027, 1))
 

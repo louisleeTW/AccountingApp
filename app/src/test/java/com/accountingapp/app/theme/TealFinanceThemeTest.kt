@@ -2,6 +2,7 @@ package com.accountingapp.app.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
+import com.accountingapp.domain.transaction.TransactionType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,5 +85,38 @@ class TealFinanceThemeTest {
         assertEquals(FontWeight.Bold, amount.fontWeight)
         val others = listOf(t.titleLarge, t.titleMedium, t.bodyLarge, t.bodyMedium, t.bodySmall, t.labelLarge)
         others.forEach { assertTrue(amount.fontSize.value > it.fontSize.value) }
+    }
+
+    @Test
+    fun secondaryTextUsesMutedColorOfEachTheme() {
+        assertEquals(Color(0xFF5B6B67), tealFinanceSecondaryTextColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF9DB0AB), tealFinanceSecondaryTextColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun unfocusedFieldOutlineUsesBorderColorOfEachTheme() {
+        assertEquals(Color(0xFFD5E3DF), tealFinanceFieldOutlineColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF2C3A37), tealFinanceFieldOutlineColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun dialogBodyTextUsesPrimaryTextColorOfEachTheme() {
+        assertEquals(Color(0xFF17201E), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFFE3ECEA), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun expenseAmountsUseDangerAndIncomeAmountsUseSuccessOfEachTheme() {
+        for ((dark, danger, success) in listOf(
+            Triple(false, Color(0xFFC62828), Color(0xFF2E7D32)),
+            Triple(true, Color(0xFFFF8A80), Color(0xFF81C784)),
+        )) {
+            val scheme = tealFinanceColorScheme(dark)
+            val extra = tealFinanceExtraColors(dark)
+
+            assertEquals(danger, tealFinanceAmountColor(TransactionType.EXPENSE, scheme, extra))
+            assertEquals(success, tealFinanceAmountColor(TransactionType.INCOME, scheme, extra))
+            assertEquals(scheme.onSurface, tealFinanceAmountColor(TransactionType.TRANSFER, scheme, extra))
+        }
     }
 }

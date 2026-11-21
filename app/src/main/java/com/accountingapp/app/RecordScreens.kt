@@ -30,6 +30,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.tealFinanceAmountColor
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
@@ -219,7 +222,7 @@ fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(a.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(a.typeLabel, style = MaterialTheme.typography.bodySmall)
+                                Text(a.typeLabel, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
                             }
                             Text(a.balanceText)
                         }
@@ -255,16 +258,16 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
             s == null -> item { Text("載入中") }
             s.isEmpty -> item { Text("本月無資料", Modifier.padding(top = 16.dp)) }
             else -> {
-                item { TotalsTable("支出", s.expense) }
-                item { TotalsTable("收入", s.income) }
+                item { TotalsTable("支出", s.expense, TransactionType.EXPENSE) }
+                item { TotalsTable("收入", s.income, TransactionType.INCOME) }
                 item { Text("紀錄", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium) }
                 items(s.records, key = { it.id }) { r ->
                     Row(Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(vertical = 8.dp), Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(if (r.categoryText == "-") r.accountText else r.categoryText)
-                            Text("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}", style = MaterialTheme.typography.bodySmall)
+                            Text("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
                         }
-                        Text(r.amountText)
+                        Text(r.amountText, color = tealFinanceAmountColor(r.type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
                     }
                     HorizontalDivider()
                 }
@@ -274,16 +277,16 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
 }
 
 @Composable
-private fun TotalsTable(title: String, rows: List<TotalRow>) {
+private fun TotalsTable(title: String, rows: List<TotalRow>, type: TransactionType) {
     Column(Modifier.padding(top = 16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (rows.isEmpty()) {
-            Text("本月無資料", style = MaterialTheme.typography.bodySmall)
+            Text("本月無資料", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         } else {
             rows.forEach {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) {
                     Text(it.label)
-                    Text(it.amountText)
+                    Text(it.amountText, color = tealFinanceAmountColor(type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
                 }
             }
         }

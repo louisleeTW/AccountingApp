@@ -5,6 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.accountingapp.domain.transaction.TransactionType
 
 /** One variant of the teal-finance theme. The values are those of `design/style.json`. */
 private class Palette(
@@ -98,4 +99,20 @@ fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
             inverseSurface = p.text, inverseOnSurface = p.bg, inversePrimary = p.accent,
         )
     }
+}
+
+/** Secondary text (type labels, status labels, detail lines): the `muted` color of the theme. */
+fun tealFinanceSecondaryTextColor(scheme: ColorScheme): Color = scheme.onSurfaceVariant
+
+/** Outline of a text field that has no focus and no error: the `border` color of the theme. */
+fun tealFinanceFieldOutlineColor(scheme: ColorScheme): Color = scheme.outlineVariant
+
+/** Body text of a dialog: the primary `text` color of the theme. */
+fun tealFinanceDialogBodyColor(scheme: ColorScheme): Color = scheme.onSurface
+
+/** Expense amounts use danger, income amounts use success; other amounts use the primary text color. */
+fun tealFinanceAmountColor(type: TransactionType?, scheme: ColorScheme, extra: TealFinanceExtraColors): Color = when (type) {
+    TransactionType.EXPENSE -> scheme.error
+    TransactionType.INCOME -> extra.success
+    else -> scheme.onSurface
 }

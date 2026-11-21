@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.CategoryListModel
@@ -78,7 +79,7 @@ fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("${row.number}. ${row.name}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(if (row.enabled) "啟用中" else "已停用", style = MaterialTheme.typography.bodySmall)
+                                Text(if (row.enabled) "啟用中" else "已停用", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
                             }
                             TextButton(onClick = { dialog = CategoryDialog.Rename(row) }) { Text("改名") }
                             if (row.enabled) {

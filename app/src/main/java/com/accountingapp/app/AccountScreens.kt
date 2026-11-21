@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.presentation.AccountEditLoad
 import com.accountingapp.presentation.AccountFormModel
@@ -134,8 +135,8 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(row.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Text("${row.typeLabel}　${row.balanceText}", style = MaterialTheme.typography.bodySmall)
-            if (row.detailText != "-") Text(row.detailText, style = MaterialTheme.typography.bodySmall)
+            Text("${row.typeLabel}　${row.balanceText}", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            if (row.detailText != "-") Text(row.detailText, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
             if (row.archived) Text("已封存", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         }
         if (row.archived) {

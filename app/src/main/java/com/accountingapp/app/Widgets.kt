@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -27,6 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.accountingapp.app.theme.tealFinanceDialogBodyColor
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.presentation.calendarDateFromPickerMillis
 import com.accountingapp.presentation.formatDate
@@ -50,9 +53,15 @@ fun FormTextField(
         supportingText = error?.let { { Text(it) } },
         singleLine = singleLine,
         shape = MaterialTheme.shapes.medium,
+        colors = fieldColors(),
         modifier = Modifier.fillMaxWidth(),
     )
 }
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    unfocusedBorderColor = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme),
+)
 
 /** Read-only field that opens a picker when pressed. */
 @Composable
@@ -81,6 +90,7 @@ private fun PressField(
         trailingIcon = trailing,
         singleLine = true,
         shape = MaterialTheme.shapes.medium,
+        colors = fieldColors(),
         interactionSource = interactions,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -170,6 +180,7 @@ fun ConfirmDialog(
     AlertDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(title) },
+        textContentColor = tealFinanceDialogBodyColor(MaterialTheme.colorScheme),
         text = {
             Box {
                 Text(text, style = MaterialTheme.typography.bodyMedium)

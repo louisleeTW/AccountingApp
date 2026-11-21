@@ -18,6 +18,7 @@ data class RecordItem(
     val accountText: String,
     val amountText: String,
     val noteText: String,
+    val type: TransactionType,
 )
 
 data class MonthlyState(
@@ -58,6 +59,7 @@ class MonthlyViewModel(
                 accountText = if (it.type == TransactionType.TRANSFER) "$from → ${accountName(it.toAccountId)}" else from,
                 amountText = grouped(it.amount),
                 noteText = it.note.ifEmpty { "-" },
+                type = it.type,
             )
         },
     )
