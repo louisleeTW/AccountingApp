@@ -181,7 +181,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
 
 /** The card shape of the frames: surface, 1dp border, radius 16. */
 @Composable
-private fun cardModifier(): Modifier = Modifier
+private fun Modifier.cardModifier(): Modifier = this
     .fillMaxWidth()
     .clip(MaterialTheme.shapes.medium)
     .background(MaterialTheme.colorScheme.surface)
@@ -189,7 +189,7 @@ private fun cardModifier(): Modifier = Modifier
 
 @Composable
 private fun EmptyCard(message: String) {
-    Box(cardModifier().height(96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.cardModifier().height(96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
 }
@@ -200,7 +200,7 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     val primary = if (row.archived) secondary else MaterialTheme.colorScheme.onSurface
     Row(
-        cardModifier().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.cardModifier().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
@@ -433,7 +433,7 @@ private fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
 private fun LoadingCard(margin: Dp = 16.dp) {
     Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
-            cardModifier().height(128.dp).padding(16.dp),
+            Modifier.cardModifier().height(128.dp).padding(16.dp),
             Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             Alignment.CenterHorizontally,
         ) {
