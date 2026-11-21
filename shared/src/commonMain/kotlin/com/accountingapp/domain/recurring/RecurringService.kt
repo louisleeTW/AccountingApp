@@ -38,6 +38,9 @@ data class RecurringSaveResult(val rule: RecurringRule, val generated: Int)
  * A rule handles its due dates in order, so one date [RecurringRule.lastProcessedDue] says that every due date up to it
  * is processed. A due date is processed once: it is generated, or skipped because the rule was paused or an account or
  * category could not be used.
+ *
+ * Every write of a rule and every catch-up run holds one lock ([writes]) while it reads and saves, so a write that the
+ * user makes during a run waits for the run and reads the rules as the run saved them.
  */
 class RecurringService(
     private val rules: RecurringRuleRepository,
@@ -47,6 +50,7 @@ class RecurringService(
     private val newId: () -> String = SequentialIds("recurring") { rules.getAll().map { it.id } },
 ) {
     private val running = Mutex()
+    private val writes = WriteGuard()
 
     fun get(id: String): RecurringRule? = rules.get(id)
 
@@ -66,7 +70,7 @@ class RecurringService(
     }
 
     /** Creates an active rule. A rule that starts [today] generates today's record at once. */
-    fun create(draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult {
+    fun create(draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult = writes.withLock {
         transactions.check(draft.toTransactionDraft())
         if (draft.startDate < today) fail(DomainError.StartDateBeforeToday)
         val rule = RecurringRule(
@@ -82,7 +86,7 @@ class RecurringService(
             createdOrder = (rules.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
             anchorDate = draft.startDate,
         )
-        return saveWithImmediateRecord(rule, today)
+        saveWithImmediateRecord(rule, today)
     }
 
     /**
@@ -90,7 +94,7 @@ class RecurringService(
      * A start date change counts only while the rule has generated nothing. A period change continues from the last
      * processed due date.
      */
-    fun update(id: String, draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult {
+    fun update(id: String, draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult = writes.withLock {
         val stored = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
         if (draft.type != stored.type) fail(DomainError.TransactionTypeChanged)
         transactions.check(
@@ -116,24 +120,24 @@ class RecurringService(
             note = draft.note,
             anchorDate = anchor,
         )
-        return saveWithImmediateRecord(rule, today)
+        saveWithImmediateRecord(rule, today)
     }
 
-    fun pause(id: String): RecurringRule {
+    fun pause(id: String): RecurringRule = writes.withLock {
         val rule = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
         if (rule.state == RecurringState.PAUSED) fail(DomainError.RecurringRuleAlreadyPaused)
-        return rule.copy(state = RecurringState.PAUSED).also(rules::save)
+        rule.copy(state = RecurringState.PAUSED).also(rules::save)
     }
 
     /** Resumes a rule. The due dates before [today] are skipped; the record of today comes with the next catch-up. */
-    fun resume(id: String, today: CalendarDate): RecurringRule {
+    fun resume(id: String, today: CalendarDate): RecurringRule = writes.withLock {
         val rule = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
         if (rule.state == RecurringState.ACTIVE) fail(DomainError.RecurringRuleAlreadyActive)
-        return skipBefore(rule, today).copy(state = RecurringState.ACTIVE).also(rules::save)
+        skipBefore(rule, today).copy(state = RecurringState.ACTIVE).also(rules::save)
     }
 
     /** Deletes the rule. The records that it generated stay, with their recurring mark. */
-    fun delete(id: String) {
+    fun delete(id: String) = writes.withLock {
         rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
         rules.delete(id)
     }
@@ -155,25 +159,30 @@ class RecurringService(
     fun catchUp(today: CalendarDate): CatchUpResult {
         if (!running.tryLock()) return CatchUpResult.AlreadyRunning
         try {
-            val updated = mutableListOf<RecurringRule>()
-            val due = mutableListOf<Pair<CalendarDate, RecurringRule>>()
-            for (rule in rules.getAll()) {
-                if (rule.state != RecurringState.ACTIVE || blockers(rule).isNotEmpty()) continue
-                val dates = unprocessedDueDates(rule, today)
-                if (dates.isEmpty()) continue
-                updated += rule.copy(lastProcessedDue = dates.last(), generated = true)
-                dates.forEach { due += it to rule }
-            }
-            if (due.isEmpty()) return CatchUpResult.Done(0)
-            val sorted = due.sortedWith(compareBy({ it.first }, { it.second.createdOrder }))
-            val records = transactions.prepareRecurring(sorted.map { (date, rule) -> rule.toTransactionDraft(date) })
-            rules.saveAll(records, updated)
-            return CatchUpResult.Done(records.size)
+            return writes.withLock { generateDueRecords(today) }
         } catch (e: Exception) {
             return CatchUpResult.Failed
         } finally {
             running.unlock()
         }
+    }
+
+    /** One run. The caller holds [writes], so the rules read here are the rules that the save below replaces. */
+    private fun generateDueRecords(today: CalendarDate): CatchUpResult {
+        val updated = mutableListOf<RecurringRule>()
+        val due = mutableListOf<Pair<CalendarDate, RecurringRule>>()
+        for (rule in rules.getAll()) {
+            if (rule.state != RecurringState.ACTIVE || blockers(rule).isNotEmpty()) continue
+            val dates = unprocessedDueDates(rule, today)
+            if (dates.isEmpty()) continue
+            updated += rule.copy(lastProcessedDue = dates.last(), generated = true)
+            dates.forEach { due += it to rule }
+        }
+        if (due.isEmpty()) return CatchUpResult.Done(0)
+        val sorted = due.sortedWith(compareBy({ it.first }, { it.second.createdOrder }))
+        val records = transactions.prepareRecurring(sorted.map { (date, rule) -> rule.toTransactionDraft(date) })
+        rules.saveAll(records, updated)
+        return CatchUpResult.Done(records.size)
     }
 
     private fun saveWithImmediateRecord(rule: RecurringRule, today: CalendarDate): RecurringSaveResult {
@@ -188,7 +197,7 @@ class RecurringService(
         return RecurringSaveResult(saved, 1)
     }
 
-    private fun skipBeforeAll(today: CalendarDate, uses: (RecurringRule) -> Boolean) {
+    private fun skipBeforeAll(today: CalendarDate, uses: (RecurringRule) -> Boolean) = writes.withLock {
         val changed = rules.getAll().filter(uses).map { skipBefore(it, today) }
             .filter { it != rules.get(it.id) }
         if (changed.isNotEmpty()) rules.saveAll(emptyList(), changed)
