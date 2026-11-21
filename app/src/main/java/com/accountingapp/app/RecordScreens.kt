@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
-import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
@@ -222,7 +221,7 @@ fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -
                         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(a.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(a.typeLabel, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+                                SecondaryText(a.typeLabel)
                             }
                             Text(a.balanceText)
                         }
@@ -265,7 +264,7 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
                     Row(Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(vertical = 8.dp), Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(if (r.categoryText == "-") r.accountText else r.categoryText)
-                            Text("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+                            SecondaryText("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}")
                         }
                         Text(r.amountText, color = tealFinanceAmountColor(r.type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
                     }
@@ -281,7 +280,7 @@ private fun TotalsTable(title: String, rows: List<TotalRow>, type: TransactionTy
     Column(Modifier.padding(top = 16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (rows.isEmpty()) {
-            Text("本月無資料", style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            SecondaryText("本月無資料")
         } else {
             rows.forEach {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) {

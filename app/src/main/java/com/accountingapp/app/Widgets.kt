@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.presentation.calendarDateFromPickerMillis
 import com.accountingapp.presentation.formatDate
@@ -195,3 +196,8 @@ fun ConfirmDialog(
 @Composable
 fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
     ConfirmDialog("捨棄變更", "尚有未儲存的變更，是否確認離開？", false, onCancel, onConfirm)
+
+@Composable
+fun SecondaryText(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+}
