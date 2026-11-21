@@ -2,12 +2,21 @@ package com.accountingapp.app
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -19,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -30,6 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
@@ -48,6 +61,7 @@ fun FormTextField(
     singleLine: Boolean = true,
     /** Hint under the field. A validation message replaces it. */
     helper: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
 ) {
     OutlinedTextField(
         value = value,
@@ -57,6 +71,7 @@ fun FormTextField(
         isError = error != null,
         supportingText = (error ?: helper)?.let { { Text(it) } },
         singleLine = singleLine,
+        keyboardOptions = keyboardOptions,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColors(),
         modifier = Modifier.fillMaxWidth(),
@@ -165,13 +180,47 @@ fun PickerField(
     }
 }
 
-/** Covers its parent with a dimmed layer and a spinner; blocks all taps below. */
+/** Covers its parent with a dimmed layer and a spinner, with [label] under it when given; blocks all taps below. */
 @Composable
-fun LoadingOverlay() {
+fun LoadingOverlay(label: String? = null) {
     Box(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f)).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
-    ) { CircularProgressIndicator() }
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            CircularProgressIndicator()
+            label?.let { SecondaryText(it) }
+        }
+    }
+}
+
+/** Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. */
+@Composable
+fun DialogFrame(
+    title: String,
+    saving: Boolean,
+    /** Text under the spinner of the saving layer. */
+    savingLabel: String? = null,
+    onDismiss: () -> Unit,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            Modifier.padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Box {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    content()
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, content = actions)
+                }
+                if (saving) Box(Modifier.matchParentSize()) { LoadingOverlay(savingLabel) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -218,4 +267,22 @@ fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit, danger: Boolean =
 @Composable
 fun SecondaryText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+}
+
+/** A card that holds a loading indicator or a message in place of a list. */
+@Composable
+fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
 }

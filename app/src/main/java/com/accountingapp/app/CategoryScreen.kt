@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -46,8 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
@@ -237,23 +234,6 @@ private fun TypeTabs(selected: CategoryType, onSelect: (CategoryType) -> Unit) {
     }
 }
 
-@Composable
-private fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
-    }
-}
-
 /** One category as a card: the name as title, the state as summary, the action icons on the right. */
 @Composable
 private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -> Unit, onEnable: () -> Unit) {
@@ -311,36 +291,9 @@ private fun ActionIcon(drawable: Int, description: String, tint: Color, onClick:
     }
 }
 
-/** Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. */
-@Composable
-private fun CategoryDialogFrame(
-    title: String,
-    saving: Boolean,
-    onDismiss: () -> Unit,
-    actions: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            Modifier.padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Box {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    content()
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, content = actions)
-                }
-                if (saving) Box(Modifier.matchParentSize()) { LoadingOverlay() }
-            }
-        }
-    }
-}
-
 @Composable
 private fun DisableDialog(name: String, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    CategoryDialogFrame(
+    DialogFrame(
         title = "停用",
         saving = busy,
         onDismiss = onCancel,
@@ -381,7 +334,7 @@ private fun NameDialog(
         liveError = try { app.db { CategoryListModel(it.categories).validateName(type, name, exceptId) } } catch (e: Exception) { null }
     }
     val error = liveError ?: fieldError
-    CategoryDialogFrame(
+    DialogFrame(
         title = title,
         saving = saving,
         onDismiss = onCancel,

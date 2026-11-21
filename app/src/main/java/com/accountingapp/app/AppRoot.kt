@@ -4,8 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -17,10 +20,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 
-private enum class Tab(val label: String) { Home("首頁"), Accounts("帳戶"), Categories("分類"), Month("月份") }
+private enum class Tab(val label: String, val icon: Int) {
+    Home("首頁", R.drawable.ic_nav_home),
+    Accounts("帳戶", R.drawable.ic_nav_card),
+    Categories("分類", R.drawable.ic_nav_apps),
+    Month("月份", R.drawable.ic_nav_calendar),
+    Budget("預算", R.drawable.ic_nav_wallet),
+}
 
 private sealed class Page {
     data class Main(val tab: Tab) : Page()
@@ -58,8 +69,15 @@ fun AppRoot(app: AppContainer) {
                         NavigationBarItem(
                             selected = current.tab == tab,
                             onClick = { page = Page.Main(tab); reload++ },
-                            icon = {},
+                            icon = { Icon(painterResource(tab.icon), contentDescription = null) },
                             label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                unselectedIconColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                unselectedTextColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                            ),
                         )
                     }
                 }
@@ -77,6 +95,7 @@ fun AppRoot(app: AppContainer) {
                     )
                     Tab.Categories -> CategoryScreen(app, ::say)
                     Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                    Tab.Budget -> BudgetScreen(app, ::say)
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                 is Page.RecordForm -> TransactionFormScreen(app, current.editId, ::say, ::back)

@@ -156,6 +156,25 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun progressIsTheUsedShareOfTheBudgetCappedAtFullAndAbsentWithoutLimit() {
+        val example = calculationExample()
+        val unused = accounts.create("郵局", AccountType.CURRENT, 0)
+        budgets.setAmount(BudgetTarget.account(unused.id), nov, 1_000)
+
+        val state = model.load()
+
+        // 現金 5,100 of 5,000 is over the budget: the bar is full. 銀行 has no limit: no bar.
+        assertEquals(1f, state.accounts.first { it.name == "現金" }.progress)
+        assertNull(state.accounts.first { it.name == "銀行" }.progress)
+        // 郵局 has a budget and no expense: an empty bar.
+        assertEquals(0f, state.accounts.first { it.name == "郵局" }.progress)
+        // 餐飲 7,300 of 8,000.
+        assertEquals(7_300f / 8_000f, state.categories.first { it.name == "餐飲" }.progress)
+        assertNull(state.categories.first { it.name == "交通" }.progress)
+        assertEquals(example.food.name, "餐飲")
+    }
+
+    @Test
     fun rowWithoutExpenseShowsUsedZero() {
         accounts.create("現金", AccountType.CASH, 0)
         categories.add(CategoryType.EXPENSE, "餐飲")

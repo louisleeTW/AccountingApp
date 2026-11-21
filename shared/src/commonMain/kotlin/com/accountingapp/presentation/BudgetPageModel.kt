@@ -19,6 +19,8 @@ data class BudgetRowItem(
     val remainingText: String,
     /** True when the used amount is above the budget: the remaining cell shows the warning style. */
     val overspent: Boolean,
+    /** The used share of the budget for the progress bar, from 0 to 1 (full when overspent); null when there is no limit. */
+    val progress: Float?,
 )
 
 /**
@@ -269,6 +271,7 @@ class BudgetPageModel(
             else -> grouped(row.remaining!!)
         },
         overspent = row.overspent,
+        progress = row.budget?.let { budget -> (row.used.toFloat() / budget.toFloat()).coerceIn(0f, 1f) },
     )
 
     private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
