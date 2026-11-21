@@ -468,11 +468,10 @@ fun RecurringFormScreen(
     Column(Modifier.fillMaxSize()) {
         PageTopBar(m?.title ?: if (editId == null) "新增週期紀錄" else "編輯週期紀錄", onBack = ::cancel)
         if (m == null || m.state.ruleLoading) {
-            Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                TableMessageCard {
-                    CircularProgressIndicator()
-                    SecondaryText("載入中")
-                }
+            // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) { FormLoadingCard() }
+                FormButtonRow(onCancel = ::cancel, saveEnabled = false, onSave = {})
             }
         } else {
             Box(Modifier.fillMaxSize()) {
@@ -489,14 +488,7 @@ fun RecurringFormScreen(
                         },
                         onLink = { link -> link?.let(onLink) },
                     )
-                    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = ::cancel,
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
-                        ) { Text("取消") }
-                        Button(enabled = m.canSave, onClick = ::save, modifier = Modifier.weight(1f)) { Text("儲存") }
-                    }
+                    FormButtonRow(onCancel = ::cancel, saveEnabled = m.canSave, onSave = ::save)
                 }
                 if (m.state.saving) SavingMask()
             }
@@ -506,6 +498,39 @@ fun RecurringFormScreen(
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
                 )
             }
+        }
+    }
+}
+
+/** The bottom row of the form: 取消 (outlined) and 儲存 (filled; off while [saveEnabled] is false). */
+@Composable
+private fun FormButtonRow(onCancel: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(
+            onClick = onCancel,
+            modifier = Modifier.weight(1f),
+            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+        ) { Text("取消") }
+        Button(enabled = saveEnabled, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
+    }
+}
+
+/** The card of the edit form while the rule is read: a spinner and 載入中 (frame 編輯 Loading). */
+@Composable
+private fun FormLoadingCard() {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+            SecondaryText("載入中")
         }
     }
 }
