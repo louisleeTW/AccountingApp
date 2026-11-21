@@ -68,3 +68,34 @@ class CategoryListModel(private val categories: CategoryService) {
         }
     }
 }
+
+/** Action icons of a category card. Which of them show depends on the state of the category. */
+enum class CategoryAction { RENAME, DISABLE, ENABLE }
+
+fun categoryActions(enabled: Boolean): List<CategoryAction> =
+    if (enabled) listOf(CategoryAction.RENAME, CategoryAction.DISABLE) else listOf(CategoryAction.RENAME, CategoryAction.ENABLE)
+
+fun categoryStatusLabel(enabled: Boolean): String = if (enabled) "啟用中" else "已停用"
+
+/** What the table area shows. `BLANK` is a failed first load: no rows and nothing to say. */
+enum class CategoryTableState { LOADING, EMPTY, LIST, BLANK }
+
+/**
+ * Loading shows on the first load and when the type changes; a reload of the same type keeps its rows.
+ * A failed load leaves the previous rows in place.
+ */
+fun categoryTableState(
+    rows: List<CategoryRow>?,
+    rowsType: CategoryType?,
+    type: CategoryType,
+    loading: Boolean,
+): CategoryTableState = when {
+    loading && (rows == null || rowsType != type) -> CategoryTableState.LOADING
+    rows == null -> CategoryTableState.BLANK
+    rows.isEmpty() -> CategoryTableState.EMPTY
+    else -> CategoryTableState.LIST
+}
+
+/** Save of the add and rename dialogs. `currentName` is the name before a rename, and null for an add. */
+fun canSaveCategoryName(name: String, error: String?, saving: Boolean, currentName: String?): Boolean =
+    name.trim().isNotEmpty() && error == null && !saving && name.trim() != currentName

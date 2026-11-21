@@ -1,13 +1,12 @@
-package com.accountingapp.app
+package com.accountingapp.presentation
 
 import com.accountingapp.domain.category.CategoryType
-import com.accountingapp.presentation.CategoryRow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class CategoryScreenLogicTest {
+class CategoryScreenRulesTest {
     private val someRows = listOf(CategoryRow(1, "c1", "餐飲", true))
 
     @Test

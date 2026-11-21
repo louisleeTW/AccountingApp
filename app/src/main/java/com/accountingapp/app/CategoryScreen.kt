@@ -54,42 +54,17 @@ import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.ActionOutcome
+import com.accountingapp.presentation.CategoryAction
 import com.accountingapp.presentation.CategoryListModel
 import com.accountingapp.presentation.CategoryRow
+import com.accountingapp.presentation.CategoryTableState
 import com.accountingapp.presentation.NameOutcome
+import com.accountingapp.presentation.canSaveCategoryName
+import com.accountingapp.presentation.categoryActions
+import com.accountingapp.presentation.categoryStatusLabel
+import com.accountingapp.presentation.categoryTableState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-/** Action icons of a category card. Which of them show depends on the state of the category. */
-internal enum class CategoryAction { RENAME, DISABLE, ENABLE }
-
-internal fun categoryActions(enabled: Boolean): List<CategoryAction> =
-    if (enabled) listOf(CategoryAction.RENAME, CategoryAction.DISABLE) else listOf(CategoryAction.RENAME, CategoryAction.ENABLE)
-
-internal fun categoryStatusLabel(enabled: Boolean): String = if (enabled) "啟用中" else "已停用"
-
-/** What the table area shows. `BLANK` is a failed first load: no rows and nothing to say. */
-internal enum class CategoryTableState { LOADING, EMPTY, LIST, BLANK }
-
-/**
- * Loading shows on the first load and when the type changes; a reload of the same type keeps its rows.
- * A failed load leaves the previous rows in place.
- */
-internal fun categoryTableState(
-    rows: List<CategoryRow>?,
-    rowsType: CategoryType?,
-    type: CategoryType,
-    loading: Boolean,
-): CategoryTableState = when {
-    loading && (rows == null || rowsType != type) -> CategoryTableState.LOADING
-    rows == null -> CategoryTableState.BLANK
-    rows.isEmpty() -> CategoryTableState.EMPTY
-    else -> CategoryTableState.LIST
-}
-
-/** Save of the add and rename dialogs. `currentName` is the name before a rename, and null for an add. */
-internal fun canSaveCategoryName(name: String, error: String?, saving: Boolean, currentName: String?): Boolean =
-    name.trim().isNotEmpty() && error == null && !saving && name.trim() != currentName
 
 private sealed class CategoryDialog {
     data class Add(val type: CategoryType) : CategoryDialog()
