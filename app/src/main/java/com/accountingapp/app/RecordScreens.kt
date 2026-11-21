@@ -46,6 +46,7 @@ import com.accountingapp.presentation.SaveOutcome
 import com.accountingapp.presentation.TotalRow
 import com.accountingapp.presentation.TransactionForm
 import com.accountingapp.presentation.TransactionFormModel
+import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -73,6 +74,7 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
             }
             if (loaded == null) onDone("編輯失敗，此紀錄已不存在。", true) else { form = loaded; initial = loaded }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             loadFailed = true
             onMessage("查詢失敗，請重新操作。", true)
         }
@@ -148,6 +150,7 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
                             val o = try {
                                 app.db { TransactionFormModel(it.transactions, it.accounts, it.categories).save(f, editId) }
                             } catch (e: Exception) {
+                                rethrowCancellation(e)
                                 SaveOutcome.Stay("儲存失敗，請重新操作。")
                             }
                             saving = false
@@ -179,6 +182,7 @@ fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String
                 val o = try {
                     app.db { TransactionFormModel(it.transactions, it.accounts, it.categories).delete(editId) }
                 } catch (e: Exception) {
+                    rethrowCancellation(e)
                     DeleteOutcome.Failed("刪除失敗，請重新操作。")
                 }
                 saving = false
@@ -199,6 +203,7 @@ fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -
         try {
             state = app.db { HomeModel(AccountListModel(it.accounts, it.balances)).load() }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             onMessage("查詢失敗，請重新操作。", true)
         }
     }
@@ -241,6 +246,7 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
         try {
             state = app.db { MonthlyViewModel(it.monthly, it.accounts, it.categories).load(month) }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             onMessage("查詢失敗，請重新操作。", true)
         }
     }

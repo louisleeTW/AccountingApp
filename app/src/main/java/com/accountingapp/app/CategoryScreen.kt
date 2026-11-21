@@ -60,7 +60,7 @@ import com.accountingapp.presentation.canSaveCategoryName
 import com.accountingapp.presentation.categoryActions
 import com.accountingapp.presentation.categoryStatusLabel
 import com.accountingapp.presentation.categoryTableState
-import kotlinx.coroutines.CancellationException
+import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 
 private sealed class CategoryDialog {
@@ -85,9 +85,8 @@ fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         try {
             rows = app.db { CategoryListModel(it.categories).load(type) }
             rowsType = type
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowCancellation(e)
             onMessage("查詢失敗，請重新操作。", true)
         }
         loading = false
@@ -97,7 +96,10 @@ fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         scope.launch {
             busy = true
             val o = try { app.db { CategoryListModel(it.categories).enable(row.id) } }
-            catch (e: Exception) { ActionOutcome.Failure("啟用失敗，請重新操作。") }
+            catch (e: Exception) {
+                rethrowCancellation(e)
+                ActionOutcome.Failure("啟用失敗，請重新操作。")
+            }
             when (o) {
                 is ActionOutcome.Success -> onMessage(o.message, false)
                 is ActionOutcome.Failure -> onMessage(o.message, true)
@@ -191,7 +193,10 @@ fun CategoryScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
                 scope.launch {
                     busy = true
                     val o = try { app.db { CategoryListModel(it.categories).disable(d.row.id) } }
-                    catch (e: Exception) { ActionOutcome.Failure("停用失敗，請重新操作。") }
+                    catch (e: Exception) {
+                        rethrowCancellation(e)
+                        ActionOutcome.Failure("停用失敗，請重新操作。")
+                    }
                     when (o) {
                         is ActionOutcome.Success -> { onMessage(o.message, false); dialog = null }
                         is ActionOutcome.Failure -> {
@@ -331,7 +336,12 @@ private fun NameDialog(
     var liveError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(name, type) {
-        liveError = try { app.db { CategoryListModel(it.categories).validateName(type, name, exceptId) } } catch (e: Exception) { null }
+        liveError = try {
+            app.db { CategoryListModel(it.categories).validateName(type, name, exceptId) }
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            null
+        }
     }
     val error = liveError ?: fieldError
     DialogFrame(
@@ -345,7 +355,12 @@ private fun NameDialog(
                 onClick = {
                     saving = true
                     scope.launch {
-                        val o = try { submit(type, name) } catch (e: Exception) { NameOutcome.Failed("儲存失敗，請重新操作。") }
+                        val o = try {
+                            submit(type, name)
+                        } catch (e: Exception) {
+                            rethrowCancellation(e)
+                            NameOutcome.Failed("儲存失敗，請重新操作。")
+                        }
                         saving = false
                         when (o) {
                             is NameOutcome.Saved -> onResult(o.message, type)
