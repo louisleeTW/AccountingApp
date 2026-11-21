@@ -1,6 +1,7 @@
 package com.accountingapp.app.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.contentColorFor
 import androidx.compose.ui.graphics.Color
 import com.accountingapp.domain.transaction.TransactionType
 import androidx.compose.ui.text.font.FontFamily
@@ -117,6 +118,67 @@ class TealFinanceThemeTest {
             assertEquals(danger, tealFinanceAmountColor(TransactionType.EXPENSE, scheme, extra))
             assertEquals(success, tealFinanceAmountColor(TransactionType.INCOME, scheme, extra))
             assertEquals(scheme.onSurface, tealFinanceAmountColor(TransactionType.TRANSFER, scheme, extra))
+        }
+    }
+
+    @Test
+    fun surfaceAndBackgroundContentColorIsPrimaryTextColorOfEachTheme() {
+        for ((dark, text) in listOf(false to Color(0xFF17201E), true to Color(0xFFE3ECEA))) {
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(text, scheme.contentColorFor(scheme.surface))
+            assertEquals(text, scheme.contentColorFor(scheme.background))
+            assertEquals(text, scheme.contentColorFor(scheme.surfaceContainer))
+            assertEquals(text, scheme.contentColorFor(scheme.surfaceContainerLow))
+            assertEquals(text, scheme.contentColorFor(scheme.surfaceContainerHigh))
+            assertEquals(text, scheme.contentColorFor(scheme.surfaceContainerHighest))
+        }
+    }
+
+    @Test
+    fun noBackgroundRoleOfTheSchemeGetsDangerColoredContent() {
+        for (dark in listOf(false, true)) {
+            val scheme = tealFinanceColorScheme(dark)
+            val backgrounds = listOf(
+                scheme.surface, scheme.background, scheme.surfaceVariant, scheme.surfaceContainerLowest,
+                scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh,
+                scheme.surfaceContainerHighest, scheme.primaryContainer, scheme.secondaryContainer,
+                scheme.inverseSurface,
+            )
+
+            backgrounds.forEach { assertTrue(scheme.contentColorFor(it) != scheme.error) }
+        }
+    }
+
+    @Test
+    fun errorContainerContentColorIsTheOnErrorColorSoItNeverShowsDangerOnItself() {
+        for (dark in listOf(false, true)) {
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.onError, scheme.contentColorFor(scheme.errorContainer))
+            assertEquals(scheme.onError, scheme.onErrorContainer)
+        }
+    }
+
+    @Test
+    fun everyContainerRoleSharingAValueWithAnEarlierRoleKeepsItsOwnContentColor() {
+        for (dark in listOf(false, true)) {
+            val scheme = tealFinanceColorScheme(dark)
+            val pairs = listOf(
+                scheme.primaryContainer to scheme.onPrimaryContainer,
+                scheme.secondaryContainer to scheme.onSecondaryContainer,
+                scheme.errorContainer to scheme.onErrorContainer,
+                scheme.surfaceContainerLowest to scheme.onSurface,
+                scheme.surfaceContainerLow to scheme.onSurface,
+                scheme.surfaceContainer to scheme.onSurface,
+                scheme.surfaceContainerHigh to scheme.onSurface,
+                scheme.surfaceContainerHighest to scheme.onSurface,
+                scheme.surface to scheme.onSurface,
+                scheme.background to scheme.onBackground,
+                scheme.inverseSurface to scheme.inverseOnSurface,
+            )
+
+            pairs.forEach { (container, content) -> assertEquals(content, scheme.contentColorFor(container)) }
         }
     }
 }

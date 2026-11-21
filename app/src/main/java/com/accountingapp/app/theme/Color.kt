@@ -56,6 +56,12 @@ fun tealFinanceExtraColors(dark: Boolean): TealFinanceExtraColors {
     return TealFinanceExtraColors(success = p.success, warning = p.warning)
 }
 
+/**
+ * Material 3 picks the content color of a container with `contentColorFor`, which returns the `on` role of the
+ * first role that has the same value. So no container role may share its value with an earlier role that has a
+ * different `on` role. The error container is the danger color with the `onError` color on it (never danger text
+ * on a surface); the danger color is only used for error text and destructive actions.
+ */
 fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
     val p = if (dark) DarkPalette else LightPalette
     return if (dark) {
@@ -66,7 +72,7 @@ fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
             secondaryContainer = p.border, onSecondaryContainer = p.text,
             tertiary = p.warning, onTertiary = p.bg,
             error = p.danger, onError = p.bg,
-            errorContainer = p.surface, onErrorContainer = p.danger,
+            errorContainer = p.danger, onErrorContainer = p.bg,
             background = p.bg, onBackground = p.text,
             surface = p.surface, onSurface = p.text,
             surfaceVariant = p.border, onSurfaceVariant = p.muted,
@@ -86,7 +92,7 @@ fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
             secondaryContainer = p.border, onSecondaryContainer = p.text,
             tertiary = p.warning, onTertiary = p.surface,
             error = p.danger, onError = p.surface,
-            errorContainer = p.surface, onErrorContainer = p.danger,
+            errorContainer = p.danger, onErrorContainer = p.surface,
             background = p.bg, onBackground = p.text,
             surface = p.surface, onSurface = p.text,
             surfaceVariant = p.border, onSurfaceVariant = p.muted,
