@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -393,7 +394,7 @@ fun RecurringFormScreen(
 ) {
     var model by remember { mutableStateOf<RecurringFormModel?>(null) }
     // The model is a plain object: every change of it is followed by a new revision, which redraws the form.
-    var revision by remember { mutableStateOf(0) }
+    var revision by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     fun changed() { revision++ }
@@ -491,7 +492,7 @@ fun RecurringFormScreen(
                     )
                     FormButtonRow(onCancel = ::cancel, saveEnabled = m.canSave, onSave = ::save)
                 }
-                if (m.state.saving) SavingMask()
+                if (m.state.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
             }
             if (m.state.discardDialogOpen) {
                 DiscardChangesDialog(
@@ -742,15 +743,6 @@ private fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, 
             }
         }
     }
-}
-
-/** The mask over the form while the save runs: the surface at 70% with a small spinner (frame 儲存中). Blocks all taps below. */
-@Composable
-private fun SavingMask() {
-    Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f)).clickable(enabled = true, onClick = {}),
-        contentAlignment = Alignment.Center,
-    ) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
 }
 
 /** The discard changes dialog (size S): 取消 as a text button, 確認 as the primary button (frame 捨棄變更 Dialog). */

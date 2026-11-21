@@ -328,15 +328,22 @@ fun <T> RadioOptions(
     }
 }
 
-/** Covers its parent with a dimmed layer and a spinner, with [label] under it when given; blocks all taps below. */
+/**
+ * Covers its parent with a dimmed layer ([scrim]) and a spinner, with [label] under it when given; blocks all taps below.
+ * [compact] draws the small spinner (24dp, 2dp stroke) of the saving frames instead of the default one.
+ */
 @Composable
-fun LoadingOverlay(label: String? = null) {
+fun LoadingOverlay(
+    label: String? = null,
+    scrim: Color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
+    compact: Boolean = false,
+) {
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f)).clickable(enabled = true, onClick = {}),
+        Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            CircularProgressIndicator()
+            if (compact) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else CircularProgressIndicator()
             label?.let { SecondaryText(it) }
         }
     }
