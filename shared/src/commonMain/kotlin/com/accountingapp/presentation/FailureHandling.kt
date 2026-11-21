@@ -2,7 +2,7 @@ package com.accountingapp.presentation
 
 import kotlinx.coroutines.CancellationException
 
-/** Message of a failed query, for every screen that loads data. */
+/** Message of a failed query, shown by the account screens (the other screens still use the same text as a literal). */
 const val QUERY_FAILED_MESSAGE = "查詢失敗，請重新操作。"
 
 /**

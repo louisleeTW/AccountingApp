@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
+private class LeftTheScreen : CancellationException("left the screen")
+
 class FailureHandlingTest {
     /** The shape of a screen: a load or a save that fails shows the failure value, a cancelled one shows nothing. */
     private fun screenResult(work: () -> String): String =
@@ -27,8 +29,8 @@ class FailureHandlingTest {
     }
 
     @Test
-    fun aWorkThatSucceedsKeepsItsResult() {
-        assertEquals("loaded", screenResult { "loaded" })
+    fun anotherKindOfExceptionStillShowsTheFailure() {
+        assertEquals("failed", screenResult { throw IllegalArgumentException("bad row") })
     }
 
     @Test
@@ -36,6 +38,15 @@ class FailureHandlingTest {
         val cancelled = CancellationException("tab left")
 
         val thrown = assertFailsWith<CancellationException> { screenResult { throw cancelled } }
+
+        assertSame(cancelled, thrown)
+    }
+
+    @Test
+    fun aSubclassOfCancellationIsRethrownAsTheSameException() {
+        val cancelled = LeftTheScreen()
+
+        val thrown = assertFailsWith<LeftTheScreen> { screenResult { throw cancelled } }
 
         assertSame(cancelled, thrown)
     }
