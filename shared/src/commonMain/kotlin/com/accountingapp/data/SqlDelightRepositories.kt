@@ -35,6 +35,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
+                minimum_balance = account.minimumBalance,
             )
             queries.updateAccount(
                 id = account.id,
@@ -45,6 +46,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
+                minimum_balance = account.minimumBalance,
             )
         }
     }
@@ -58,6 +60,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         interestRate = interest_rate?.let(InterestRate::parse),
         archived = archived != 0L,
         currency = Currency.valueOf(currency),
+        minimumBalance = minimum_balance,
     )
 }
 

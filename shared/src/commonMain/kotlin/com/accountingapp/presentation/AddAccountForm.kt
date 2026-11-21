@@ -9,7 +9,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InterestRate
 
 /** The field of the add-account form that shows a validation message. */
-enum class AddAccountField { Name, Balance, InterestRate }
+enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance }
 
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
 data class AddAccountForm(
@@ -18,7 +18,12 @@ data class AddAccountForm(
     val balanceText: String = "0",
     val maturityDate: CalendarDate? = null,
     val interestRateText: String = "",
-)
+    /** Blank means no minimum balance. */
+    val minimumBalanceText: String = "",
+) {
+    /** True when the user changed something since [initial], so cancel must ask before it leaves. */
+    fun hasChangesFrom(initial: AddAccountForm): Boolean = this != initial
+}
 
 /**
  * Real-time validation of the form. A field that has a message shows it under the field.
@@ -28,6 +33,7 @@ data class AddAccountValidation(
     val nameError: AddAccountError? = null,
     val balanceError: AddAccountError? = null,
     val interestRateError: AddAccountError? = null,
+    val minimumBalanceError: AddAccountError? = null,
     val canSave: Boolean,
 )
 
@@ -45,9 +51,14 @@ fun AddAccountForm.validate(): AddAccountValidation {
     } else {
         null
     }
+    val minimumBalanceError = if (minimumBalanceText.isBlank()) {
+        null
+    } else {
+        (parseMinimumBalance(minimumBalanceText) as? ParsedMinimumBalance.Error)?.error
+    }
     val canSave = trimmedName.isNotEmpty() && !balanceBlank &&
-        nameError == null && balanceError == null && rateError == null
-    return AddAccountValidation(nameError, balanceError, rateError, canSave)
+        nameError == null && balanceError == null && rateError == null && minimumBalanceError == null
+    return AddAccountValidation(nameError, balanceError, rateError, minimumBalanceError, canSave)
 }
 
 internal sealed class ParsedBalance {
@@ -66,6 +77,22 @@ internal fun parseBalance(text: String): ParsedBalance {
     val amount = cleaned.toLongOrNull() ?: return ParsedBalance.Error(AddAccountError.BalanceOutOfRange)
     if (amount !in -Amounts.MAX_INPUT..Amounts.MAX_INPUT) return ParsedBalance.Error(AddAccountError.BalanceOutOfRange)
     return ParsedBalance.Value(amount)
+}
+
+internal sealed class ParsedMinimumBalance {
+    /** [amount] is null when the field is blank: no minimum balance. */
+    data class Value(val amount: Long?) : ParsedMinimumBalance()
+    data class Error(val error: AddAccountError) : ParsedMinimumBalance()
+}
+
+/** Blank is valid (no minimum balance). Otherwise an integer from 0 to 999,999,999; commas are ignored. */
+internal fun parseMinimumBalance(text: String): ParsedMinimumBalance {
+    val cleaned = text.trim().replace(",", "")
+    if (cleaned.isEmpty()) return ParsedMinimumBalance.Value(null)
+    if (!integerPattern.matches(cleaned)) return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceNotInteger)
+    val amount = cleaned.toLongOrNull() ?: return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceOutOfRange)
+    if (amount !in 0..Amounts.MAX_INPUT) return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceOutOfRange)
+    return ParsedMinimumBalance.Value(amount)
 }
 
 private fun rateError(text: String): AddAccountError? = try {

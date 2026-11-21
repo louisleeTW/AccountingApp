@@ -1,5 +1,26 @@
 package com.accountingapp.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +58,6 @@ import com.accountingapp.presentation.AccountListState
 import com.accountingapp.presentation.AccountRow
 import com.accountingapp.presentation.AccountSaveOutcome
 import com.accountingapp.presentation.ActionOutcome
-import com.accountingapp.presentation.AddAccountField
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.validate
 import kotlinx.coroutines.launch
@@ -147,20 +167,18 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
     }
 }
 
-/** Add form when [editId] is null, else the edit form of that account. */
+/** Add form when [editId] is null, else the edit form of that account. Layout of the `stage-2 ` frames of account management. */
 @Composable
 fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Boolean) -> Unit, onDone: (String?, Boolean) -> Unit) {
-    var form by remember { mutableStateOf<AddAccountForm?>(null) }
-    var initial by remember { mutableStateOf<AddAccountForm?>(null) }
+    var form by remember { mutableStateOf(if (editId == null) AddAccountForm() else null) }
+    var initial by remember { mutableStateOf(if (editId == null) AddAccountForm() else null) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(editId) {
-        if (editId == null) {
-            AddAccountForm().also { form = it; initial = it }
-        } else {
+        if (editId != null) {
             try {
                 when (val load = app.db { AccountFormModel(it.accounts).loadForEdit(editId) }) {
                     is AccountEditLoad.Form -> { form = load.form; initial = load.form }
@@ -173,78 +191,178 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     }
 
     val f = form
-    if (f == null) {
-        Text("載入中", Modifier.padding(16.dp))
-        return
+    fun cancel() {
+        if (saving) return
+        val start = initial
+        if (f == null || start == null || !f.hasChangesFrom(start)) onDone(null, false) else discarding = true
     }
-    val validation = f.validate()
-    fun cancel() { if (f == initial) onDone(null, false) else discarding = true }
     androidx.activity.compose.BackHandler { cancel() }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            Text(if (editId == null) "新增帳戶" else "編輯帳戶", style = MaterialTheme.typography.titleLarge)
-            FormTextField(
-                value = f.name,
-                onValueChange = { form = f.copy(name = it); nameError = null },
-                label = "名稱",
-                placeholder = "請輸入帳戶名稱",
-                error = validation.nameError?.message ?: nameError,
-            )
-            listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金").forEach { (t, label) ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected = f.type == t, enabled = editId == null, onClick = { form = f.copy(type = t) }),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = f.type == t, enabled = editId == null, onClick = { form = f.copy(type = t) })
-                    Text(label)
-                }
-            }
-            FormTextField(
-                value = f.balanceText,
-                onValueChange = { form = f.copy(balanceText = it) },
-                label = "初始餘額",
-                placeholder = "請輸入初始餘額",
-                error = validation.balanceError?.message,
-            )
-            if (f.type == AccountType.FIXED_DEPOSIT) {
-                DateField("到期日", f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true)
-                FormTextField(
-                    value = f.interestRateText,
-                    onValueChange = { form = f.copy(interestRateText = it) },
-                    label = "利率（%）",
-                    placeholder = "請輸入年利率",
-                    error = validation.interestRateError?.message,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = ::cancel) { Text("取消") }
-                Button(
-                    enabled = validation.canSave && nameError == null && !saving,
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            val outcome = try {
-                                app.db {
-                                    val m = AccountFormModel(it.accounts)
-                                    if (editId == null) m.create(f) else m.update(editId, f)
-                                }
-                            } catch (e: Exception) {
-                                AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
-                            }
-                            saving = false
-                            when (outcome) {
-                                is AccountSaveOutcome.Saved -> onDone(outcome.message, false)
-                                is AccountSaveOutcome.GoBack -> onDone(outcome.message, true)
-                                is AccountSaveOutcome.NameError -> nameError = outcome.message
-                                is AccountSaveOutcome.Failed -> onMessage(outcome.message, true)
-                            }
+    Column(Modifier.fillMaxSize()) {
+        FormTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
+        if (f == null) {
+            FormLoadingCard()
+        } else {
+            val validation = f.validate()
+            val isAdd = editId == null
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        Arrangement.spacedBy(16.dp),
+                    ) {
+                        FormTextField(
+                            value = f.name,
+                            onValueChange = { form = f.copy(name = it); nameError = null },
+                            label = "名稱 *",
+                            placeholder = "請輸入帳戶名稱",
+                            error = validation.nameError?.message ?: nameError,
+                        )
+                        AccountTypeOptions(f.type, enabled = isAdd) { form = f.copy(type = it) }
+                        FormTextField(
+                            value = f.balanceText,
+                            onValueChange = { form = f.copy(balanceText = it) },
+                            label = "初始餘額 *",
+                            placeholder = "請輸入初始餘額",
+                            error = validation.balanceError?.message,
+                        )
+                        if (f.type == AccountType.FIXED_DEPOSIT) {
+                            DateField("到期日", f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true)
+                            FormTextField(
+                                value = f.interestRateText,
+                                onValueChange = { form = f.copy(interestRateText = it) },
+                                label = "利率 (%)",
+                                placeholder = "請輸入年利率",
+                                error = validation.interestRateError?.message,
+                            )
                         }
-                    },
-                ) { Text("儲存") }
+                        FormTextField(
+                            value = f.minimumBalanceText,
+                            onValueChange = { form = f.copy(minimumBalanceText = it) },
+                            label = "存款下限",
+                            placeholder = "請輸入存款下限",
+                            error = validation.minimumBalanceError?.message,
+                            helper = "選填，空白表示不設下限",
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(
+                            onClick = ::cancel,
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+                        ) { Text("取消") }
+                        Button(
+                            enabled = validation.canSave && nameError == null && !saving,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                saving = true
+                                scope.launch {
+                                    val outcome = try {
+                                        app.db {
+                                            val m = AccountFormModel(it.accounts)
+                                            if (editId == null) m.create(f) else m.update(editId, f)
+                                        }
+                                    } catch (e: Exception) {
+                                        AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
+                                    }
+                                    saving = false
+                                    when (outcome) {
+                                        is AccountSaveOutcome.Saved -> onDone(outcome.message, false)
+                                        is AccountSaveOutcome.GoBack -> onDone(outcome.message, true)
+                                        is AccountSaveOutcome.NameError -> nameError = outcome.message
+                                        is AccountSaveOutcome.Failed -> onMessage(outcome.message, true)
+                                    }
+                                }
+                            },
+                        ) { Text("儲存") }
+                    }
+                }
+                if (saving) SavingScrim()
             }
         }
-        if (saving) LoadingOverlay()
     }
     if (discarding) DiscardDialog({ discarding = false }) { onDone(null, false) }
+}
+
+/** The Material `arrow_back` icon of the frames. The project has no icon library, so the path is drawn here. */
+private val ArrowBackIcon: ImageVector = ImageVector.Builder(
+    name = "arrow_back", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = true,
+).addPath(
+    pathData = addPathNodes("M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"),
+    fill = SolidColor(androidx.compose.ui.graphics.Color.Black),
+).build()
+
+/** Top app bar of a form page: `arrow_back` and the title, on the surface color. */
+@Composable
+private fun FormTopBar(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(
+            ArrowBackIcon,
+            contentDescription = "返回",
+            modifier = Modifier.size(24.dp).clickable(onClick = onBack),
+        )
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium, fontSize = 20.sp, lineHeight = 30.sp))
+    }
+}
+
+/** Loading card of the edit form while the account is read. */
+@Composable
+private fun FormLoadingCard() {
+    Box(Modifier.fillMaxWidth().padding(16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().height(128.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.medium)
+                .padding(16.dp),
+            Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            Alignment.CenterHorizontally,
+        ) {
+            CircularProgressIndicator(Modifier.size(32.dp))
+            Text("載入中", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        }
+    }
+}
+
+/** Dimmed layer over the form while it saves, with a spinner in a white circle. Blocks all taps below. */
+@Composable
+private fun SavingScrim() {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { CircularProgressIndicator(Modifier.size(32.dp)) }
+    }
+}
+
+/** Type radio buttons in one row. Disabled in the edit form: the type cannot change after the account exists. */
+@Composable
+private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect: (AccountType) -> Unit) {
+    val labelColor = if (enabled) MaterialTheme.colorScheme.onSurface else tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Text("類型 *", style = MaterialTheme.typography.labelLarge, color = labelColor)
+        Row(
+            Modifier.fillMaxWidth().semantics { if (!enabled) stateDescription = "建立後不可更改類型" },
+            Arrangement.spacedBy(24.dp),
+            Alignment.CenterVertically,
+        ) {
+            listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金").forEach { (type, label) ->
+                Row(
+                    Modifier.selectable(selected = selected == type, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(type) }),
+                    Arrangement.spacedBy(8.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected == type, enabled = enabled, onClick = null)
+                    Text(label, style = MaterialTheme.typography.bodyLarge, color = labelColor)
+                }
+            }
+        }
+    }
 }

@@ -18,6 +18,8 @@ data class Account(
     val interestRate: InterestRate? = null,
     val archived: Boolean = false,
     val currency: Currency = Currency.TWD,
+    /** Whole New Taiwan dollars, 0 to 999,999,999. Null means no minimum balance. Only a warning; it blocks nothing. */
+    val minimumBalance: Long? = null,
 )
 
 /** Annual interest rate in percent, 0 to 100, at most two decimals. A note only; no interest is calculated. */

@@ -21,6 +21,8 @@ enum class AddAccountError(val message: String, val field: AddAccountField) {
     BalanceOutOfRange("金額需介於 -999,999,999 與 999,999,999 之間。", AddAccountField.Balance),
     RateOutOfRange("利率需介於 0 與 100 之間。", AddAccountField.InterestRate),
     RateTooManyDecimals("利率至多兩位小數。", AddAccountField.InterestRate),
+    MinimumBalanceNotInteger("存款下限需為整數。", AddAccountField.MinimumBalance),
+    MinimumBalanceOutOfRange("存款下限需介於 0 與 999,999,999 之間。", AddAccountField.MinimumBalance),
 }
 
 sealed class AddAccountResult {
@@ -73,6 +75,7 @@ class AccountsScreenModel(private val service: AccountService) {
         DomainError.AmountOutOfRange -> AddAccountError.BalanceOutOfRange
         DomainError.RateOutOfRange -> AddAccountError.RateOutOfRange
         DomainError.RateTooManyDecimals -> AddAccountError.RateTooManyDecimals
+        DomainError.MinimumBalanceOutOfRange -> AddAccountError.MinimumBalanceOutOfRange
         else -> null
     }
 

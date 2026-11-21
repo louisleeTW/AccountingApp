@@ -25,6 +25,7 @@ class AccountService(
         initialBalance: Long,
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
+        minimumBalance: Long? = null,
     ): Account {
         val account = Account(
             id = newId(),
@@ -33,18 +34,20 @@ class AccountService(
             initialBalance = checkedBalance(initialBalance),
             maturityDate = maturityDate.takeIf { type == AccountType.FIXED_DEPOSIT },
             interestRate = interestRate.takeIf { type == AccountType.FIXED_DEPOSIT },
+            minimumBalance = checkedMinimumBalance(minimumBalance),
         )
         repository.save(account)
         return account
     }
 
-    /** Changes an active account. The type cannot change. */
+    /** Changes an active account. The type cannot change. A null [minimumBalance] clears the minimum balance. */
     fun update(
         id: String,
         name: String,
         initialBalance: Long,
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
+        minimumBalance: Long? = null,
     ): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (current.archived) fail(DomainError.AccountArchived)
@@ -54,6 +57,7 @@ class AccountService(
             initialBalance = checkedBalance(initialBalance),
             maturityDate = maturityDate.takeIf { isFixed },
             interestRate = interestRate.takeIf { isFixed },
+            minimumBalance = checkedMinimumBalance(minimumBalance),
         )
         repository.save(updated)
         return updated
@@ -77,6 +81,11 @@ class AccountService(
             fail(DomainError.DuplicateName)
         }
         return name
+    }
+
+    private fun checkedMinimumBalance(value: Long?): Long? {
+        if (value != null && value !in 0..Amounts.MAX_INPUT) fail(DomainError.MinimumBalanceOutOfRange)
+        return value
     }
 
     private fun checkedBalance(value: Long): Long {

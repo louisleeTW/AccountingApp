@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -44,6 +45,8 @@ fun FormTextField(
     placeholder: String,
     error: String?,
     singleLine: Boolean = true,
+    /** Hint under the field. A validation message replaces it. */
+    helper: String? = null,
 ) {
     OutlinedTextField(
         value = value,
@@ -51,7 +54,7 @@ fun FormTextField(
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        supportingText = (error ?: helper)?.let { { Text(it) } },
         singleLine = singleLine,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColors(),
@@ -188,7 +191,7 @@ fun ConfirmDialog(
                 if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
         },
-        confirmButton = { TextButton(enabled = !busy, onClick = onConfirm) { Text("確認") } },
+        confirmButton = { Button(enabled = !busy, onClick = onConfirm) { Text("確認") } },
         dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("取消") } },
     )
 }
