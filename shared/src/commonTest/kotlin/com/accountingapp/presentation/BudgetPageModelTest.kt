@@ -505,6 +505,23 @@ class BudgetPageModelTest {
         assertEquals(ActionOutcome.Failure("設定失敗，請重新操作。"), reloaded.message)
     }
 
+    @Test
+    fun tappingAnArchivedRowWhenTheNameCannotBeReadFailsWithTheGeneralMessageAndReloads() {
+        val example = calculationExample()
+        model.load()
+        accounts.archive(example.cash.id)
+        accountRepo.readsBeforeFailure = 1
+
+        val result = model.tapAccount(example.cash.id)
+
+        assertEquals(BudgetTapResult.Rejected("設定失敗，請重新操作。"), result)
+        assertTrue(model.state.loading)
+        accountRepo.readsBeforeFailure = null
+        val reloaded = model.load()
+        assertEquals(listOf("銀行"), reloaded.accounts.map { it.name })
+        assertEquals(ActionOutcome.Failure("設定失敗，請重新操作。"), reloaded.message)
+    }
+
     // 設定預算 Dialog
 
     @Test
@@ -574,6 +591,19 @@ class BudgetPageModelTest {
         assertTrue(model.state.loading)
         accountRepo.readsBeforeFailure = null
         assertEquals(1_500L, budgets.effectiveBudget(BudgetTarget.account(example.bank.id), nov))
+    }
+
+    @Test
+    fun savingAnArchivedAccountWhenTheNameCannotBeReadKeepsTheDialogOpenWithTheGeneralMessage() {
+        val example = calculationExample()
+        val dialog = openAccountDialog(example.cash.id)
+        accounts.archive(example.cash.id)
+        accountRepo.readsBeforeFailure = 1
+
+        val result = model.saveAmount(dialog, "1500")
+
+        assertEquals(BudgetSaveResult.StayOpen("設定失敗，請重新操作。"), result)
+        assertFalse(model.state.loading)
     }
 
     @Test

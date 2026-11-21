@@ -355,6 +355,21 @@ class BudgetServiceTest {
         assertEquals(BudgetRow(cash.id, "現金", 100, 150), rows.accounts.first { it.targetId == cash.id })
     }
 
+    @Test
+    fun accountRowsAndCategoryRowsCountOnlyTheExpensesOfTheMonth() {
+        budgets.setAmount(BudgetTarget.account(cash.id), month(2026, 11), 5_000)
+        budgets.setAmount(BudgetTarget.category(food.id), month(2026, 11), 5_000)
+        expense(CalendarDate(2026, 11, 3), 30, cash.id, food.id)
+        expense(CalendarDate(2026, 10, 31), 400, cash.id, food.id)
+        transactions.add(TransactionDraft(TransactionType.INCOME, CalendarDate(2026, 11, 4), 500, cash.id, categoryId = salary.id))
+
+        val account = accountRow(month(2026, 11), cash.id)
+        val category = categoryRow(month(2026, 11), food.id)
+
+        assertEquals(30L, account.used)
+        assertEquals(30L, category.used)
+    }
+
     // 讀取次數
 
     @Test

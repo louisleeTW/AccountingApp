@@ -50,7 +50,13 @@ class BudgetService(
     }
 
     /** Active accounts in the order of the account list. Archived accounts keep their settings but are not listed. */
-    fun accountRows(month: YearMonth, expenses: List<Transaction> = monthlyExpenses(month)): List<BudgetRow> {
+    fun accountRows(month: YearMonth): List<BudgetRow> = accountRows(month, monthlyExpenses(month))
+
+    /** Enabled expense categories in the order of the category list. Used amounts cover all accounts. */
+    fun categoryRows(month: YearMonth): List<BudgetRow> = categoryRows(month, monthlyExpenses(month))
+
+    /** [expenses] must be the expense records of [month]; [rows] and the public functions give them. */
+    private fun accountRows(month: YearMonth, expenses: List<Transaction>): List<BudgetRow> {
         val used = expenses.groupBy { it.accountId }
         val settings = repository.settingsOfAll(BudgetKind.ACCOUNT)
         return accounts.list().map { account ->
@@ -63,8 +69,8 @@ class BudgetService(
         }
     }
 
-    /** Enabled expense categories in the order of the category list. Used amounts cover all accounts. */
-    fun categoryRows(month: YearMonth, expenses: List<Transaction> = monthlyExpenses(month)): List<BudgetRow> {
+    /** [expenses] must be the expense records of [month]. */
+    private fun categoryRows(month: YearMonth, expenses: List<Transaction>): List<BudgetRow> {
         val used = expenses.groupBy { it.categoryId }
         val settings = repository.settingsOfAll(BudgetKind.CATEGORY)
         return categories.list(CategoryType.EXPENSE).filter { it.enabled }.map { category ->
