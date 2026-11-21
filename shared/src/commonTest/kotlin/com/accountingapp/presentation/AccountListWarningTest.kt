@@ -233,6 +233,14 @@ class AccountListWarningTest {
         }
     }
 
+    // The account is found for the first read (the name lookup) and is gone for every later read.
+    private class VanishingAccountRepository(private val inner: AccountRepository) : AccountRepository {
+        private var reads = 0
+        override fun get(id: String): Account? = if (reads++ == 0) inner.get(id) else null
+        override fun getAll(): List<Account> = inner.getAll()
+        override fun save(account: Account) = inner.save(account)
+    }
+
     private fun modelWithFailingSave(): Pair<AccountListModel, FailingSaveRepository> {
         val repo = FailingSaveRepository(accountRepo)
         return AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo)) to repo
@@ -278,6 +286,18 @@ class AccountListWarningTest {
         assertEquals(ActionOutcome.Failure("封存失敗，請重新操作。", retryable = true), outcome)
         assertFalse(outcome.closesArchiveDialog)
         assertFalse(accounts.get(a.id)!!.archived)
+    }
+
+    @Test
+    fun anAccountThatVanishesDuringTheArchiveKeepsTheDialogOpenWithTheArchiveMessage() {
+        val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
+        val repo = VanishingAccountRepository(accountRepo)
+        val vanishing = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
+
+        val outcome = vanishing.archive(a.id)
+
+        assertEquals(ActionOutcome.Failure("封存失敗，請重新操作。", retryable = true), outcome)
+        assertFalse(outcome.closesArchiveDialog)
     }
 
     @Test
