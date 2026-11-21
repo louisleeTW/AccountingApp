@@ -17,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import com.accountingapp.presentation.UserMessage
+import com.accountingapp.presentation.nextMessage
 
 private enum class Tab(val label: String) { Home("首頁"), Accounts("帳戶"), Categories("分類"), Month("月份") }
 
@@ -31,13 +33,13 @@ fun AppRoot(app: AppContainer) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
     var reload by remember { mutableStateOf(0) }
-    var message by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var message by remember { mutableStateOf<UserMessage?>(null) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(message) {
-        message?.let { snackbar.showSnackbar(it.first) }
+        message?.let { snackbar.showSnackbar(it.text) }
     }
-    fun say(text: String, error: Boolean) { message = text to error }
+    fun say(text: String, error: Boolean) { message = nextMessage(message, text, error) }
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
