@@ -98,9 +98,14 @@ import com.accountingapp.app.theme.DialogButtonSize
 import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.FieldLayout
+import com.accountingapp.app.theme.HintBlockStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_LAYOUT
+import com.accountingapp.app.theme.TEAL_FINANCE_HINT_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
 import com.accountingapp.app.theme.tealFinanceTextFieldMinHeight
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
-import com.accountingapp.app.theme.tealFinanceFieldTextInset
 import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.PickForm
@@ -181,6 +186,8 @@ private fun FieldFrame(
     counter: String? = null,
     /** The label takes the accent colour while the field has focus (the dialog frames draw it so). */
     accentLabelWhenFocused: Boolean = false,
+    /** The space above the label and the left of the message line; the budget dialog frame gives its own. */
+    layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -197,7 +204,7 @@ private fun FieldFrame(
                 .heightIn(min = minHeight)
                 .border(if (error != null || focused) 2.dp else 1.dp, borderColor, shape)
                 // The label starts 9 below the box top (10 with an error) and the value line follows it (frames 24:875, 52:263).
-                .padding(horizontal = 16.dp, vertical = tealFinanceFieldTextInset(hasError = error != null)),
+                .padding(horizontal = 16.dp, vertical = layout.textInset(hasError = error != null)),
             Arrangement.spacedBy(8.dp),
             Alignment.CenterVertically,
         ) {
@@ -214,7 +221,7 @@ private fun FieldFrame(
             if (trailing != null) DrawnControlSizes { trailing() }
         }
         if (message != null || counter != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = layout.messageInset), Arrangement.spacedBy(8.dp)) {
                 Text(
                     message.orEmpty(),
                     Modifier.weight(1f).lineBox(TEAL_FINANCE_FIELD_MESSAGE_LINE),
@@ -252,6 +259,8 @@ fun FormTextField(
     counter: String? = null,
     /** The label takes the accent colour while the field has focus (the field of a dialog). */
     accentLabelWhenFocused: Boolean = false,
+    /** Box inset and message position of the frame of the form or dialog that draws the field. */
+    layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -277,11 +286,12 @@ fun FormTextField(
                 helper = helper,
                 helperWarning = false,
                 focused = focused,
-                minHeight = tealFinanceTextFieldMinHeight(singleLine),
+                minHeight = tealFinanceTextFieldMinHeight(singleLine, layout),
                 shape = shape,
                 alpha = 1f,
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
+                layout = layout,
             ) {
                 // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
                 Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
@@ -615,10 +625,12 @@ fun FormButtonRow(
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
     disabledSave: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+    /** Space between the buttons; the record edit form draws 8 with its three buttons (frames 36:772, 36:839). */
+    buttonGap: Dp = TEAL_FINANCE_FORM_BUTTON_GAP,
 ) {
     // The drawn buttons are 40 high and end 16 above the page bottom (frames 24:862, 52:269); the touch target is still 48.
     DrawnControlSizes {
-        Row(Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING), Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING), Arrangement.spacedBy(buttonGap)) {
             if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
             FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
             SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
@@ -636,6 +648,8 @@ fun SaveButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     disabledStyle: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+    /** Padding inside the button; the budget dialog frame draws 16 on each side (60 wide). */
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
 ) {
     val disabled = tealFinanceDisabledSaveColors(MaterialTheme.colorScheme, disabledStyle)
     Button(
@@ -643,6 +657,7 @@ fun SaveButton(
         onClick = { if (look.takesTap) onClick() },
         modifier = modifier,
         colors = ButtonDefaults.buttonColors(disabledContainerColor = disabled.container, disabledContentColor = disabled.content),
+        contentPadding = contentPadding,
     ) { Text("儲存") }
 }
 
@@ -691,7 +706,7 @@ fun OptionSheet(
                 style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
                 color = scheme.onSurface,
             )
-            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP)) {
                 items(options, key = { it.first }) { (id, text) ->
                     val selected = id == selectedId
                     Row(
@@ -770,15 +785,28 @@ fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Uni
  * The link is 12sp Regular, or 14sp Medium when [emphasizedLink] is set (the record form frames).
  */
 @Composable
-fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, emphasizedLink: Boolean = false, field: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+fun FieldWithHint(
+    hint: String?,
+    linkLabel: String,
+    onLink: () -> Unit,
+    emphasizedLink: Boolean = false,
+    /** Line boxes of the hint and the link; null keeps the text height of each line (the recurring rule form frames). */
+    block: HintBlockStyle? = null,
+    field: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_HINT_GAP)) {
         field()
         if (hint != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = tealFinanceHintTextColor(MaterialTheme.colorScheme))
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(block?.gap ?: 0.dp)) {
+                Text(
+                    hint,
+                    if (block != null) Modifier.lineBox(block.hintLine) else Modifier,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tealFinanceHintTextColor(MaterialTheme.colorScheme),
+                )
                 Text(
                     linkLabel,
-                    Modifier.clickable(role = Role.Button, onClick = onLink),
+                    (if (block != null) Modifier.lineBox(block.linkLine) else Modifier).clickable(role = Role.Button, onClick = onLink),
                     style = tealFinanceHintLinkStyle(MaterialTheme.typography, emphasizedLink),
                     color = MaterialTheme.colorScheme.primary,
                     textDecoration = TextDecoration.Underline,

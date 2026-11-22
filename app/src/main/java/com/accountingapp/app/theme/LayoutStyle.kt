@@ -76,11 +76,34 @@ val TEAL_FINANCE_FIELD_MESSAGE_GAP: Dp = 4.dp
  * Space above and below the text group inside a field box: 9 (frame 24:875), and 10 with an error, where the 2 dp border lies one
  * more dp outside the 60 high box (frame 24:921, nodes 24:930, 24:950). Focus keeps 9: the frames draw no focus state.
  */
-fun tealFinanceFieldTextInset(hasError: Boolean): Dp = if (hasError) 10.dp else 9.dp
+fun tealFinanceFieldTextInset(hasError: Boolean): Dp = TEAL_FINANCE_FORM_FIELD_LAYOUT.textInset(hasError)
 
 /** Height of a one line field box: 60, and 62 with an error (frames 24:874, 24:921). */
-fun tealFinanceFieldBoxHeight(hasError: Boolean): Dp =
-    TEAL_FINANCE_FIELD_LABEL_LINE + TEAL_FINANCE_FIELD_VALUE_LINE + tealFinanceFieldTextInset(hasError) * 2
+fun tealFinanceFieldBoxHeight(hasError: Boolean): Dp = TEAL_FINANCE_FORM_FIELD_LAYOUT.boxHeight(hasError)
+
+/**
+ * The two values of a field that two frames draw differently: the space above the label and the left of the message line.
+ * [textInsetWithoutError] is 9 in the form frames; the budget dialog frame (19:474) draws its field with the 2 dp border,
+ * 10 above the label, with and without an error.
+ */
+class FieldLayout(val textInsetWithoutError: Dp, val messageInset: Dp) {
+    fun textInset(hasError: Boolean): Dp = if (hasError) TEAL_FINANCE_FIELD_TEXT_INSET_WITH_ERROR else textInsetWithoutError
+
+    /** Label line 18 + value line 24 + the inset above and below. */
+    fun boxHeight(hasError: Boolean): Dp =
+        TEAL_FINANCE_FIELD_LABEL_LINE + TEAL_FINANCE_FIELD_VALUE_LINE + textInset(hasError) * 2
+}
+
+val TEAL_FINANCE_FIELD_TEXT_INSET_WITH_ERROR: Dp = 10.dp
+
+/** Field of the form frames: inset 9 and the message line 16 right of the box left (frames 24:875, 24:913, 36:154). */
+val TEAL_FINANCE_FORM_FIELD_LAYOUT = FieldLayout(textInsetWithoutError = 9.dp, messageInset = 16.dp)
+
+/** Field of the set budget dialog: box 62 (frame 19:474), the message line at the box left and 264 wide (frame 19:585). */
+val TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT = FieldLayout(textInsetWithoutError = 10.dp, messageInset = 0.dp)
+
+/** Space between the fields of the record form (frames 36:2 to 36:57). */
+val TEAL_FINANCE_FORM_FIELD_GAP: Dp = 16.dp
 
 // Account card (frames 24:15, 24:166).
 
@@ -161,8 +184,8 @@ const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = true
 val TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT: Dp = 96.dp
 
 /** Minimum height of a text field box: 60 for a one line field, 96 for the multi line note box of the record form. */
-fun tealFinanceTextFieldMinHeight(singleLine: Boolean): Dp =
-    if (singleLine) tealFinanceFieldBoxHeight(hasError = false) else TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT
+fun tealFinanceTextFieldMinHeight(singleLine: Boolean, layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT): Dp =
+    if (singleLine) layout.boxHeight(hasError = false) else TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT
 
 // Rule card (frames 39:14, 40:53): content at x 17, y 13 (the 1 dp border and 12), rows 4 apart.
 
@@ -233,3 +256,105 @@ val TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL: Dp = 25.dp
 
 /** Vertical padding of the message card of the other lists (32, no frame value read). */
 val TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL: Dp = 32.dp
+
+// Record form, its sheet and dialogs, budget dialog (QA round 4, part E2).
+
+/** Gap of the three buttons of the record edit form (frames 36:772, 36:839); the two buttons of a new record keep 12. */
+val TEAL_FINANCE_FORM_BUTTON_GAP: Dp = 12.dp
+val TEAL_FINANCE_FORM_BUTTON_GAP_WITH_DELETE: Dp = 8.dp
+
+fun tealFinanceFormButtonGap(hasDelete: Boolean): Dp =
+    if (hasDelete) TEAL_FINANCE_FORM_BUTTON_GAP_WITH_DELETE else TEAL_FINANCE_FORM_BUTTON_GAP
+
+/**
+ * Chip 週期 after the title of the record edit form (frame 36:784): 62 x 24, radius 12, the icon 16 at x 8 and y 4, the text line 18
+ * at x 28 and y 3, 10 on the right of a two character text of 24.
+ */
+val TEAL_FINANCE_RECURRING_MARK_HEIGHT: Dp = 24.dp
+val TEAL_FINANCE_RECURRING_MARK_RADIUS: Dp = 12.dp
+val TEAL_FINANCE_RECURRING_MARK_ICON: Dp = 16.dp
+val TEAL_FINANCE_RECURRING_MARK_GAP: Dp = 4.dp
+val TEAL_FINANCE_RECURRING_MARK_PADDING_START: Dp = 8.dp
+val TEAL_FINANCE_RECURRING_MARK_PADDING_END: Dp = 10.dp
+val TEAL_FINANCE_RECURRING_MARK_LINE: Dp = 18.dp
+val TEAL_FINANCE_RECURRING_MARK_LINE_OFFSET: Dp = 3.dp
+
+/** Width of the chip for a label [textWidth] wide: 62 for 週期 (two characters of 12sp, 24). */
+fun tealFinanceRecurringMarkWidth(textWidth: Dp): Dp =
+    TEAL_FINANCE_RECURRING_MARK_PADDING_START + TEAL_FINANCE_RECURRING_MARK_ICON + TEAL_FINANCE_RECURRING_MARK_GAP + textWidth +
+        TEAL_FINANCE_RECURRING_MARK_PADDING_END
+
+/**
+ * Hint block under an empty pick field of the record form (frames 36:353, 36:424): the hint line 18, 2 apart from the link line 21
+ * (the link node is at y 20 of the 41 high block). The recurring rule form draws its own block (frame 49:1623) and gets none.
+ */
+class HintBlockStyle(val hintLine: Dp, val gap: Dp, val linkLine: Dp) {
+    val height: Dp get() = hintLine + gap + linkLine
+
+    /** Top of the link line below the top of the block. */
+    val linkTop: Dp get() = hintLine + gap
+}
+
+val TEAL_FINANCE_RECORD_HINT_BLOCK = HintBlockStyle(hintLine = 18.dp, gap = 2.dp, linkLine = 21.dp)
+
+/** Gap between a field box and its hint block (frames 36:346, 49:1557). */
+val TEAL_FINANCE_HINT_GAP: Dp = 4.dp
+
+// Dialog buttons of the record form and the budget dialog. A label of 14sp is 14 wide per character.
+
+/** Buttons with two characters, 60 x 40: the label 28 and 16 on each side (frames 36:913, 36:915, 36:982, 36:984, 19:481, 19:483). */
+val TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS = DialogButtonSize(
+    cancelMinWidth = 60.dp,
+    cancelPadding = 16.dp,
+    confirmMinWidth = 60.dp,
+    confirmPadding = 16.dp,
+)
+
+/** Buttons with four characters, 88 x 40: the label 56 and 16 on each side (frames 36:713, 36:715, 58:75, 58:77). */
+val TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS = DialogButtonSize(
+    cancelMinWidth = 88.dp,
+    cancelPadding = 16.dp,
+    confirmMinWidth = 88.dp,
+    confirmPadding = 16.dp,
+)
+
+/** 不設限 of the budget dialog, 76 x 40 (frames 19:478, 19:587): the label 42 and 17 on each side (the 1 dp border and 16). */
+val TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH: Dp = 76.dp
+val TEAL_FINANCE_UNLIMITED_BUTTON_PADDING: Dp = 17.dp
+
+fun tealFinanceUnlimitedButtonWidth(textWidth: Dp): Dp =
+    maxOf(TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH, textWidth + TEAL_FINANCE_UNLIMITED_BUTTON_PADDING * 2)
+
+// Boxes of the affected accounts in the minimum balance dialog (frames 36:700, 58:68, 58:79, 58:85).
+
+/** Space between the box edge and its content: 13 (the 1 dp border and 12); the border is drawn inside the box. */
+val TEAL_FINANCE_MINIMUM_LINE_PADDING: Dp = 13.dp
+
+/** Icon 24 at the top left of the box; the text lines are 21 high (node 36:705: 42 for two lines); 8 between boxes. */
+val TEAL_FINANCE_MINIMUM_LINE_ICON: Dp = 24.dp
+val TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE: Dp = 21.dp
+val TEAL_FINANCE_MINIMUM_LIST_GAP: Dp = 8.dp
+
+/** Height of a box whose text has [textLines] lines: 68 for two. */
+fun tealFinanceMinimumLineHeight(textLines: Int): Dp =
+    maxOf(TEAL_FINANCE_MINIMUM_LINE_ICON, TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE * textLines) + TEAL_FINANCE_MINIMUM_LINE_PADDING * 2
+
+/** Height of the list of boxes, one entry per box with its number of text lines: 144 for two boxes of two lines. */
+fun tealFinanceMinimumListHeight(textLines: List<Int>): Dp =
+    textLines.fold(0.dp) { sum, lines -> sum + tealFinanceMinimumLineHeight(lines) } +
+        TEAL_FINANCE_MINIMUM_LIST_GAP * (textLines.size - 1).coerceAtLeast(0)
+
+// Set budget dialog (frames 19:470, 19:578).
+
+/** Subtitle line 24 under the title and the scope note 套用範圍說明 line 18 under the field. */
+val TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE: Dp = 24.dp
+val TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE: Dp = 18.dp
+
+/** Height of the dialog: 286, and 308 with the message line under the field. */
+fun tealFinanceBudgetDialogHeight(hasError: Boolean): Dp {
+    val field = TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT.boxHeight(hasError) +
+        if (hasError) TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE else 0.dp
+    return TEAL_FINANCE_DIALOG_PADDING * 2 + TEAL_FINANCE_DIALOG_TITLE_LINE + TEAL_FINANCE_DIALOG_GAP +
+        TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE + TEAL_FINANCE_DIALOG_GAP + field + TEAL_FINANCE_DIALOG_GAP +
+        TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE + TEAL_FINANCE_DIALOG_GAP + TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
+}

@@ -40,6 +40,20 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_CARD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_REMAINING_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_SUMMARY_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_TITLE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_VALUE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_UNLIMITED_BUTTON_PADDING
+import com.accountingapp.app.theme.lineBox
+import androidx.compose.foundation.layout.widthIn
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -283,8 +297,8 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
         border = BorderStroke(TEAL_FINANCE_BUDGET_CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
     ) {
         // The frame puts the content 17 from the card edge (border 1 + padding 16): the bar track is 324 wide in 358.
-        Column(Modifier.fillMaxWidth().padding(TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_BUDGET_CARD_GAP)) {
+            Text(row.name, Modifier.lineBox(TEAL_FINANCE_BUDGET_TITLE_LINE), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 SummaryColumn("預算", row.budgetText, if (row.progress == null) muted else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
                 SummaryColumn("已用金額", row.usedText, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
@@ -307,10 +321,12 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
 
 @Composable
 private fun SummaryColumn(label: String, value: String, valueColor: Color, modifier: Modifier, large: Boolean = false) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SecondaryText(label)
+    // Label box 18 and value box 24 (27 for the remaining amount) for any text (frames 19:46 to 19:54).
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_BUDGET_SUMMARY_GAP)) {
+        SecondaryText(label, Modifier.lineBox(TEAL_FINANCE_BUDGET_LABEL_LINE))
         Text(
             value,
+            Modifier.lineBox(if (large) TEAL_FINANCE_BUDGET_REMAINING_LINE else TEAL_FINANCE_BUDGET_VALUE_LINE),
             style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
             color = valueColor,
@@ -346,18 +362,41 @@ private fun BudgetDialogView(
         savingLayer = LayerKind.BudgetDialog,
         onDismiss = onCancel,
         actions = {
+            // 不設限 76 (label 42, 17 on each side with the border), 取消 and 儲存 60 (label 28, 16 on each side), as frame 19:477 draws them;
+            // the spacer between 不設限 and 取消 takes what is left (44) so the gap is 60.
+            val two = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
             OutlinedButton(
                 enabled = !saving,
                 onClick = onUnlimited,
+                modifier = Modifier.widthIn(min = TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(MaterialTheme.colorScheme)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                contentPadding = PaddingValues(
+                    horizontal = TEAL_FINANCE_UNLIMITED_BUTTON_PADDING,
+                    vertical = ButtonDefaults.ContentPadding.calculateTopPadding(),
+                ),
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
-            TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
-            SaveButton(dialogState.saveButton, onSave)
+            TextButton(
+                enabled = !saving,
+                onClick = onCancel,
+                modifier = Modifier.widthIn(min = two.cancelMinWidth),
+                contentPadding = PaddingValues(horizontal = two.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
+            ) { Text("取消") }
+            SaveButton(
+                dialogState.saveButton,
+                onSave,
+                Modifier.widthIn(min = two.confirmMinWidth),
+                contentPadding = PaddingValues(horizontal = two.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
+            )
         },
     ) {
-        Text(dialogState.dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(
+            dialogState.dialog.subjectText,
+            Modifier.lineBox(TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE),
+            style = MaterialTheme.typography.bodyLarge,
+            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        )
         FormTextField(
             value = dialogState.text,
             onValueChange = onEdit,
@@ -367,7 +406,8 @@ private fun BudgetDialogView(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             emptyDisplay = dialogState.emptyDisplay,
             accentLabelWhenFocused = true,
+            layout = TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT,
         )
-        SecondaryText(dialogState.dialog.scopeNote)
+        SecondaryText(dialogState.dialog.scopeNote, Modifier.lineBox(TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE))
     }
 }

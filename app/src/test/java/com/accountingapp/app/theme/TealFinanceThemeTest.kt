@@ -892,4 +892,189 @@ class TealFinanceThemeTest {
         assertEquals(71.dp, TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_RULE_VALUE_ROW)
         assertEquals(32.dp, TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL)
     }
+
+    // Record form, its sheet and dialogs, budget page and budget dialog (QA round 4, part E2)
+
+    @Test
+    fun theRecurringMarkOfTheRecordFormIsAChip62By24WithFillAccentAt016AndRadius12() {
+        // Frame 36:784: icon 16 at x 8, text 24 wide (two characters of 12sp) at x 28, 10 left on the right side.
+        assertEquals(62.dp, tealFinanceRecurringMarkWidth(textWidth = 24.dp))
+        assertEquals(28.dp, TEAL_FINANCE_RECURRING_MARK_PADDING_START + TEAL_FINANCE_RECURRING_MARK_ICON + TEAL_FINANCE_RECURRING_MARK_GAP)
+        assertEquals(24.dp, TEAL_FINANCE_RECURRING_MARK_HEIGHT)
+        assertEquals(24.dp, TEAL_FINANCE_RECURRING_MARK_LINE + TEAL_FINANCE_RECURRING_MARK_LINE_OFFSET * 2)
+        assertEquals(12.dp, TEAL_FINANCE_RECURRING_MARK_RADIUS)
+        assertEquals(TealFinanceTypography.labelMedium.lineHeight, TEAL_FINANCE_RECURRING_MARK_LINE.value.sp)
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+            assertEquals(scheme.primary.copy(alpha = 0.16f), tealFinanceRecurringMarkFill(scheme))
+        }
+        assertEquals(Color(0xFF00796B).copy(alpha = 0.16f), tealFinanceRecurringMarkFill(tealFinanceColorScheme(dark = false)))
+    }
+
+    @Test
+    fun theOptionRowsOfTheSheetAre56HighWithAGapOf8SoThePitchIs64() {
+        assertEquals(8.dp, TEAL_FINANCE_SHEET_OPTION_GAP)
+        assertEquals(64.dp, tealFinanceSheetOptionPitch())
+        // Title top 32 + line 30 + 8 below it: the first option starts at 70, the second at 134 (frames 36:632, 36:634).
+        val first = TEAL_FINANCE_SHEET_TITLE_TOP + 30.dp + 8.dp
+        assertEquals(70.dp, first)
+        assertEquals(134.dp, first + tealFinanceSheetOptionPitch())
+    }
+
+    @Test
+    fun theDialogButtonsOfTheRecordFormAndTheBudgetDialogAreTheWidthsOfTheirFrames() {
+        // Two characters of 14sp are 28 wide, three 42, four 56.
+        val two = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+        assertEquals(60.dp, two.cancelWidth(28.dp))
+        assertEquals(60.dp, two.confirmWidth(28.dp))
+        val four = TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+        assertEquals(88.dp, four.cancelWidth(56.dp))
+        assertEquals(88.dp, four.confirmWidth(56.dp))
+        assertEquals(76.dp, tealFinanceUnlimitedButtonWidth(textWidth = 42.dp))
+        assertEquals(17.dp, TEAL_FINANCE_UNLIMITED_BUTTON_PADDING)
+        // The recurring rule dialogs and the account dialogs keep their own values.
+        assertEquals(60.dp, TEAL_FINANCE_RECURRING_DIALOG_BUTTONS.confirmWidth(28.dp))
+        assertEquals(52.dp, TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS.cancelWidth(28.dp))
+    }
+
+    @Test
+    fun theButtonRowOfTheBudgetDialogHasTheGap60BetweenUnlimitedAndCancel() {
+        // Frame 19:477: 264 wide row, 不設限 76, spacer 44, 取消 60, 儲存 60, 8 between neighbours.
+        val row = 264.dp
+        val buttons = tealFinanceUnlimitedButtonWidth(42.dp) + TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS.cancelWidth(28.dp) +
+            TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS.confirmWidth(28.dp)
+        val spacer = row - buttons - TEAL_FINANCE_DIALOG_BUTTON_GAP * 3
+        assertEquals(44.dp, spacer)
+        assertEquals(60.dp, spacer + TEAL_FINANCE_DIALOG_BUTTON_GAP * 2)
+        assertEquals(136.dp, tealFinanceUnlimitedButtonWidth(42.dp) + spacer + TEAL_FINANCE_DIALOG_BUTTON_GAP * 2)
+    }
+
+    @Test
+    fun anAffectedAccountBoxOfTheMinimumBalanceDialogIs68HighForTwoLinesAndTheListOfTwoIs144() {
+        // Frames 36:700, 58:68, 58:79, 58:85: padding 13 (the 1 dp border and 12), two text lines of 21, 8 between boxes.
+        assertEquals(13.dp, TEAL_FINANCE_MINIMUM_LINE_PADDING)
+        assertEquals(68.dp, tealFinanceMinimumLineHeight(textLines = 2))
+        assertEquals(144.dp, tealFinanceMinimumListHeight(listOf(2, 2)))
+        assertEquals(68.dp, tealFinanceMinimumListHeight(listOf(2)))
+        assertEquals(8.dp, TEAL_FINANCE_MINIMUM_LIST_GAP)
+        // A box with one text line is as high as its icon allows (24 + 26).
+        assertEquals(50.dp, tealFinanceMinimumLineHeight(textLines = 1))
+        assertEquals(TealFinanceTypography.labelLarge.lineHeight, TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE.value.sp)
+        val style = tealFinanceMinimumLineTextStyle(TealFinanceTypography)
+        assertEquals(LineHeightStyle.Trim.None, style.lineHeightStyle?.trim)
+        assertEquals(LineHeightStyle.Alignment.Center, style.lineHeightStyle?.alignment)
+    }
+
+    @Test
+    fun theMinimumBalanceDialogIs282HighForOneAccountAnd358ForTwo() {
+        // The body has two lines of 24 (frames 36:711, 58:...); 16 between body, list and buttons.
+        val one = tealFinanceDialogHeight(bodyLines = 2) + TEAL_FINANCE_DIALOG_GAP + tealFinanceMinimumListHeight(listOf(2))
+        val two = tealFinanceDialogHeight(bodyLines = 2) + TEAL_FINANCE_DIALOG_GAP + tealFinanceMinimumListHeight(listOf(2, 2))
+        assertEquals(282.dp, one)
+        assertEquals(358.dp, two)
+    }
+
+    @Test
+    fun theButtonRowOfTheRecordFormHasAGapOf8WithTheDeleteButtonAnd12WithoutIt() {
+        assertEquals(8.dp, tealFinanceFormButtonGap(hasDelete = true))
+        assertEquals(12.dp, tealFinanceFormButtonGap(hasDelete = false))
+        assertEquals(12.dp, TEAL_FINANCE_FORM_BUTTON_GAP)
+    }
+
+    @Test
+    fun theHintBlockOfTheRecordFormIs41HighWithTheLinkTextBoxAt24BelowTheInputAndTheNextFieldAt61() {
+        // Frames 36:346, 36:353: hint line 18 at y 0, link line 21 at y 20 of the 41 high block, 4 below the input box.
+        val block = TEAL_FINANCE_RECORD_HINT_BLOCK
+        assertEquals(41.dp, block.height)
+        assertEquals(20.dp, block.linkTop)
+        assertEquals(24.dp, TEAL_FINANCE_HINT_GAP + block.linkTop)
+        assertEquals(61.dp, TEAL_FINANCE_HINT_GAP + block.height + TEAL_FINANCE_FORM_FIELD_GAP)
+        assertEquals(TealFinanceTypography.bodySmall.lineHeight, block.hintLine.value.sp)
+        assertEquals(TealFinanceTypography.labelLarge.lineHeight, block.linkLine.value.sp)
+        // The recurring rule form draws its own block (frame 49:1623: both lines 18, no gap): it is not given this style.
+        assertEquals(36.dp, 18.dp + 18.dp)
+    }
+
+    @Test
+    fun theBudgetDialogFieldIs62HighWithTheMessageAtTheFieldLeftAndTheOtherFormsKeepTheirOwnBox() {
+        val dialog = TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT
+        assertEquals(10.dp, dialog.textInset(hasError = false))
+        assertEquals(62.dp, dialog.boxHeight(hasError = false))
+        assertEquals(62.dp, dialog.boxHeight(hasError = true))
+        assertEquals(0.dp, dialog.messageInset)
+        assertEquals(84.dp, dialog.boxHeight(hasError = true) + TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE)
+        val form = TEAL_FINANCE_FORM_FIELD_LAYOUT
+        assertEquals(60.dp, form.boxHeight(hasError = false))
+        assertEquals(62.dp, form.boxHeight(hasError = true))
+        assertEquals(16.dp, form.messageInset)
+        assertEquals(60.dp, tealFinanceTextFieldMinHeight(singleLine = true))
+        assertEquals(62.dp, tealFinanceTextFieldMinHeight(singleLine = true, layout = dialog))
+        assertEquals(96.dp, tealFinanceTextFieldMinHeight(singleLine = false))
+    }
+
+    @Test
+    fun theBudgetDialogIs286HighAndAddsTheMessageLineToBecome308() {
+        // Frames 19:470, 54:443, 54:552, 19:687 (286) and 19:578 (308); the note line 套用範圍說明 is at 188 and at 210.
+        assertEquals(286.dp, tealFinanceBudgetDialogHeight(hasError = false))
+        assertEquals(308.dp, tealFinanceBudgetDialogHeight(hasError = true))
+        val top = TEAL_FINANCE_DIALOG_PADDING + TEAL_FINANCE_DIALOG_TITLE_LINE + TEAL_FINANCE_DIALOG_GAP
+        assertEquals(70.dp, top)
+        val field = top + TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE + TEAL_FINANCE_DIALOG_GAP
+        assertEquals(110.dp, field)
+        val noteWithoutError = field + TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT.boxHeight(false) + TEAL_FINANCE_DIALOG_GAP
+        val noteWithError = field + TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT.boxHeight(true) +
+            TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE + TEAL_FINANCE_DIALOG_GAP
+        assertEquals(188.dp, noteWithoutError)
+        assertEquals(210.dp, noteWithError)
+        assertEquals(176.dp, field + 62.dp + TEAL_FINANCE_FIELD_MESSAGE_GAP)
+        assertEquals(TealFinanceTypography.bodyLarge.lineHeight, TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE.value.sp)
+        assertEquals(TealFinanceTypography.bodySmall.lineHeight, TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE.value.sp)
+    }
+
+    @Test
+    fun everyDialogWithAButtonRowHas24BelowTheButtonsAndTheHeightOfItsFrame() {
+        // Shared container (QA round 4, part E1): 24 padding, gaps of 16, buttons 40. The heights of the frames of part E2:
+        assertEquals(174.dp, tealFinanceDialogHeight(bodyLines = 1)) // 36:978 discard
+        assertEquals(198.dp, tealFinanceDialogHeight(bodyLines = 2)) // 36:909 delete
+        assertEquals(24.dp, TEAL_FINANCE_DIALOG_PADDING)
+        assertEquals(16.dp, TEAL_FINANCE_DIALOG_GAP)
+        assertEquals(40.dp, TEAL_FINANCE_DIALOG_BUTTON_HEIGHT)
+    }
+
+    @Test
+    fun theNoteBlockOfTheRecordFormIs118HighWithACounterLineOf18() {
+        // Frames 36:50, 36:55: box 96, gap 4, counter line 18.
+        assertEquals(18.dp, TEAL_FINANCE_FIELD_MESSAGE_LINE)
+        assertEquals(118.dp, tealFinanceTextFieldMinHeight(singleLine = false) + TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE)
+    }
+
+    @Test
+    fun theDateAndAmountFieldsOfTheRecordFormHaveTheLabel9BelowTheBoxTopAndAValueLineOf24() {
+        // Frames 36:27, 36:28.
+        assertEquals(9.dp, tealFinanceFieldTextInset(hasError = false))
+        assertEquals(24.dp, TEAL_FINANCE_FIELD_VALUE_LINE)
+        assertEquals(84.dp, tealFinanceFieldBoxHeight(true) + TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE) // 36:152
+    }
+
+    @Test
+    fun aBudgetCardIs137HighWithTheBarAnd117WithoutItAndTheSummaryBlockIs47() {
+        // Frames 19:43, 19:57: content at 17; title 24; 12; summary 47 (label 18, gap 2, value 24 or 27); 12; bar 8.
+        assertEquals(47.dp, tealFinanceBudgetSummaryHeight())
+        assertEquals(137.dp, tealFinanceBudgetCardHeight(hasBar = true))
+        assertEquals(117.dp, tealFinanceBudgetCardHeight(hasBar = false))
+        assertEquals(53.dp, TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET + TEAL_FINANCE_BUDGET_TITLE_LINE + TEAL_FINANCE_BUDGET_CARD_GAP) // summary top 19:45
+        assertEquals(112.dp, TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET + TEAL_FINANCE_BUDGET_TITLE_LINE + TEAL_FINANCE_BUDGET_CARD_GAP +
+            tealFinanceBudgetSummaryHeight() + TEAL_FINANCE_BUDGET_CARD_GAP) // bar top 19:55
+    }
+
+    @Test
+    fun theValueBoxesOfABudgetCardAre24And27HighAndTheLabelBoxIs18() {
+        assertEquals(24.dp, TEAL_FINANCE_BUDGET_VALUE_LINE)
+        assertEquals(27.dp, TEAL_FINANCE_BUDGET_REMAINING_LINE)
+        assertEquals(18.dp, TEAL_FINANCE_BUDGET_LABEL_LINE)
+        assertEquals(TealFinanceTypography.bodyLarge.lineHeight, TEAL_FINANCE_BUDGET_VALUE_LINE.value.sp)
+        assertEquals(TealFinanceTypography.titleMedium.lineHeight, TEAL_FINANCE_BUDGET_REMAINING_LINE.value.sp)
+        assertEquals(TealFinanceTypography.bodySmall.lineHeight, TEAL_FINANCE_BUDGET_LABEL_LINE.value.sp)
+        assertEquals(TealFinanceTypography.titleSmall.lineHeight, TEAL_FINANCE_BUDGET_TITLE_LINE.value.sp)
+    }
 }

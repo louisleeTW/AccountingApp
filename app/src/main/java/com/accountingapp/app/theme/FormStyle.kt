@@ -189,6 +189,11 @@ val TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE: Dp =
 /** Height of an option row of a bottom sheet (nodes 36:632, 36:634, 36:638). */
 val TEAL_FINANCE_SHEET_OPTION_HEIGHT: Dp = 56.dp
 
+/** Gap between two option rows of a bottom sheet: 8, so the pitch is 64 (nodes 36:632, 36:634, 36:638). */
+val TEAL_FINANCE_SHEET_OPTION_GAP: Dp = 8.dp
+
+fun tealFinanceSheetOptionPitch(): Dp = TEAL_FINANCE_SHEET_OPTION_HEIGHT + TEAL_FINANCE_SHEET_OPTION_GAP
+
 /** Text of an option row: 16 Regular, and 16 Medium for the selected option (node 36:635). */
 fun tealFinanceSheetOptionTextStyle(typography: Typography, selected: Boolean): TextStyle =
     if (selected) typography.bodyLarge.copy(fontWeight = FontWeight.Medium) else typography.bodyLarge
@@ -257,8 +262,15 @@ fun tealFinanceDialogButtonColors(scheme: ColorScheme, busy: Boolean, style: Bus
 /** Fill of a line box of the minimum balance dialog: the `warning` color at 0.12, over the whole box (node 36:701). */
 fun tealFinanceMinimumLineFill(warning: Color): Color = warning.copy(alpha = 0.12f)
 
-/** Text of a line of the minimum balance dialog: 14 Medium, in the name, balance and limit parts alike (node 36:705). */
-fun tealFinanceMinimumLineTextStyle(typography: Typography): TextStyle = typography.labelLarge
+/**
+ * Text of a line of the minimum balance dialog: 14 Medium, in the name, balance and limit parts alike (node 36:705), every line at
+ * its whole line height of 21 (two lines are 42).
+ */
+fun tealFinanceMinimumLineTextStyle(typography: Typography): TextStyle =
+    typography.labelLarge.copy(lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
+
+/** Fill of the chip 週期 after the title of the record edit form: the accent colour at 0.16 (node 36:785). */
+fun tealFinanceRecurringMarkFill(scheme: ColorScheme): Color = scheme.primary.copy(alpha = 0.16f)
 
 /** Gap between the warning icon and the text of a line (node 36:700). */
 val TEAL_FINANCE_MINIMUM_LINE_GAP: Dp = 12.dp

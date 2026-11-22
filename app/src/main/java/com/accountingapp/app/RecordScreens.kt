@@ -14,6 +14,24 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
 import com.accountingapp.app.theme.exactLineBox
+import com.accountingapp.app.theme.lineBox
+import androidx.compose.foundation.layout.widthIn
+import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_HINT_BLOCK
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_ICON
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_RADIUS
+import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import com.accountingapp.app.theme.tealFinanceFormButtonGap
+import com.accountingapp.app.theme.tealFinanceRecurringMarkFill
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
@@ -49,6 +67,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.background
@@ -257,6 +276,7 @@ fun TransactionFormScreen(
                     saveLook = v.saveButton,
                     onSave = ::save,
                     onDelete = if (v.showsDelete) ({ if (m.tapDelete()) changed() }) else null,
+                    buttonGap = tealFinanceFormButtonGap(hasDelete = v.showsDelete),
                 )
             }
         }
@@ -271,6 +291,7 @@ fun TransactionFormScreen(
                 confirmLabel = RecordFormModel.DISCARD_CONFIRM_LABEL,
                 onCancel = { m.cancelDiscard(); changed() },
                 onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
+                buttons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS,
             )
         }
         v.minimumDialog?.let { dialog ->
@@ -286,13 +307,29 @@ fun TransactionFormScreen(
     }
 }
 
-/** The recurring mark after the title of the top bar: the `repeat` icon and 週期, a label that cannot be pressed. */
+/**
+ * The recurring mark after the title of the top bar (frame 36:784): a chip 62 x 24 with the accent colour at 0.16 and radius 12,
+ * holding the `repeat` icon (16) and 週期; a label that cannot be pressed.
+ */
 @Composable
 private fun RecurringMark() {
     val accent = MaterialTheme.colorScheme.primary
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(14.dp), tint = accent)
-        Text(RecordFormModel.RECURRING_MARK_LABEL, style = MaterialTheme.typography.labelMedium, color = accent)
+    Row(
+        Modifier
+            .height(TEAL_FINANCE_RECURRING_MARK_HEIGHT)
+            .clip(RoundedCornerShape(TEAL_FINANCE_RECURRING_MARK_RADIUS))
+            .background(tealFinanceRecurringMarkFill(MaterialTheme.colorScheme))
+            .padding(start = TEAL_FINANCE_RECURRING_MARK_PADDING_START, end = TEAL_FINANCE_RECURRING_MARK_PADDING_END),
+        Arrangement.spacedBy(TEAL_FINANCE_RECURRING_MARK_GAP),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(TEAL_FINANCE_RECURRING_MARK_ICON), tint = accent)
+        Text(
+            RecordFormModel.RECURRING_MARK_LABEL,
+            Modifier.lineBox(TEAL_FINANCE_RECURRING_MARK_LINE),
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+        )
     }
 }
 
@@ -314,7 +351,7 @@ private fun RecordFormFields(
     fun pairs(options: List<RecordOption>) = options.map { it.id to it.label }
     val busy = view.saving
 
-    Column(modifier, Arrangement.spacedBy(16.dp)) {
+    Column(modifier, Arrangement.spacedBy(TEAL_FINANCE_FORM_FIELD_GAP)) {
         view.banner?.let { banner -> MessageBanner(banner.text, banner.retryLabel, onRetry) }
         RadioOptions(
             label = view.typeLabel,
@@ -342,7 +379,7 @@ private fun RecordFormFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             valueTransformation = ThousandsSeparatorTransformation,
         )
-        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true) {
+        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
             RecordOptionPicker(
                 label = view.accountLabel,
                 placeholder = view.accountPlaceholder,
@@ -355,7 +392,7 @@ private fun RecordFormFields(
             )
         }
         if (view.showsToAccount) {
-            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true) {
+            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
                 RecordOptionPicker(
                     label = view.toAccountLabel,
                     placeholder = view.toAccountPlaceholder,
@@ -369,7 +406,7 @@ private fun RecordFormFields(
             }
         }
         if (view.showsCategory) {
-            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true) {
+            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
                 RecordOptionPicker(
                     label = view.categoryLabel,
                     placeholder = view.categoryPlaceholder,
@@ -429,12 +466,22 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
         saving = false,
         onDismiss = onBack,
         actions = {
-            TextButton(onClick = onBack) { Text(dialog.backLabel) }
-            Button(onClick = onConfirm) { Text(dialog.confirmLabel) }
+            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side.
+            val size = TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+            TextButton(
+                onClick = onBack,
+                modifier = Modifier.widthIn(min = size.cancelMinWidth),
+                contentPadding = PaddingValues(horizontal = size.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
+            ) { Text(dialog.backLabel) }
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.widthIn(min = size.confirmMinWidth),
+                contentPadding = PaddingValues(horizontal = size.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
+            ) { Text(dialog.confirmLabel) }
         },
     ) {
-        Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LIST_GAP)) {
             dialog.lines.forEach { line ->
                 Row(
                     Modifier
@@ -442,7 +489,7 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
                         .clip(MaterialTheme.shapes.small)
                         .background(tealFinanceMinimumLineFill(warning))
                         .border(1.dp, warning, MaterialTheme.shapes.small)
-                        .padding(12.dp),
+                        .padding(TEAL_FINANCE_MINIMUM_LINE_PADDING), // 13: the border and 12 (frame 36:700)
                     Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LINE_GAP),
                     Alignment.Top,
                 ) {
@@ -472,11 +519,11 @@ private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, o
         savingLayer = LayerKind.DeleteRecordDialog,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel)
-            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm)
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
         },
     ) {
-        Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         dialog.error?.let { MessageBanner(it) }
     }
 }
