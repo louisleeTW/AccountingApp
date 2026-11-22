@@ -2,6 +2,9 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
@@ -26,6 +29,7 @@ import kotlin.test.assertTrue
 /** A rule store whose reads can be told to fail with a given exception. */
 private class ThrowingRuleRepository(private val inner: RecurringRuleRepository) : RecurringRuleRepository {
     var readFailure: Exception? = null
+    var writeFailure: Exception? = null
 
     override fun get(id: String): RecurringRule? {
         readFailure?.let { throw it }
@@ -37,13 +41,25 @@ private class ThrowingRuleRepository(private val inner: RecurringRuleRepository)
         return inner.getAll()
     }
 
-    override fun save(rule: RecurringRule) = inner.save(rule)
-    override fun delete(id: String) = inner.delete(id)
+    override fun save(rule: RecurringRule) {
+        writeFailure?.let { throw it }
+        inner.save(rule)
+    }
+
+    override fun delete(id: String) {
+        writeFailure?.let { throw it }
+        inner.delete(id)
+    }
+
     override fun saveAll(transactions: List<Transaction>, rules: List<RecurringRule>) = inner.saveAll(transactions, rules)
 }
 
 private class ThrowingBudgetRepository(private val inner: BudgetRepository) : BudgetRepository {
     var readFailure: Exception? = null
+    var writeFailure: Exception? = null
+
+    /** Runs after a save went through, so a test can break the next read (the name read after a save). */
+    var afterSave: (() -> Unit)? = null
 
     override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> {
         readFailure?.let { throw it }
@@ -55,7 +71,24 @@ private class ThrowingBudgetRepository(private val inner: BudgetRepository) : Bu
         return inner.settingsOfAll(kind)
     }
 
-    override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) = inner.save(target, month, setting)
+    override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
+        writeFailure?.let { throw it }
+        inner.save(target, month, setting)
+        afterSave?.invoke()
+    }
+}
+
+/** An account store whose reads can be told to fail with a given exception. */
+private class ThrowingAccountRepository(private val inner: AccountRepository) : AccountRepository {
+    var readFailure: Exception? = null
+
+    override fun get(id: String): Account? {
+        readFailure?.let { throw it }
+        return inner.get(id)
+    }
+
+    override fun getAll(): List<Account> = inner.getAll()
+    override fun save(account: Account) = inner.save(account)
 }
 
 /** Stage-2 home page logic (首頁總覽-首頁): the warning mark, the home body, and the catch-up coordinator. */
@@ -453,6 +486,86 @@ class HomeStage2Test {
         assertFailsWith<CancellationException> { model.load() }
     }
 
+    private val leftTheScreen get() = CancellationException("left the screen")
+
+    private fun recurringListWithOneRule(): Triple<RecurringListModel, ThrowingRuleRepository, String> {
+        val rules = ThrowingRuleRepository(fx.ruleRepo)
+        val service = com.accountingapp.domain.recurring.RecurringService(rules, fx.transactions, fx.accountRepo, fx.categoryRepo)
+        val id = fx.recurring.create(fx.expense(RecurringPeriod.MONTHLY, CalendarDate(2027, 3, 5)), fx.today).rule.id
+        val model = RecurringListModel(service, fx.accounts, fx.categories, today = { fx.today })
+        model.open()
+        model.load()
+        return Triple(model, rules, id)
+    }
+
+    @Test
+    fun aCancelledDeleteOfARecurringRuleIsThrownAgainNotShownAsADeleteFailure() {
+        val (model, rules, id) = recurringListWithOneRule()
+        model.tapDelete(id)
+        assertTrue(model.beginDelete())
+        rules.writeFailure = leftTheScreen
+
+        assertFailsWith<CancellationException> { model.confirmDelete() }
+    }
+
+    @Test
+    fun aCancelledPauseOfARecurringRuleIsThrownAgainNotShownAsAFailure() {
+        val (model, rules, id) = recurringListWithOneRule()
+        rules.writeFailure = leftTheScreen
+
+        assertFailsWith<CancellationException> { model.pause(id) }
+    }
+
+    @Test
+    fun aCancelledResumeOfARecurringRuleIsThrownAgainNotShownAsAFailure() {
+        val (model, rules, id) = recurringListWithOneRule()
+        fx.recurring.pause(id)
+        rules.writeFailure = leftTheScreen
+
+        assertFailsWith<CancellationException> { model.resume(id) }
+    }
+
+    private class BudgetFixture(val repo: ThrowingBudgetRepository, val accountRepo: ThrowingAccountRepository, val model: BudgetPageModel)
+
+    private fun budgetModelWithThrowingStores(): BudgetFixture {
+        val repo = ThrowingBudgetRepository(com.accountingapp.domain.budget.InMemoryBudgetRepository())
+        val accountRepo = ThrowingAccountRepository(fx.accountRepo)
+        val budgets = com.accountingapp.domain.budget.BudgetService(
+            repo, AccountService(accountRepo), fx.categories, fx.transactionRepo,
+        )
+        val model = BudgetPageModel(budgets, today = { fx.today })
+        model.open()
+        model.load()
+        return BudgetFixture(repo, accountRepo, model)
+    }
+
+    @Test
+    fun aCancelledReadWhileABudgetTapOpensItsDialogIsThrownAgainNotShownAsASaveFailure() {
+        val f = budgetModelWithThrowingStores()
+        f.repo.readFailure = leftTheScreen
+
+        assertFailsWith<CancellationException> { f.model.tapAccount(fx.bank.id) }
+    }
+
+    @Test
+    fun aCancelledBudgetSaveIsThrownAgainAndTheDialogStaysOpen() {
+        val f = budgetModelWithThrowingStores()
+        val dialog = (f.model.tapAccount(fx.bank.id) as BudgetTapResult.OpenDialog).dialog
+        f.repo.writeFailure = leftTheScreen
+
+        assertFailsWith<CancellationException> { f.model.saveAmount(dialog, "300") }
+        assertTrue(f.model.dialogState != null)
+    }
+
+    @Test
+    fun aCancelledReadOfTheNameAfterABudgetSaveIsThrownAgainNotTakenAsAMissingName() {
+        val f = budgetModelWithThrowingStores()
+        val dialog = (f.model.tapAccount(fx.bank.id) as BudgetTapResult.OpenDialog).dialog
+        f.repo.afterSave = { f.accountRepo.readFailure = leftTheScreen }
+
+        assertFailsWith<CancellationException> { f.model.saveAmount(dialog, "300") }
+    }
+
     // The budget page reloads after a catch-up that generated records (used amounts), but never closes its dialog.
 
     private fun budgetModel(): BudgetPageModel {
@@ -501,6 +614,46 @@ class HomeStage2Test {
         model.open()
 
         assertNull(model.reloadAfterCatchUp())
+    }
+
+    @Test
+    fun theBudgetPageLoadsAgainWhenTheDialogClosesAfterACatchUpThatFinishedBehindIt() {
+        val model = budgetModel()
+        val before = model.state.accounts.first { it.name == "活存" }.usedText
+        model.tapAccount(fx.bank.id)
+        spend(fx.bank.id, 100, CalendarDate(2027, 2, 10))
+        assertNull(model.reloadAfterCatchUp())
+
+        val loading = assertNotNullState(model.cancelDialog())
+        val after = model.load().accounts.first { it.name == "活存" }.usedText
+
+        assertTrue(loading.loading)
+        assertNull(model.dialogState)
+        assertTrue(before != after)
+    }
+
+    @Test
+    fun cancellingTheBudgetDialogWithoutACatchUpBehindItLoadsNothing() {
+        val model = budgetModel()
+        model.tapAccount(fx.bank.id)
+
+        assertNull(model.cancelDialog())
+
+        assertNull(model.dialogState)
+        assertFalse(model.state.loading)
+    }
+
+    @Test
+    fun aCatchUpThatFinishedBehindADialogIsNotRememberedAfterTheDialogSavedAndLoaded() {
+        val model = budgetModel()
+        val dialog = (model.tapAccount(fx.bank.id) as BudgetTapResult.OpenDialog).dialog
+        assertNull(model.reloadAfterCatchUp())
+        assertTrue(model.saveAmount(dialog, "300") is BudgetSaveResult.Closed)
+        model.load() // the save already loads again
+
+        model.tapAccount(fx.bank.id)
+
+        assertNull(model.cancelDialog())
     }
 
     private fun assertNotNullState(state: BudgetPageState?): BudgetPageState = state ?: error("expected a reload")

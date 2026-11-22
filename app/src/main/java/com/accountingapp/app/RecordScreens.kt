@@ -594,23 +594,7 @@ private fun HomeAccountCard(account: HomeAccount) {
         Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    account.name,
-                    Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                account.warningHint?.let { hint ->
-                    Icon(
-                        TealFinanceIcons.Warning,
-                        contentDescription = hint,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.extraColors.warning,
-                    )
-                }
-            }
+            AccountNameRow(account.name, account.warningHint)
             Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         }
         Text(account.balanceText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)

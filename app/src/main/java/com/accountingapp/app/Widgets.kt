@@ -13,6 +13,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -847,5 +848,39 @@ fun BusyScrim(scrim: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f))
             Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
         ) { CircularProgressIndicator(Modifier.size(32.dp)) }
+    }
+}
+
+/**
+ * The name row of an account card: the name on one line (cut with an ellipsis), then the warning mark when [warningHint]
+ * is set (its text is the description of the mark), then [trailing] (for example a tag). Used by the home page and the
+ * account list, so the two cards draw the name the same way. Without [nameColor] the name takes the content color.
+ */
+@Composable
+fun AccountNameRow(
+    name: String,
+    warningHint: String?,
+    modifier: Modifier = Modifier,
+    nameColor: Color = Color.Unspecified,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(
+            name,
+            Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.titleSmall,
+            color = nameColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        warningHint?.let { hint ->
+            Icon(
+                TealFinanceIcons.Warning,
+                contentDescription = hint,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.extraColors.warning,
+            )
+        }
+        trailing()
     }
 }

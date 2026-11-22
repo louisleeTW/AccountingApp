@@ -15,10 +15,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -29,7 +29,6 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
-import kotlinx.coroutines.launch
 
 private val RECORD_FORM_SNACKBAR_OFFSET = 88.dp
 
@@ -62,28 +61,24 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     // Set by the link 前往新增分類 of the recurring rule form: the category list opens with the add dialog on this type.
     var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
-    // The catch-up state is an immutable value, so the home page redraws when it changes (see CatchUpState).
-    var catchUp by remember { mutableStateOf(app.catchUp.state) }
-    val scope = rememberCoroutineScope()
+    // The state of the catch-up. It comes from the coordinator of the process, which also holds the run, so a screen that
+    // is created again during the run (rotation, system theme change) reads the state that is current, not a copy.
+    val catchUp by app.catchUp.stateFlow.collectAsState()
 
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it.text) }
     }
     fun say(text: String, error: Boolean) { message = nextMessage(message, text, error) }
 
-    // Catch-up of the recurring records at the app start and at each return to the foreground. The run lives in the scope
-    // of the root, not in this effect, so the next start (which changes the key) does not cancel a run that goes on.
+    // Catch-up of the recurring records at the app start and at each return to the foreground. The run belongs to the
+    // process (`AppContainer.catchUpScope`), not to this composition: a recreation of the activity does not cancel it.
     LaunchedEffect(starts) {
-        if (starts == 0 || !app.catchUp.tryStart()) return@LaunchedEffect
-        catchUp = app.catchUp.state
-        scope.launch {
-            val outcome = try {
-                app.catchUp.finish(app.runCatchUp())
-            } catch (e: Exception) {
-                app.catchUp.failed(e)
-            }
-            // One block on the main thread: the state, the message and the reload reach the screens in the same frame.
-            catchUp = app.catchUp.state
+        if (starts > 0) app.startCatchUp()
+    }
+    // The end of a run: its message on the page that is open, and a reload of the list and overview pages. A run that
+    // ends while no activity exists waits here for the next one. This effect lives as long as this composition.
+    LaunchedEffect(Unit) {
+        app.catchUp.outcomes.collect { outcome ->
             outcome.message?.let { say(it, outcome.isError) }
             if (outcome.reload) reload++
         }

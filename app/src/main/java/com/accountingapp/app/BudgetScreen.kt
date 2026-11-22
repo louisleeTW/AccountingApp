@@ -215,7 +215,23 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
         BudgetDialogView(
             dialogState = shown,
             onEdit = { text -> dialogState = model?.editAmount(text) ?: shown },
-            onCancel = { model?.cancelDialog(); dialogState = null },
+            onCancel = {
+                // A catch-up that generated records ended behind the dialog: the page loads again now that it closes.
+                val loading = model?.cancelDialog()
+                dialogState = null
+                val m = model
+                if (loading != null && m != null) {
+                    state = loading
+                    scope.launch {
+                        try {
+                            load(m)
+                        } catch (e: Exception) {
+                            rethrowCancellation(e)
+                            failed()
+                        }
+                    }
+                }
+            },
             onSave = { save(shown.dialog, shown.text, unlimited = false) },
             onUnlimited = { save(shown.dialog, "", unlimited = true) },
         )

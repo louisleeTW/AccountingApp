@@ -153,6 +153,7 @@ class BudgetPageModel(
     private var pendingMonth: YearMonth? = settledMonth
     private var pendingMessage: ActionOutcome? = null
     private var lastContent: BudgetPageState? = null
+    private var catchUpPending = false
 
     /** Starts as loading the current month, so a new model is ready for its first [load]. */
     var state: BudgetPageState = loadingState(settledMonth)
@@ -171,11 +172,16 @@ class BudgetPageModel(
 
     /**
      * The catch-up of recurring records generated records, so the used amounts of the month in view may have changed:
-     * the page loads again (call [load]). A set budget dialog keeps its input, so nothing reloads while it is open (the
-     * page reloads when it closes), and nothing reloads while a load is waiting. Returns null when nothing reloads.
+     * the page loads again (call [load]). A set budget dialog keeps its input, so nothing reloads while it is open: the
+     * model remembers the catch-up, and [cancelDialog] returns the loading state when the dialog closes. Nothing reloads
+     * while a load is waiting (it reads after the catch-up). Returns null when nothing reloads now.
      */
     fun reloadAfterCatchUp(): BudgetPageState? {
-        if (dialogState != null || pendingMonth != null) return null
+        if (pendingMonth != null) return null
+        if (dialogState != null) {
+            catchUpPending = true
+            return null
+        }
         return startLoad(state.month, message = null)
     }
 
@@ -227,9 +233,13 @@ class BudgetPageModel(
         return current.copy(text = typed, edited = true).also { dialogState = it }
     }
 
-    /** 取消: the dialog closes; the budgets and the page stay as they are. */
-    fun cancelDialog() {
+    /**
+     * 取消: the dialog closes; the budgets stay as they are. Returns the loading state (call [load]) when a catch-up
+     * that generated records ended while the dialog was open, so the page shows the new used amounts; else null.
+     */
+    fun cancelDialog(): BudgetPageState? {
         dialogState = null
+        return if (catchUpPending) startLoad(state.month, message = null) else null
     }
 
     /**
@@ -335,6 +345,7 @@ class BudgetPageModel(
         }
 
     private fun startLoad(month: YearMonth, message: ActionOutcome?): BudgetPageState {
+        catchUpPending = false
         pendingMonth = month
         pendingMessage = message
         dialogState = null

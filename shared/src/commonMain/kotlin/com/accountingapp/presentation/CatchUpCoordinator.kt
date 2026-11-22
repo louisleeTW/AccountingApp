@@ -1,6 +1,13 @@
 package com.accountingapp.presentation
 
 import com.accountingapp.domain.recurring.CatchUpResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 /**
  * [running] is true from the start of a run until it ends. [holdsHome] is true only for the run of the app start:
@@ -19,24 +26,58 @@ data class CatchUpOutcome(val message: String?, val isError: Boolean, val reload
  * The screen asks [tryStart] at every start of the activity (the first start of the process is the app start, each later
  * one a return to the foreground) and calls the service only when it returns true, so only one run goes on at a time.
  * Call all functions from the main thread. The container of the app holds one instance for the whole process.
+ *
+ * The run belongs to the process, not to the screen: [start] launches it in a scope that the caller holds for the whole
+ * process, so a screen that is destroyed and created again (rotation, system theme change) during the run does not
+ * cancel it. A screen only observes: [stateFlow] holds the state that is current at any time, and [outcomes] holds
+ * the end of each run until one screen collects it.
  */
 class CatchUpCoordinator {
-    var state: CatchUpState = CatchUpState()
-        private set
+    private val current = MutableStateFlow(CatchUpState())
+    private val ended = Channel<CatchUpOutcome>(Channel.UNLIMITED)
+
+    val state: CatchUpState get() = current.value
+
+    /** The current state. A screen that starts during a run reads the state of that run, and the end of the run changes it. */
+    val stateFlow: StateFlow<CatchUpState> get() = current
+
+    /**
+     * The end of each run that has something to show (a message, or a reload). It is kept until a screen collects it, so
+     * a run that ends while no screen exists shows its message on the next one. Collect it from one screen at a time.
+     */
+    val outcomes: Flow<CatchUpOutcome> = ended.receiveAsFlow()
 
     private var started = false
+
+    /**
+     * Starts one run in [scope] (a scope of the process, never one of a screen) when none goes on, and returns true.
+     * False when a run goes on: nothing starts. [run] does the work; its end, or its failure, is published as the
+     * state and, when it has something to show, as an outcome.
+     */
+    fun start(scope: CoroutineScope, run: suspend () -> CatchUpResult): Boolean {
+        if (!tryStart()) return false
+        scope.launch {
+            val outcome = try {
+                finish(run())
+            } catch (e: Exception) {
+                failed(e)
+            }
+            if (outcome.message != null || outcome.reload) ended.send(outcome)
+        }
+        return true
+    }
 
     /** True when a run may start. False while another run goes on: a return to the foreground then starts nothing. */
     fun tryStart(): Boolean {
         if (state.running) return false
-        state = CatchUpState(running = true, holdsHome = !started)
+        current.value = CatchUpState(running = true, holdsHome = !started)
         started = true
         return true
     }
 
     /** The run ended with [result]. */
     fun finish(result: CatchUpResult): CatchUpOutcome {
-        state = CatchUpState()
+        current.value = CatchUpState()
         return when (result) {
             is CatchUpResult.Done ->
                 if (result.generated > 0) CatchUpOutcome(generatedMessage(result.generated), isError = false, reload = true)
@@ -51,7 +92,7 @@ class CatchUpCoordinator {
      * the run and is thrown again: it is no failure. Any other error gives the failure message.
      */
     fun failed(error: Exception): CatchUpOutcome {
-        state = CatchUpState()
+        current.value = CatchUpState()
         rethrowCancellation(error)
         return FAILED
     }

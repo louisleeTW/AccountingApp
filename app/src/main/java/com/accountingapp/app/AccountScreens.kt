@@ -213,23 +213,7 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
         Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    row.name,
-                    Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                row.warningHint?.let { hint ->
-                    Icon(
-                        TealFinanceIcons.Warning,
-                        contentDescription = hint,
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.extraColors.warning,
-                    )
-                }
+            AccountNameRow(row.name, row.warningHint, nameColor = primary) {
                 if (row.archived) {
                     Text(
                         "已封存",
