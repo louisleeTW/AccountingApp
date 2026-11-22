@@ -83,7 +83,21 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
+import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.SavingLayerStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_TITLE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_VALUE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_PADDING
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import com.accountingapp.app.theme.tealFinanceFieldTextInset
 import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.PickForm
@@ -173,31 +187,34 @@ private fun FieldFrame(
         else -> tealFinanceFieldOutlineColor(scheme)
     }
     val message = error ?: helper
-    Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(TEAL_FINANCE_FIELD_MESSAGE_GAP)) {
         Row(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
                 .border(if (error != null || focused) 2.dp else 1.dp, borderColor, shape)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                // The label starts 9 below the box top (10 with an error) and the value line follows it (frames 24:875, 52:263).
+                .padding(horizontal = 16.dp, vertical = tealFinanceFieldTextInset(hasError = error != null)),
             Arrangement.spacedBy(8.dp),
             Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            // Top aligned: a field taller than its text (the note field, 96) keeps the label at the top.
+            Column(Modifier.weight(1f).align(Alignment.Top)) {
                 Text(
                     label,
+                    Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE),
                     style = MaterialTheme.typography.bodySmall,
                     color = tealFinanceFieldLabelColor(scheme, hasError = error != null, focused = focused, accentWhenFocused = accentLabelWhenFocused),
                 )
                 content()
             }
-            trailing?.invoke()
+            if (trailing != null) DrawnControlSizes { trailing() }
         }
         if (message != null || counter != null) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 Text(
                     message.orEmpty(),
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).lineBox(TEAL_FINANCE_FIELD_MESSAGE_LINE),
                     style = MaterialTheme.typography.bodySmall,
                     color = when {
                         error != null -> scheme.error
@@ -205,7 +222,7 @@ private fun FieldFrame(
                         else -> tealFinanceSecondaryTextColor(scheme)
                     },
                 )
-                counter?.let { SecondaryText(it) }
+                counter?.let { SecondaryText(it, Modifier.lineBox(TEAL_FINANCE_FIELD_MESSAGE_LINE)) }
             }
         }
     }
@@ -263,7 +280,8 @@ fun FormTextField(
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
             ) {
-                Box {
+                // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
+                Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty() && emptyDisplay == null) {
                         Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
                     }
@@ -373,9 +391,9 @@ private fun PressField(
         trailing = trailing,
     ) {
         if (value.isEmpty()) {
-            Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
+            Text(placeholder, Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE), style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
         } else {
-            Text(value, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+            Text(value, Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
         }
     }
 }
@@ -596,10 +614,13 @@ fun FormButtonRow(
     onDelete: (() -> Unit)? = null,
     disabledSave: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
 ) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-        if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
-        FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-        SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
+    // The drawn buttons are 40 high and end 16 above the page bottom (frames 24:862, 52:269); the touch target is still 48.
+    DrawnControlSizes {
+        Row(Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING), Arrangement.spacedBy(12.dp)) {
+            if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
+            FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
+            SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
+        }
     }
 }
 
@@ -787,7 +808,7 @@ fun FormDiscardDialog(
             DialogConfirmButton(confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm)
         },
     ) {
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
+        Text(body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
     }
 }
 
@@ -968,10 +989,23 @@ fun DialogFrame(
             color = MaterialTheme.colorScheme.surface,
         ) {
             Box {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(title, style = tealFinanceOverlayTitleStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
+                Column(Modifier.padding(TEAL_FINANCE_DIALOG_PADDING), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_DIALOG_GAP)) {
+                    Text(
+                        title,
+                        Modifier.lineBox(TEAL_FINANCE_DIALOG_TITLE_LINE),
+                        style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     content()
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, content = actions)
+                    // The buttons are 40 high in the layout (frames 24:710, 24:712); the touch target is still 48.
+                    DrawnControlSizes {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.End),
+                            Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
                 }
                 if (saving) {
                     Box(Modifier.matchParentSize()) {
@@ -1008,7 +1042,8 @@ fun DialogCancelButton(label: String, look: DialogButtonLook, kind: DialogKind, 
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     TextButton(
         onClick = { if (look.takesTap) onClick() },
-        modifier = Modifier.alpha(colors.alpha),
+        // 52 wide (frame 24:710); the Material default minimum width is 58.
+        modifier = Modifier.alpha(colors.alpha).widthIn(min = TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH),
         colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
     ) { Text(label) }
 }

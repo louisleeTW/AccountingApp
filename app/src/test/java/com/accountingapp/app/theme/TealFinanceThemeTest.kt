@@ -9,6 +9,7 @@ import com.accountingapp.presentation.SnackbarStyle
 import com.accountingapp.presentation.pageDimAmount
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.test.Test
@@ -667,5 +668,141 @@ class TealFinanceThemeTest {
 
             assertEquals(scheme.error, tealFinanceOutlinedButtonLabelColor(scheme, danger = true))
         }
+    }
+
+    // Layout values of the frames (QA round 4, part E1). Frame node ids are in the comments of the constants.
+
+    @Test
+    fun theDrawnPartOfAButtonAnIconButtonAndAToggleIs40HighAndMaterialAddsNothingToTheLayout() {
+        assertEquals(40.dp, TEAL_FINANCE_CONTROL_HEIGHT)
+        assertEquals(40.dp, TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT)
+        assertEquals(40.dp, TEAL_FINANCE_DIALOG_BUTTON_HEIGHT)
+        assertEquals(40.dp, TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT)
+    }
+
+    @Test
+    fun theFirstCardOfTheAccountListStartsAt124BelowTheTopOfThePageTitleRow() {
+        val titleRow = 56.dp
+        val contentPadding = 16.dp
+
+        assertEquals(124.dp, titleRow + contentPadding + TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT + TEAL_FINANCE_LIST_GAP)
+    }
+
+    @Test
+    fun theButtonRowOfAFormEnds16AboveThePageBottom() {
+        assertEquals(16.dp, TEAL_FINANCE_FORM_BUTTON_ROW_PADDING)
+        assertEquals(72.dp, TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT + TEAL_FINANCE_FORM_BUTTON_ROW_PADDING * 2)
+    }
+
+    @Test
+    fun aFieldBoxIs60HighAndAFieldBoxWithAnErrorIs62HighWithItsTextGroupOnePointLower() {
+        assertEquals(9.dp, tealFinanceFieldTextInset(hasError = false))
+        assertEquals(10.dp, tealFinanceFieldTextInset(hasError = true))
+        assertEquals(60.dp, tealFinanceFieldBoxHeight(hasError = false))
+        assertEquals(62.dp, tealFinanceFieldBoxHeight(hasError = true))
+    }
+
+    @Test
+    fun aFieldWithItsMessageLineIs82HighAndWithAnErrorIs84High() {
+        assertEquals(82.dp, tealFinanceFieldBoxHeight(false) + TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE)
+        assertEquals(84.dp, tealFinanceFieldBoxHeight(true) + TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE)
+    }
+
+    @Test
+    fun theLineBoxesOfAFieldAreTheLineHeightsOfTheTypographyStyles() {
+        assertEquals(TEAL_FINANCE_FIELD_LABEL_LINE.value.sp, TealFinanceTypography.bodySmall.lineHeight)
+        assertEquals(TEAL_FINANCE_FIELD_VALUE_LINE.value.sp, TealFinanceTypography.bodyLarge.lineHeight)
+        assertEquals(TEAL_FINANCE_FIELD_MESSAGE_LINE.value.sp, TealFinanceTypography.bodySmall.lineHeight)
+    }
+
+    @Test
+    fun anAccountCardIs102HighInEveryStateAndItsLinesAreAt13_39And68() {
+        assertEquals(102.dp, tealFinanceAccountCardHeight())
+        assertEquals(13.dp, TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL)
+        assertEquals(39.dp, TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL + TEAL_FINANCE_ACCOUNT_NAME_LINE + TEAL_FINANCE_ACCOUNT_LINE_GAP)
+        assertEquals(
+            68.dp,
+            TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL + TEAL_FINANCE_ACCOUNT_NAME_LINE + TEAL_FINANCE_ACCOUNT_LINE_GAP +
+                TEAL_FINANCE_ACCOUNT_BALANCE_LINE + TEAL_FINANCE_ACCOUNT_LINE_GAP,
+        )
+        assertEquals(TealFinanceTypography.titleSmall.lineHeight, TEAL_FINANCE_ACCOUNT_NAME_LINE.value.sp)
+        assertEquals(TealFinanceTypography.titleMedium.lineHeight, TEAL_FINANCE_ACCOUNT_BALANCE_LINE.value.sp)
+        assertEquals(TealFinanceTypography.bodyMedium.lineHeight, TEAL_FINANCE_ACCOUNT_SUMMARY_LINE.value.sp)
+    }
+
+    @Test
+    fun theActionIconsOfAnAccountCardAreCentredAt69And29FromTheRightEdgeWithPitch40() {
+        val archiveCentre = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END + TEAL_FINANCE_ACCOUNT_ACTION_SIZE / 2
+        val editCentre = archiveCentre + TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+
+        assertEquals(40.dp, TEAL_FINANCE_ACCOUNT_ACTION_SIZE)
+        assertEquals(29.dp, archiveCentre)
+        assertEquals(69.dp, editCentre)
+        // On the 358 wide card of the frames: 329 and 289 from the left edge.
+        assertEquals(329.dp, 358.dp - archiveCentre)
+        assertEquals(289.dp, 358.dp - editCentre)
+        assertEquals(17.dp, TEAL_FINANCE_ACCOUNT_CARD_PADDING_START)
+    }
+
+    @Test
+    fun theArchivedTagIs54By24() {
+        assertEquals(24.dp, TEAL_FINANCE_TAG_LINE + TEAL_FINANCE_TAG_PADDING_VERTICAL * 2)
+        // Three characters of 12sp.
+        assertEquals(54.dp, 36.dp + TEAL_FINANCE_TAG_PADDING_HORIZONTAL * 2)
+        assertEquals(TealFinanceTypography.bodySmall.lineHeight, TEAL_FINANCE_TAG_LINE.value.sp)
+    }
+
+    @Test
+    fun theRadioOptionsOfTheAccountFormHavePitch84AndTheRecordFormKeeps88() {
+        val textWidth = 32.dp
+        val accountPitch = TEAL_FINANCE_ACCOUNT_RADIO_SIZE + TEAL_FINANCE_RADIO_TEXT_GAP + textWidth + TEAL_FINANCE_RADIO_OPTION_GAP
+        // The Material radio button of the record form frame is 24 (the 20 circle with 2 padding).
+        val recordPitch = 24.dp + TEAL_FINANCE_RADIO_TEXT_GAP + textWidth + TEAL_FINANCE_RADIO_OPTION_GAP
+
+        assertEquals(20.dp, TEAL_FINANCE_ACCOUNT_RADIO_SIZE)
+        assertEquals(84.dp, accountPitch)
+        assertEquals(88.dp, recordPitch)
+        assertEquals(24.dp, TEAL_FINANCE_RADIO_OPTION_LINE)
+        assertEquals(TealFinanceTypography.bodyLarge.lineHeight, TEAL_FINANCE_RADIO_OPTION_LINE.value.sp)
+    }
+
+    @Test
+    fun theTypeFieldOfTheAccountFormIs53High() {
+        assertEquals(53.dp, TEAL_FINANCE_TYPE_LABEL_LINE + 8.dp + TEAL_FINANCE_RADIO_OPTION_LINE)
+        assertEquals(TealFinanceTypography.labelLarge.lineHeight, TEAL_FINANCE_TYPE_LABEL_LINE.value.sp)
+    }
+
+    @Test
+    fun aDialogWithAThreeLineBodyIs222HighAndOneWithAOneLineBodyIs174High() {
+        assertEquals(222.dp, tealFinanceDialogHeight(bodyLines = 3))
+        assertEquals(174.dp, tealFinanceDialogHeight(bodyLines = 1))
+        assertEquals(24.dp, TEAL_FINANCE_DIALOG_PADDING)
+        assertEquals(16.dp, TEAL_FINANCE_DIALOG_GAP)
+        assertEquals(TealFinanceTypography.bodyLarge.lineHeight, TEAL_FINANCE_DIALOG_BODY_LINE.value.sp)
+        assertEquals(tealFinanceOverlayTitleStyle(TealFinanceTypography).lineHeight, TEAL_FINANCE_DIALOG_TITLE_LINE.value.sp)
+    }
+
+    @Test
+    fun theBodyOfADialogGivesEachLineItsFullLineHeight() {
+        val style = tealFinanceDialogBodyTextStyle(TealFinanceTypography)
+
+        assertEquals(TealFinanceTypography.bodyLarge.fontSize, style.fontSize)
+        assertEquals(TealFinanceTypography.bodyLarge.lineHeight, style.lineHeight)
+        assertEquals(LineHeightStyle.Trim.None, style.lineHeightStyle?.trim)
+        assertEquals(LineHeightStyle.Alignment.Center, style.lineHeightStyle?.alignment)
+    }
+
+    @Test
+    fun theButtonsOfADialogAreTheSizesOfItsFrame() {
+        // 取消 52 x 40 (24:710), 確認 76 x 40 (24:712), gap 8: the row ends at the dialog padding of 24.
+        assertEquals(52.dp, TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH)
+        assertEquals(76.dp, 28.dp + 24.dp * 2)
+        assertEquals(8.dp, TEAL_FINANCE_DIALOG_BUTTON_GAP)
+        assertEquals(152.dp, 312.dp - TEAL_FINANCE_DIALOG_PADDING - 76.dp - TEAL_FINANCE_DIALOG_BUTTON_GAP - TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH)
+    }
+
+    @Test
+    fun theSectionLabelOfTheHomePageIs17High() {
+        assertEquals(17.dp, TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT)
     }
 }

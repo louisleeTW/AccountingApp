@@ -9,7 +9,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.accountingapp.app.theme.DrawnControlSizes
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_BALANCE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LINE_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_NAME_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_RADIO_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_SUMMARY_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_LOADING_CARD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_TEXT_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_LINE
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import androidx.compose.foundation.layout.heightIn
 import com.accountingapp.app.theme.tealFinanceLoadingCardTextStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.presentation.dialogButtonLook
@@ -138,30 +160,37 @@ fun AccountListScreen(
         PageTopBar("帳戶")
         // The loading layer covers the content area below the top bar (frame 24:497: 390x708 at (0,56)).
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        Switch(
-                            checked = showArchived,
-                            onCheckedChange = { showArchived = it },
-                            colors = SwitchDefaults.colors(
-                                uncheckedTrackColor = Color.Transparent,
-                                uncheckedBorderColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                                uncheckedThumbColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                            ),
-                        )
-                        Text("顯示已封存", style = MaterialTheme.typography.bodyLarge)
-                    }
-                    Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 24.dp)) {
-                        Icon(TealFinanceIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("新增帳戶", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
+                // The row is 40 high in the layout (frames 24:6, 24:7, 24:11): toggle top 76 and button top 72; touch targets stay 48.
+                DrawnControlSizes {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
+                        Arrangement.spacedBy(8.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                            Switch(
+                                checked = showArchived,
+                                onCheckedChange = { showArchived = it },
+                                colors = SwitchDefaults.colors(
+                                    uncheckedTrackColor = Color.Transparent,
+                                    uncheckedBorderColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                    uncheckedThumbColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                ),
+                            )
+                            Text("顯示已封存", style = MaterialTheme.typography.bodyLarge)
+                        }
+                        Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 24.dp)) {
+                            Icon(TealFinanceIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("新增帳戶", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
                 when (val table = accountListTable(state, loading, loadFailed)) {
                     AccountListTable.Loading -> LoadingCard(LoadingSite.AccountList, margin = 0.dp)
                     is AccountListTable.Empty -> EmptyCard(table.message)
                     AccountListTable.Unavailable -> Unit
-                    is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
                         items(table.rows, key = { it.id }) { row ->
                             AccountCard(
                                 row,
@@ -216,40 +245,58 @@ internal fun EmptyCard(message: String) {
     }
 }
 
-/** One account as a card: name with the warning mark or the archived tag, balance, summary, and the action icons. */
+/**
+ * One account as a card: name with the warning mark or the archived tag, balance, summary, and the action icons. The card is
+ * 102 high in every state: the text lines are boxes of 24, 27 and 21 (frame nodes 24:17, 24:19, 24:20) and the action buttons
+ * are 40 x 40, ending 9 from the card edge (24:21).
+ */
 @Composable
 private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     val primary = if (row.archived) secondary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.cardModifier().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.cardModifier().padding(
+            start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
+            end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
+            top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
+            bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
+        ),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            AccountNameRow(row.name, row.warningHint, nameColor = primary) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_ACCOUNT_LINE_GAP)) {
+            AccountNameRow(row.name, row.warningHint, Modifier.heightIn(min = TEAL_FINANCE_ACCOUNT_NAME_LINE), nameColor = primary) {
                 if (row.archived) {
+                    // 54 x 24: the text line 18 with 9 and 3 around it (frame 24:172).
                     Text(
                         "已封存",
                         Modifier
                             .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                            .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_TAG_PADDING_VERTICAL)
+                            .lineBox(TEAL_FINANCE_TAG_LINE),
                         style = MaterialTheme.typography.bodySmall,
                         color = secondary,
                     )
                 }
             }
-            Text(row.balanceText, style = MaterialTheme.typography.titleMedium, color = primary)
-            Text(row.summaryText, style = MaterialTheme.typography.bodyMedium, color = secondary)
+            Text(row.balanceText, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_BALANCE_LINE), style = MaterialTheme.typography.titleMedium, color = primary)
+            Text(row.summaryText, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_SUMMARY_LINE), style = MaterialTheme.typography.bodyMedium, color = secondary)
         }
-        Row {
-            if (row.archived) {
-                IconButton(onClick = onUnarchive) {
-                    Icon(TealFinanceIcons.Unarchive, contentDescription = "還原", tint = MaterialTheme.colorScheme.primary)
+        // 40 x 40 buttons side by side (pitch 40); the touch target of each is still 48 high (frames 24:22, 24:25, 24:177).
+        DrawnControlSizes {
+            Row {
+                if (row.archived) {
+                    IconButton(onClick = onUnarchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                        Icon(TealFinanceIcons.Unarchive, contentDescription = "還原", tint = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    IconButton(onClick = onEdit, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                        Icon(TealFinanceIcons.Edit, contentDescription = "編輯", tint = secondary)
+                    }
+                    IconButton(onClick = onArchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                        Icon(TealFinanceIcons.Archive, contentDescription = "封存", tint = secondary)
+                    }
                 }
-            } else {
-                IconButton(onClick = onEdit) { Icon(TealFinanceIcons.Edit, contentDescription = "編輯", tint = secondary) }
-                IconButton(onClick = onArchive) { Icon(TealFinanceIcons.Archive, contentDescription = "封存", tint = secondary) }
             }
         }
     }
@@ -273,7 +320,7 @@ private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Un
     ) {
         Text(
             "是否確認封存此帳戶($accountName)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
-            style = MaterialTheme.typography.bodyLarge,
+            style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography),
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
     }
@@ -358,34 +405,32 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                             helper = "選填，空白表示不設下限",
                         )
                     }
-                    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                        FormOutlinedButton(onClick = ::cancel, modifier = Modifier.weight(1f)) { Text("取消") }
-                        SaveButton(
-                            look = accountSaveButtonLook(validation, nameError, saving),
-                            modifier = Modifier.weight(1f),
-                            onClick = {
-                                saving = true
-                                scope.launch {
-                                    val outcome = try {
-                                        app.db {
-                                            val m = AccountFormModel(it.accounts)
-                                            if (editId == null) m.create(f) else m.update(editId, f)
-                                        }
-                                    } catch (e: Exception) {
-                                        rethrowCancellation(e)
-                                        AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
+                    // The same row as the other forms: 40 high drawn buttons that end 16 above the page bottom (frame 24:862).
+                    FormButtonRow(
+                        onCancel = ::cancel,
+                        saveLook = accountSaveButtonLook(validation, nameError, saving),
+                        onSave = {
+                            saving = true
+                            scope.launch {
+                                val outcome = try {
+                                    app.db {
+                                        val m = AccountFormModel(it.accounts)
+                                        if (editId == null) m.create(f) else m.update(editId, f)
                                     }
-                                    saving = false
-                                    when (outcome) {
-                                        is AccountSaveOutcome.Saved -> onDone(outcome.message, false)
-                                        is AccountSaveOutcome.GoBack -> onDone(outcome.message, true)
-                                        is AccountSaveOutcome.NameError -> nameError = outcome.message
-                                        is AccountSaveOutcome.Failed -> onMessage(outcome.message, true)
-                                    }
+                                } catch (e: Exception) {
+                                    rethrowCancellation(e)
+                                    AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
                                 }
-                            },
-                        )
-                    }
+                                saving = false
+                                when (outcome) {
+                                    is AccountSaveOutcome.Saved -> onDone(outcome.message, false)
+                                    is AccountSaveOutcome.GoBack -> onDone(outcome.message, true)
+                                    is AccountSaveOutcome.NameError -> nameError = outcome.message
+                                    is AccountSaveOutcome.Failed -> onMessage(outcome.message, true)
+                                }
+                            }
+                        },
+                    )
                 }
                 if (saving) BusyScrim(tealFinanceAccountFormScrimColor(MaterialTheme.colorScheme))
             }
@@ -430,23 +475,30 @@ private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect
         disabledUnselectedColor = tealFinanceDisabledRadioColor(scheme),
     )
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        Text("類型 *", style = MaterialTheme.typography.labelLarge, color = labelColor)
+        Text("類型 *", Modifier.lineBox(TEAL_FINANCE_TYPE_LABEL_LINE), style = MaterialTheme.typography.labelLarge, color = labelColor)
         Row(
             Modifier
                 .fillMaxWidth()
                 .alpha(if (enabled) 1f else TEAL_FINANCE_DISABLED_ROW_ALPHA)
                 .semantics { if (!enabled) stateDescription = "建立後不可更改類型" },
-            Arrangement.spacedBy(24.dp),
+            Arrangement.spacedBy(TEAL_FINANCE_RADIO_OPTION_GAP),
             Alignment.CenterVertically,
         ) {
             listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金").forEach { (type, label) ->
                 Row(
                     Modifier.selectable(selected = selected == type, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(type) }),
-                    Arrangement.spacedBy(8.dp),
+                    Arrangement.spacedBy(TEAL_FINANCE_RADIO_TEXT_GAP),
                     Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected == type, enabled = enabled, onClick = null, colors = radioColors)
-                    Text(label, style = MaterialTheme.typography.bodyLarge, color = optionColor)
+                    // The circle is 20 with no padding (frames 24:841 to 24:848): the options are 84 apart.
+                    RadioButton(
+                        selected = selected == type,
+                        enabled = enabled,
+                        onClick = null,
+                        modifier = Modifier.size(TEAL_FINANCE_ACCOUNT_RADIO_SIZE),
+                        colors = radioColors,
+                    )
+                    Text(label, Modifier.lineBox(TEAL_FINANCE_RADIO_OPTION_LINE), style = MaterialTheme.typography.bodyLarge, color = optionColor)
                 }
             }
         }

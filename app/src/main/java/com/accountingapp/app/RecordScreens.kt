@@ -12,6 +12,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
+import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
@@ -548,9 +550,10 @@ fun HomeScreen(
                     }
                 }
                 item {
+                    // 17 high (frames 44:19, 44:92, 44:140): the first card starts at 259.
                     Text(
                         "帳戶",
-                        Modifier.padding(top = 4.dp),
+                        Modifier.padding(top = 4.dp).exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
                         style = MaterialTheme.typography.labelLarge,
                         color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
                     )
