@@ -14,10 +14,15 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.BusyDialogButtonStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.tealFinanceMinimumLineFill
+import com.accountingapp.app.theme.tealFinanceMinimumLineTextStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.DeleteDialogView
 import com.accountingapp.presentation.FieldLook
@@ -432,19 +437,20 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
                     Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
+                        .background(tealFinanceMinimumLineFill(warning))
                         .border(1.dp, warning, MaterialTheme.shapes.small)
                         .padding(12.dp),
-                    Arrangement.spacedBy(8.dp),
+                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LINE_GAP),
                     Alignment.Top,
                 ) {
                     Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(24.dp), tint = warning)
                     Text(
                         buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.accountName + "：") }
+                            append(line.accountName + "：")
                             withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
                             append("，" + line.minimumText)
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = tealFinanceMinimumLineTextStyle(MaterialTheme.typography),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -456,14 +462,15 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
 /** The delete dialog (size S). While deleting, the mask covers it and both buttons are off; a failure shows under the sentence. */
 @Composable
 private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val look = dialogButtonLook(dialog.deleting)
     DialogFrame(
         title = dialog.title,
         saving = dialog.deleting,
         circleSpinner = true,
         onDismiss = onCancel,
         actions = {
-            TextButton(enabled = !dialog.deleting, onClick = onCancel) { Text(dialog.cancelLabel) }
-            Button(enabled = !dialog.deleting, onClick = onConfirm) { Text(dialog.confirmLabel) }
+            DialogCancelButton(dialog.cancelLabel, look, BusyDialogButtonStyle.DIMMED, onCancel)
+            DialogConfirmButton(dialog.confirmLabel, look, BusyDialogButtonStyle.DIMMED, onConfirm)
         },
     ) {
         Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))

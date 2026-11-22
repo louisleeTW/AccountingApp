@@ -116,9 +116,9 @@ class TealFinanceThemeTest {
     }
 
     @Test
-    fun dialogBodyTextUsesPrimaryTextColorOfEachTheme() {
-        assertEquals(Color(0xFF17201E), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = false)))
-        assertEquals(Color(0xFFE3ECEA), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = true)))
+    fun dialogBodyTextUsesTheMutedColorOfEachTheme() {
+        assertEquals(Color(0xFF5B6B67), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF9DB0AB), tealFinanceDialogBodyColor(tealFinanceColorScheme(dark = true)))
     }
 
     @Test
@@ -313,5 +313,187 @@ class TealFinanceThemeTest {
             assertEquals(scheme.error, tealFinanceFieldLabelColor(scheme, hasError = true, focused = false, accentWhenFocused = false))
         }
         assertEquals(Color(0xFF00796B), tealFinanceFieldLabelColor(tealFinanceColorScheme(dark = false), hasError = false, focused = true, accentWhenFocused = true))
+    }
+
+    // Overlays: bottom sheets, dialogs, loading layers (QA round 4, part A)
+
+    @Test
+    fun theBottomSheetScrimIsBlackAt040InBothThemes() {
+        assertEquals(0.40f, TEAL_FINANCE_OVERLAY_SCRIM_ALPHA)
+        listOf(false, true).forEach { dark ->
+            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceSheetScrimColor(tealFinanceColorScheme(dark)))
+        }
+    }
+
+    @Test
+    fun theSheetDragHandleIsTheBorderColorOfEachThemeAndIs32By4WithRadius2() {
+        assertEquals(Color(0xFFD5E3DF), tealFinanceSheetHandleColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF2C3A37), tealFinanceSheetHandleColor(tealFinanceColorScheme(dark = true)))
+        assertEquals(32.dp, TEAL_FINANCE_SHEET_HANDLE_WIDTH)
+        assertEquals(4.dp, TEAL_FINANCE_SHEET_HANDLE_HEIGHT)
+        assertEquals(2.dp, TEAL_FINANCE_SHEET_HANDLE_RADIUS)
+    }
+
+    @Test
+    fun theSheetHasTopCorners28AndSquareBottomCorners() {
+        assertEquals(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomEnd = 0.dp, bottomStart = 0.dp), TealFinanceSheetShape)
+    }
+
+    @Test
+    fun theSheetHandleSitsAt16AndTheTitleAt32BelowTheSheetTop() {
+        assertEquals(16.dp, TEAL_FINANCE_SHEET_HANDLE_TOP)
+        assertEquals(32.dp, TEAL_FINANCE_SHEET_TITLE_TOP)
+        assertEquals(
+            TEAL_FINANCE_SHEET_TITLE_TOP,
+            TEAL_FINANCE_SHEET_HANDLE_TOP + TEAL_FINANCE_SHEET_HANDLE_HEIGHT + TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE,
+        )
+    }
+
+    @Test
+    fun anOptionRowOfASheetIs56HighWith16spTextAndTheSelectedOptionIsMedium() {
+        val plain = tealFinanceSheetOptionTextStyle(TealFinanceTypography, selected = false)
+        val selected = tealFinanceSheetOptionTextStyle(TealFinanceTypography, selected = true)
+
+        assertEquals(56.dp, TEAL_FINANCE_SHEET_OPTION_HEIGHT)
+        assertEquals(16.sp, plain.fontSize)
+        assertEquals(FontWeight.Normal, plain.fontWeight)
+        assertEquals(16.sp, selected.fontSize)
+        assertEquals(FontWeight.Medium, selected.fontWeight)
+    }
+
+    @Test
+    fun theTitleOfEveryDialogAndOfTheSheetIs20Medium() {
+        val title = tealFinanceOverlayTitleStyle(TealFinanceTypography)
+
+        assertEquals(20.sp, title.fontSize)
+        assertEquals(FontWeight.Medium, title.fontWeight)
+        assertEquals(22.sp, TealFinanceTypography.titleLarge.fontSize)
+    }
+
+    @Test
+    fun theLoadingLayerOfTheAccountListIsBlackAt040OverACircleWithA32dpSpinner() {
+        assertEquals(32.dp, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE)
+        assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceOverlayScrimColor(tealFinanceColorScheme(dark = false)))
+    }
+
+    @Test
+    fun theLoadingLayersOfTheCategoryAndRecurringListsFollowTheirOwnFrames() {
+        val scheme = tealFinanceColorScheme(dark = false)
+
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.96f), tealFinanceDialogSavingScrim(scheme, TealFinanceCategoryListLoadingLayer))
+        assertEquals(32.dp, TealFinanceCategoryListLoadingLayer.spinnerSize)
+        assertEquals(false, TealFinanceCategoryListLoadingLayer.compactSpinner)
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.70f), tealFinanceDialogSavingScrim(scheme, TealFinanceRecurringListLoadingLayer))
+        assertEquals(24.dp, TealFinanceRecurringListLoadingLayer.spinnerSize)
+        assertEquals(true, TealFinanceRecurringListLoadingLayer.compactSpinner)
+    }
+
+    @Test
+    fun theSavingLayersOfTheArchiveDisableAndRecurringDeleteDialogsFollowTheirFrames() {
+        assertEquals(0.92f, TealFinanceArchiveDialogSavingLayer.alpha)
+        assertEquals(32.dp, TealFinanceArchiveDialogSavingLayer.spinnerSize)
+        assertEquals(0.96f, TealFinanceDisableDialogSavingLayer.alpha)
+        assertEquals(32.dp, TealFinanceDisableDialogSavingLayer.spinnerSize)
+        assertEquals(0.70f, TealFinanceRecurringDeleteDialogSavingLayer.alpha)
+        assertEquals(24.dp, TealFinanceRecurringDeleteDialogSavingLayer.spinnerSize)
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+            assertEquals(scheme.surface.copy(alpha = 0.92f), tealFinanceDialogSavingScrim(scheme, TealFinanceArchiveDialogSavingLayer))
+        }
+    }
+
+    @Test
+    fun theSavingLayerOfTheDeleteRecordDialogIsBlackAt040WithA24dpSpinner() {
+        assertEquals(24.dp, TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE)
+        assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceOverlayScrimColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun theButtonsOfAnIdleDialogUseTheAccentColorsInEveryStyle() {
+        val scheme = tealFinanceColorScheme(dark = false)
+
+        BusyDialogButtonStyle.values().forEach { style ->
+            val colors = tealFinanceDialogButtonColors(scheme, busy = false, style = style)
+
+            assertEquals(Color.Transparent, colors.cancelContainer)
+            assertEquals(scheme.primary, colors.cancelContent)
+            assertEquals(scheme.primary, colors.confirmContainer)
+            assertEquals(scheme.onPrimary, colors.confirmContent)
+            assertEquals(1f, colors.alpha)
+        }
+    }
+
+    @Test
+    fun theArchiveDialogButtonsWhileTheWriteRunsAreTextColorAt012WithLabelAt038() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            val colors = tealFinanceDialogButtonColors(scheme, busy = true, style = BusyDialogButtonStyle.DISABLED_FILL)
+
+            assertEquals(scheme.onSurface.copy(alpha = 0.12f), colors.cancelContainer)
+            assertEquals(scheme.onSurface.copy(alpha = 0.38f), colors.cancelContent)
+            assertEquals(scheme.onSurface.copy(alpha = 0.12f), colors.confirmContainer)
+            assertEquals(scheme.onSurface.copy(alpha = 0.38f), colors.confirmContent)
+            assertEquals(1f, colors.alpha)
+        }
+    }
+
+    @Test
+    fun theDeleteRecordDialogButtonsWhileTheWriteRunsKeepTheNormalColoursAtOpacity04() {
+        val scheme = tealFinanceColorScheme(dark = false)
+
+        val colors = tealFinanceDialogButtonColors(scheme, busy = true, style = BusyDialogButtonStyle.DIMMED)
+
+        assertEquals(scheme.primary, colors.cancelContent)
+        assertEquals(scheme.primary, colors.confirmContainer)
+        assertEquals(scheme.onPrimary, colors.confirmContent)
+        assertEquals(0.4f, colors.alpha)
+    }
+
+    @Test
+    fun theRecurringDeleteDialogButtonsWhileTheWriteRunsAreMutedWithTheBorderFill() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            val colors = tealFinanceDialogButtonColors(scheme, busy = true, style = BusyDialogButtonStyle.MUTED)
+
+            assertEquals(Color.Transparent, colors.cancelContainer)
+            assertEquals(scheme.onSurfaceVariant, colors.cancelContent)
+            assertEquals(scheme.outlineVariant, colors.confirmContainer)
+            assertEquals(scheme.onSurfaceVariant, colors.confirmContent)
+            assertEquals(1f, colors.alpha)
+        }
+        assertEquals(Color(0xFFD5E3DF), tealFinanceDialogButtonColors(tealFinanceColorScheme(dark = false), true, BusyDialogButtonStyle.MUTED).confirmContainer)
+    }
+
+    @Test
+    fun theDisableDialogButtonsWhileTheWriteRunsKeepTheNormalColoursAtFullOpacity() {
+        val scheme = tealFinanceColorScheme(dark = false)
+
+        val colors = tealFinanceDialogButtonColors(scheme, busy = true, style = BusyDialogButtonStyle.NORMAL)
+
+        assertEquals(scheme.primary, colors.cancelContent)
+        assertEquals(scheme.primary, colors.confirmContainer)
+        assertEquals(scheme.onPrimary, colors.confirmContent)
+        assertEquals(1f, colors.alpha)
+    }
+
+    @Test
+    fun aLineOfTheMinimumBalanceDialogIsFilledWithTheWarningColorAt012InEachTheme() {
+        listOf(false, true).forEach { dark ->
+            val warning = tealFinanceExtraColors(dark).warning
+
+            assertEquals(warning.copy(alpha = 0.12f), tealFinanceMinimumLineFill(warning))
+        }
+        assertEquals(Color(0xFFB26A00).copy(alpha = 0.12f), tealFinanceMinimumLineFill(tealFinanceExtraColors(dark = false).warning))
+    }
+
+    @Test
+    fun theTextOfAMinimumBalanceLineIs14MediumWithAGapOf12() {
+        val style = tealFinanceMinimumLineTextStyle(TealFinanceTypography)
+
+        assertEquals(14.sp, style.fontSize)
+        assertEquals(FontWeight.Medium, style.fontWeight)
+        assertEquals(12.dp, TEAL_FINANCE_MINIMUM_LINE_GAP)
     }
 }

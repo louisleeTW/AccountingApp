@@ -122,8 +122,8 @@ fun tealFinanceScrimColor(scheme: ColorScheme, alpha: Float = TEAL_FINANCE_SCRIM
 /** Outline of a text field that has no focus and no error: the `border` color of the theme. */
 fun tealFinanceFieldOutlineColor(scheme: ColorScheme): Color = scheme.outlineVariant
 
-/** Body text of a dialog: the primary `text` color of the theme. */
-fun tealFinanceDialogBodyColor(scheme: ColorScheme): Color = scheme.onSurface
+/** Body text of a dialog: the `muted` color of the theme (every dialog frame draws 16 Regular #5b6b67). */
+fun tealFinanceDialogBodyColor(scheme: ColorScheme): Color = tealFinanceSecondaryTextColor(scheme)
 
 /** Expense amounts use danger, income amounts use success; other amounts use the primary text color. */
 fun tealFinanceAmountColor(type: TransactionType?, scheme: ColorScheme, extra: TealFinanceExtraColors): Color = when (type) {

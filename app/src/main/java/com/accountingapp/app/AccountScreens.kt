@@ -2,7 +2,6 @@ package com.accountingapp.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -12,7 +11,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.accountingapp.app.theme.BusyDialogButtonStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
+import com.accountingapp.app.theme.TealFinanceArchiveDialogSavingLayer
+import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
+import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
+import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceAccountFormScrimColor
 import com.accountingapp.app.theme.tealFinanceDisabledRadioColor
@@ -37,7 +42,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -135,10 +139,11 @@ fun AccountListScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PageTopBar("帳戶")
-            Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar("帳戶")
+        // The loading layer covers the content area below the top bar (frame 24:497: 390x708 at (0,56)).
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                     Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                         Switch(
@@ -184,8 +189,10 @@ fun AccountListScreen(
                     }
                 }
             }
+            if (busy && archiving == null) {
+                BusyScrim(tealFinanceOverlayScrimColor(MaterialTheme.colorScheme), TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE)
+            }
         }
-        if (busy && archiving == null) BusyScrim()
     }
 
     ReportDialogOpen(archiving != null, onDialogChange)
@@ -254,10 +261,11 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
 }
 
 /**
- * Archive dialog, size S (312dp wide). While it saves, a layer covers it with a spinner only, and the buttons are disabled.
+ * Archive dialog, size S (312dp wide). While it saves, a layer covers it with a spinner only, and the buttons take no tap.
  */
 @Composable
 private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val look = dialogButtonLook(busy)
     Dialog(
         onDismissRequest = { if (!busy) onCancel() },
         properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy, usePlatformDefaultWidth = false),
@@ -272,23 +280,18 @@ private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Un
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
-                Text("封存", style = MaterialTheme.typography.titleLarge)
+                Text("封存", style = tealFinanceOverlayTitleStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     "是否確認封存此帳戶($accountName)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
                     style = MaterialTheme.typography.bodyLarge,
                     color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
                 )
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
-                    TextButton(enabled = !busy, onClick = onCancel) { Text("取消") }
-                    Button(enabled = !busy, onClick = onConfirm) { Text("確認") }
+                    DialogCancelButton("取消", look, BusyDialogButtonStyle.DISABLED_FILL, onCancel)
+                    DialogConfirmButton("確認", look, BusyDialogButtonStyle.DISABLED_FILL, onConfirm)
                 }
             }
-            if (busy) {
-                Box(
-                    Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)).clickable(enabled = true, onClick = {}),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator(Modifier.size(32.dp)) }
-            }
+            if (busy) Box(Modifier.matchParentSize()) { SavingLayer(TealFinanceArchiveDialogSavingLayer) }
         }
     }
 }

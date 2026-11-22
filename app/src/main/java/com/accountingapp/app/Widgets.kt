@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -40,7 +41,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,7 +80,23 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
-import com.accountingapp.app.theme.DialogSavingLayerStyle
+import com.accountingapp.app.theme.BusyDialogButtonStyle
+import com.accountingapp.app.theme.SavingLayerStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_RADIUS
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_TOP
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
+import com.accountingapp.app.theme.TealFinanceSheetShape
+import com.accountingapp.app.theme.tealFinanceDialogButtonColors
+import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
+import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
+import com.accountingapp.app.theme.tealFinanceSheetHandleColor
+import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
+import com.accountingapp.app.theme.tealFinanceSheetScrimColor
+import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.app.theme.DisabledSaveStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
@@ -395,11 +411,7 @@ fun DateField(
             picking = false
         }
         if (asSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { picking = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                containerColor = MaterialTheme.colorScheme.surface,
-            ) {
+            TealFinanceBottomSheet(onDismiss = { picking = false }) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                     DatePicker(state = state)
                     Row(
@@ -416,7 +428,10 @@ fun DateField(
                 onDismissRequest = { picking = false },
                 confirmButton = { TextButton(onClick = confirm) { Text("確認") } },
                 dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
-            ) { DatePicker(state = state) }
+            ) {
+                DialogDim()
+                DatePicker(state = state)
+            }
         }
     }
 }
@@ -569,8 +584,34 @@ fun SaveButton(
     ) { Text("儲存") }
 }
 
-/** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
+/**
+ * The bottom sheet of the app, as frame 36:566 draws it: the scrim black at 0.40, the corners 28 at the top, the drag handle
+ * in the border colour (32 x 4, top 16 below the sheet top). Every bottom sheet of the app uses it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TealFinanceBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TealFinanceSheetShape,
+        containerColor = scheme.surface,
+        scrimColor = tealFinanceSheetScrimColor(scheme),
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = TEAL_FINANCE_SHEET_HANDLE_TOP)
+                    .size(TEAL_FINANCE_SHEET_HANDLE_WIDTH, TEAL_FINANCE_SHEET_HANDLE_HEIGHT)
+                    .clip(RoundedCornerShape(TEAL_FINANCE_SHEET_HANDLE_RADIUS))
+                    .background(tealFinanceSheetHandleColor(scheme)),
+            )
+        },
+        content = content,
+    )
+}
+
+/** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
 @Composable
 fun OptionSheet(
     title: String,
@@ -580,24 +621,25 @@ fun OptionSheet(
     onPick: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = scheme.surface,
-    ) {
+    TealFinanceBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            Text(title, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            Text(
+                title,
+                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = 8.dp),
+                style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
+                color = scheme.onSurface,
+            )
             LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 items(options, key = { it.first }) { (id, text) ->
                     val selected = id == selectedId
                     Row(
-                        Modifier.fillMaxWidth().height(64.dp).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
+                        Modifier.fillMaxWidth().height(TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
                         Arrangement.SpaceBetween,
                         Alignment.CenterVertically,
                     ) {
                         Text(
                             text,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
                             color = if (selected) scheme.primary else scheme.onSurface,
                         )
                         if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
@@ -679,8 +721,8 @@ fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, emphasiz
 }
 
 /**
- * The discard changes dialog of the form pages (size S): the cancel as a text button, the confirm as the primary
- * button, and the texts as parameters. The stage-1 account page uses [DiscardDialog] (an alert dialog with fixed text).
+ * The discard changes dialog (size S): the cancel as a text button, the confirm as the primary button, and the texts as
+ * parameters. The account form passes the texts of [DiscardDialog].
  */
 @Composable
 fun FormDiscardDialog(
@@ -700,7 +742,7 @@ fun FormDiscardDialog(
             Button(onClick = onConfirm) { Text(confirmLabel) }
         },
     ) {
-        Text(body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
     }
 }
 
@@ -776,6 +818,18 @@ fun LoadingOverlay(
     }
 }
 
+/** The loading or saving layer of [style]: the surface colour at its alpha and its spinner, no circle. Blocks all taps below. */
+@Composable
+fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: TextStyle = tealFinanceDialogSavingLabelStyle(MaterialTheme.typography)) {
+    LoadingOverlay(
+        label,
+        scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, style),
+        compact = style.compactSpinner,
+        spinnerSize = style.spinnerSize,
+        labelStyle = labelStyle,
+    )
+}
+
 /** Dims the page behind the dialog that calls it, by [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. Call it inside the content of a dialog. */
 @Composable
 internal fun DialogDim() {
@@ -792,9 +846,9 @@ fun DialogFrame(
     saving: Boolean,
     /** Text under the spinner of the saving layer. */
     savingLabel: String? = null,
-    /** Draws the saving layer as a dimmed dialog with a spinner in a white circle (the delete dialog frames). */
+    /** Draws the saving layer as a black layer at 0.40 with a spinner in a white circle (the delete record dialog, frame 59:73). */
     circleSpinner: Boolean = false,
-    savingLayer: DialogSavingLayerStyle? = null,
+    savingLayer: SavingLayerStyle? = null,
     onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -808,20 +862,18 @@ fun DialogFrame(
         ) {
             Box {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Text(title, style = tealFinanceOverlayTitleStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
                     content()
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, content = actions)
                 }
                 if (saving) {
                     Box(Modifier.matchParentSize()) {
                         when {
-                            savingLayer != null -> LoadingOverlay(
-                                savingLabel,
-                                scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, savingLayer),
-                                spinnerSize = savingLayer.spinnerSize,
-                                labelStyle = tealFinanceDialogSavingLabelStyle(MaterialTheme.typography),
+                            savingLayer != null -> SavingLayer(savingLayer, savingLabel)
+                            circleSpinner -> BusyScrim(
+                                tealFinanceOverlayScrimColor(MaterialTheme.colorScheme),
+                                TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE,
                             )
-                            circleSpinner -> BusyScrim(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
                             else -> LoadingOverlay(savingLabel)
                         }
                     }
@@ -831,47 +883,42 @@ fun DialogFrame(
     }
 }
 
+/** The discard dialog of the account form (frame 24:1056): the container, title, body and buttons of every size S dialog. */
 @Composable
-fun ConfirmDialog(
-    title: String,
-    text: String,
-    busy: Boolean,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
-    danger: Boolean = true,
-) {
-    AlertDialog(
-        onDismissRequest = { if (!busy) onCancel() },
-        title = { Text(title) },
-        textContentColor = tealFinanceDialogBodyColor(MaterialTheme.colorScheme),
-        text = {
-            DialogDim()
-            Box {
-                Text(text, style = MaterialTheme.typography.bodyMedium)
-                if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !busy,
-                onClick = onConfirm,
-                colors = if (danger) {
-                    ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    )
-                } else {
-                    ButtonDefaults.buttonColors()
-                },
-            ) { Text("確認") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("取消") } },
+fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
+    FormDiscardDialog(
+        title = "捨棄變更",
+        body = "尚有未儲存的變更，是否確認離開？",
+        cancelLabel = "取消",
+        confirmLabel = "確認",
+        onCancel = onCancel,
+        onConfirm = onConfirm,
     )
+
+/**
+ * 取消 of a dialog. [look] decides the tap: it takes none while the write runs ([DialogButtonLook.BUSY]), and [busyStyle]
+ * gives the colours of that state.
+ */
+@Composable
+fun DialogCancelButton(label: String, look: DialogButtonLook, busyStyle: BusyDialogButtonStyle, onClick: () -> Unit) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyStyle)
+    TextButton(
+        onClick = { if (look.takesTap) onClick() },
+        modifier = Modifier.alpha(colors.alpha),
+        colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
+    ) { Text(label) }
 }
 
+/** 確認 of a dialog; see [DialogCancelButton]. */
 @Composable
-fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true) =
-    ConfirmDialog("捨棄變更", "尚有未儲存的變更，是否確認離開？", false, onCancel, onConfirm, danger)
+fun DialogConfirmButton(label: String, look: DialogButtonLook, busyStyle: BusyDialogButtonStyle, onClick: () -> Unit) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyStyle)
+    Button(
+        onClick = { if (look.takesTap) onClick() },
+        modifier = Modifier.alpha(colors.alpha),
+        colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
+    ) { Text(label) }
+}
 
 @Composable
 fun SecondaryText(text: String, modifier: Modifier = Modifier) {

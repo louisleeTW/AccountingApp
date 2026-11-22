@@ -48,7 +48,11 @@ import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceCategoryDialogSavingLayer
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.BusyDialogButtonStyle
+import com.accountingapp.app.theme.TealFinanceCategoryListLoadingLayer
+import com.accountingapp.app.theme.TealFinanceDisableDialogSavingLayer
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
+import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.ActionOutcome
@@ -160,7 +164,7 @@ fun CategoryScreen(
                         }
                     }
                 }
-                if (busy && dialog == null) LoadingOverlay()
+                if (busy && dialog == null) SavingLayer(TealFinanceCategoryListLoadingLayer)
             }
         }
     }
@@ -313,18 +317,20 @@ private fun ActionIcon(drawable: Int, description: String, tint: Color, onClick:
 
 @Composable
 private fun DisableDialog(name: String, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val look = dialogButtonLook(busy)
     DialogFrame(
         title = "停用",
         saving = busy,
+        savingLayer = TealFinanceDisableDialogSavingLayer,
         onDismiss = onCancel,
         actions = {
-            TextButton(enabled = !busy, onClick = onCancel) { Text("取消") }
-            Button(enabled = !busy, onClick = onConfirm) { Text("確認") }
+            DialogCancelButton("取消", look, BusyDialogButtonStyle.NORMAL, onCancel)
+            DialogConfirmButton("確認", look, BusyDialogButtonStyle.NORMAL, onConfirm)
         },
     ) {
         Text(
             "是否確認停用此分類($name)？停用後新增紀錄時無法選擇此分類，既有紀錄不變，可隨時重新啟用。",
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme),
         )
     }

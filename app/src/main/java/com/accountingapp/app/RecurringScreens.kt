@@ -30,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +49,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.DisabledSaveStyle
+import com.accountingapp.app.theme.TealFinanceRecurringDeleteDialogSavingLayer
+import com.accountingapp.app.theme.TealFinanceRecurringListLoadingLayer
+import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -238,7 +241,7 @@ fun RecurringListScreen(
                     onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
                 )
             }
-            if (state.busy) BusyScrim()
+            if (state.busy) SavingLayer(TealFinanceRecurringListLoadingLayer)
         }
     }
 
@@ -383,13 +386,15 @@ private fun DetailText(text: String, singleLine: Boolean = false, color: Color =
 /** The delete dialog (size S). While deleting, the mask of [DialogFrame] covers it and both buttons are off. */
 @Composable
 private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val look = dialogButtonLook(dialog.saving)
     DialogFrame(
         title = dialog.title,
         saving = dialog.saving,
+        savingLayer = TealFinanceRecurringDeleteDialogSavingLayer,
         onDismiss = onCancel,
         actions = {
-            TextButton(enabled = !dialog.saving, onClick = onCancel) { Text(dialog.cancelLabel) }
-            Button(enabled = !dialog.saving, onClick = onConfirm) { Text(dialog.confirmLabel) }
+            DialogCancelButton(dialog.cancelLabel, look, BusyDialogButtonStyle.MUTED, onCancel)
+            DialogConfirmButton(dialog.confirmLabel, look, BusyDialogButtonStyle.MUTED, onConfirm)
         },
     ) {
         Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
