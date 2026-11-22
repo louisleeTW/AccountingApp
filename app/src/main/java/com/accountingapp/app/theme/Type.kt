@@ -16,11 +16,11 @@ private fun style(size: Int, weight: FontWeight = FontWeight.Normal, lineHeight:
 
 /**
  * System font only. Base size 16sp with line height 1.5.
- * `headlineMedium` is the style of the main amount of a page: the largest and bold.
+ * `headlineMedium` is the style of the main amount of a page: the largest and bold (36sp in the home frames).
  */
 val TealFinanceTypography = Typography(
     headlineLarge = style(32, FontWeight.Bold),
-    headlineMedium = style(32, FontWeight.Bold, 40.sp),
+    headlineMedium = style(36, FontWeight.Bold, 44.sp),
     headlineSmall = style(24, FontWeight.SemiBold),
     titleLarge = style(22, FontWeight.SemiBold),
     titleMedium = style(18, FontWeight.SemiBold),

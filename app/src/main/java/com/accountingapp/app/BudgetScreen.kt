@@ -46,6 +46,7 @@ import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.presentation.rethrowCancellation
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.BudgetDialog
 import com.accountingapp.presentation.BudgetDialogState
@@ -54,7 +55,6 @@ import com.accountingapp.presentation.BudgetPageState
 import com.accountingapp.presentation.BudgetRowItem
 import com.accountingapp.presentation.BudgetSaveResult
 import com.accountingapp.presentation.BudgetTapResult
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -72,7 +72,7 @@ private fun startState() = BudgetPageState(
 )
 
 @Composable
-fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
+fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit) {
     var model by remember { mutableStateOf<BudgetPageModel?>(null) }
     var state by remember { mutableStateOf(startState()) }
     var dialogState by remember { mutableStateOf<BudgetDialogState?>(null) }
@@ -106,9 +106,8 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
         scope.launch {
             try {
                 block()
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 failed()
             } finally {
                 working = false
@@ -122,10 +121,25 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
             model = m
             state = app.db { m.open() }
             load(m)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowCancellation(e)
             failed()
+        }
+    }
+
+    // A new reload key after the first composition is a catch-up that generated records (or a tap on the tab): the used
+    // amounts are read again. An open dialog keeps its input (the model refuses), and a running action is not disturbed.
+    var seenReloadKey by remember { mutableStateOf(reloadKey) }
+    LaunchedEffect(reloadKey) {
+        if (reloadKey == seenReloadKey) return@LaunchedEffect
+        seenReloadKey = reloadKey
+        val m = model ?: return@LaunchedEffect
+        launchAction {
+            val loading = app.db { m.reloadAfterCatchUp() }
+            if (loading != null) {
+                state = loading
+                load(m)
+            }
         }
     }
 
@@ -159,9 +173,8 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
             try {
                 val result = try {
                     app.db { if (unlimited) m.saveUnlimited(dialog) else m.saveAmount(dialog, text) }
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    rethrowCancellation(e)
                     m.abortSave()
                 }
                 dialogState = m.dialogState
@@ -173,9 +186,8 @@ fun BudgetScreen(app: AppContainer, onMessage: (String, Boolean) -> Unit) {
                     is BudgetSaveResult.StayOpen -> onMessage(result.message, true)
                     is BudgetSaveResult.FieldError -> Unit
                 }
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 failed()
             }
         }

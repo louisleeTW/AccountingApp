@@ -74,7 +74,6 @@ import com.accountingapp.presentation.RecurringOptionsRead
 import com.accountingapp.presentation.RecurringRowItem
 import com.accountingapp.presentation.RecurringSaveOutcome
 import com.accountingapp.presentation.rethrowCancellation
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -130,9 +129,8 @@ fun RecurringListScreen(
             model = m
             state = m.open()
             load(m)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            rethrowCancellation(e)
             failed()
         }
     }
@@ -145,9 +143,8 @@ fun RecurringListScreen(
         scope.launch {
             try {
                 settle(m, app.db { run(m) })
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 state = m.abortAction(verb)
                 show(state.message)
             }
@@ -162,9 +159,8 @@ fun RecurringListScreen(
         scope.launch {
             try {
                 run(m)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 failed()
             } finally {
                 working = false
@@ -179,9 +175,8 @@ fun RecurringListScreen(
         scope.launch {
             try {
                 settle(m, app.db { m.confirmDelete() })
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                rethrowCancellation(e)
                 state = m.abortDelete()
                 show(state.message)
             }

@@ -807,9 +807,17 @@ fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing] after the title. */
+/**
+ * Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing]
+ * after the title. [endContent] sits at the end of the bar (the 週期紀錄 button of the home page).
+ */
 @Composable
-fun PageTopBar(title: String, onBack: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+fun PageTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    endContent: (@Composable () -> Unit)? = null,
+) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(16.dp),
@@ -822,8 +830,9 @@ fun PageTopBar(title: String, onBack: (() -> Unit)? = null, trailing: (@Composab
                 modifier = Modifier.size(24.dp).clickable(onClick = onBack),
             )
         }
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title, if (endContent != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.titleLarge)
         trailing?.invoke()
+        endContent?.invoke()
     }
 }
 

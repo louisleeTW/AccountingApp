@@ -42,6 +42,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.accountingapp.presentation.HomeAccount
+import com.accountingapp.presentation.HomeBody
+import com.accountingapp.presentation.acceptsHomeRefresh
+import com.accountingapp.presentation.homeView
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -456,58 +468,165 @@ private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, o
     }
 }
 
+/**
+ * The home page, drawn like the `stage-2 ` frames of 首頁總覽: top bar with the 週期紀錄 button, total assets card,
+ * 新增紀錄 button, and the account area. Everything that decides what the account area shows comes from [homeView]
+ * (`:shared`); the Compose state that holds each value is listed here:
+ * - [state] (last loaded [HomeState], an immutable value), [loading], [loadFailed]: the read of the accounts;
+ * - [holdLoading] (a parameter, from `CatchUpState.holdsHome` in `AppRoot`): the catch-up of the app start runs;
+ * - [reloadKey] (from `AppRoot`): a navigation to home, or a catch-up that generated records, reads again.
+ * All of them are read in the body, so a change of any one redraws the page.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     app: AppContainer,
     reloadKey: Int,
+    holdLoading: Boolean,
     onMessage: (String, Boolean) -> Unit,
     onAddRecord: () -> Unit,
     onOpenRecurring: () -> Unit,
 ) {
     var state by remember { mutableStateOf<HomeState?>(null) }
-    LaunchedEffect(reloadKey) {
+    var loading by remember { mutableStateOf(true) }
+    var loadFailed by remember { mutableStateOf(false) }
+    var pulled by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableStateOf(0) }
+
+    // While the catch-up of the app start runs the page does not read: the balances would be those before the catch-up.
+    // When it ends, holdLoading changes, and this effect reads once (together with a reload key change, if any).
+    LaunchedEffect(reloadKey, holdLoading, refreshKey) {
+        if (holdLoading) return@LaunchedEffect
+        loading = true
         try {
             state = app.db { HomeModel(AccountListModel(it.accounts, it.balances)).load() }
+            loadFailed = false
         } catch (e: Exception) {
             rethrowCancellation(e)
-            onMessage("查詢失敗，請重新操作。", true)
+            loadFailed = true
+            onMessage(QUERY_FAILED_MESSAGE, true)
         }
+        loading = false
+        pulled = false
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("首頁", style = MaterialTheme.typography.titleLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = onOpenRecurring,
-                    border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
-                ) { Text("週期紀錄") }
-                Button(onClick = onAddRecord) { Text("新增紀錄") }
-            }
-        }
-        val s = state
-        if (s == null) {
-            Text("載入中", Modifier.padding(top = 24.dp))
-        } else {
-            Text("總資產", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.labelLarge)
-            Text(s.totalText, style = MaterialTheme.typography.headlineMedium)
-            if (s.isEmpty) {
-                Text("尚無帳戶，請先新增帳戶", Modifier.padding(top = 16.dp))
-            } else {
-                LazyColumn(Modifier.padding(top = 8.dp)) {
-                    items(s.accounts) { a ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(a.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                SecondaryText(a.typeLabel)
-                            }
-                            Text(a.balanceText)
-                        }
-                        HorizontalDivider()
+
+    val view = homeView(state, loading, loadFailed, holdLoading)
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar("首頁", endContent = { RecurringButton(onOpenRecurring) })
+        PullToRefreshBox(
+            isRefreshing = pulled && loading,
+            onRefresh = {
+                if (acceptsHomeRefresh(loading, holdLoading)) {
+                    pulled = true
+                    refreshKey++
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            // The whole content scrolls (frame 窄版 390): the total card stays above the account list.
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
+                item {
+                    Button(
+                        onClick = onAddRecord,
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                    ) {
+                        Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
+                        Text("新增紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                     }
+                }
+                item {
+                    Text(
+                        "帳戶",
+                        Modifier.padding(top = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                    )
+                }
+                when (val body = view.body) {
+                    HomeBody.Loading -> item { LoadingCard(margin = 0.dp) }
+                    HomeBody.Unavailable -> items(3) { SkeletonRow() }
+                    is HomeBody.Empty -> item { EmptyCard(body.message) }
+                    is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }
                 }
             }
         }
     }
+}
+
+/** The 週期紀錄 button at the end of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
+@Composable
+private fun RecurringButton(onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(accent.copy(alpha = 0.16f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        Arrangement.spacedBy(6.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(18.dp), tint = accent)
+        Text("週期紀錄", style = MaterialTheme.typography.labelLarge, color = accent)
+    }
+}
+
+@Composable
+private fun TotalAssetsCard(totalText: String, modifier: Modifier = Modifier) {
+    Column(modifier.cardModifier().padding(16.dp), Arrangement.spacedBy(4.dp)) {
+        Text("總資產", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(totalText, style = MaterialTheme.typography.headlineMedium)
+    }
+}
+
+/** One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. */
+@Composable
+private fun HomeAccountCard(account: HomeAccount) {
+    Row(
+        Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    account.name,
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                account.warningHint?.let { hint ->
+                    Icon(
+                        TealFinanceIcons.Warning,
+                        contentDescription = hint,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.extraColors.warning,
+                    )
+                }
+            }
+            Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        }
+        Text(account.balanceText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+    }
+}
+
+/** A grey bar in place of an account card, for the frame 載入失敗 (nothing was loaded before). */
+@Composable
+private fun SkeletonRow() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(80.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+    )
 }
 
 @Composable

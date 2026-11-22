@@ -160,6 +160,7 @@ class RecurringListModel(
                 deleteDialog = null,
             ).also { memory.content = it.copy(message = null) }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             val failure = ActionOutcome.Failure(QUERY_FAILURE)
             memory.content?.copy(message = failure)
                 ?: RecurringListState.Initial.copy(loading = false, message = failure)
@@ -179,6 +180,7 @@ class RecurringListModel(
             if (rules.get(id) != null) return RecurringEditResult.Open(id)
             "編輯失敗，此週期紀錄規則已不存在。"
         } catch (e: Exception) {
+            rethrowCancellation(e)
             QUERY_FAILURE
         }
         reload(ActionOutcome.Failure(message))
@@ -225,6 +227,7 @@ class RecurringListModel(
             }
             "刪除失敗，此週期紀錄規則已不存在。"
         } catch (e: Exception) {
+            rethrowCancellation(e)
             QUERY_FAILURE
         }
         reload(ActionOutcome.Failure(message))
@@ -263,6 +266,7 @@ class RecurringListModel(
                 deleteFailed()
             }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             deleteFailed()
         }
         return state
@@ -297,6 +301,7 @@ class RecurringListModel(
             }
             if (message != null) reload(ActionOutcome.Failure(message)) else writeFailed(verb)
         } catch (e: Exception) {
+            rethrowCancellation(e)
             writeFailed(verb)
         }
         return state

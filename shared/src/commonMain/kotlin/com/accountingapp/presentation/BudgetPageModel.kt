@@ -169,6 +169,16 @@ class BudgetPageModel(
         return startLoad(settledMonth, message = null)
     }
 
+    /**
+     * The catch-up of recurring records generated records, so the used amounts of the month in view may have changed:
+     * the page loads again (call [load]). A set budget dialog keeps its input, so nothing reloads while it is open (the
+     * page reloads when it closes), and nothing reloads while a load is waiting. Returns null when nothing reloads.
+     */
+    fun reloadAfterCatchUp(): BudgetPageState? {
+        if (dialogState != null || pendingMonth != null) return null
+        return startLoad(state.month, message = null)
+    }
+
     fun previousMonth(): BudgetPageState = startLoad(state.month.previous(), message = null)
 
     fun nextMonth(): BudgetPageState = startLoad(state.month.next(), message = null)
@@ -199,6 +209,7 @@ class BudgetPageModel(
                 lastContent = it.copy(message = null)
             }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             val failure = ActionOutcome.Failure(QUERY_FAILURE)
             lastContent?.copy(message = failure)
                 ?: loadingState(settledMonth).copy(loading = false, message = failure)
@@ -267,6 +278,7 @@ class BudgetPageModel(
             dialogState = BudgetDialogState(dialog, dialog.amountText, saving = false)
             BudgetTapResult.OpenDialog(dialog)
         } catch (e: Exception) {
+            rethrowCancellation(e)
             reject(month, stateMessage(target, e) ?: SAVE_FAILURE)
         }
     }
@@ -298,6 +310,7 @@ class BudgetPageModel(
             startLoad(month, outcome)
             BudgetSaveResult.Closed(outcome)
         } catch (e: Exception) {
+            rethrowCancellation(e)
             BudgetSaveResult.StayOpen(SAVE_FAILURE)
         }
     }
@@ -317,6 +330,7 @@ class BudgetPageModel(
         try {
             budgets.nameOf(target)
         } catch (e: Exception) {
+            rethrowCancellation(e)
             null
         }
 

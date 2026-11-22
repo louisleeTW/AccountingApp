@@ -189,14 +189,14 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
 
 /** The card shape of the frames: surface, 1dp border, radius 16. */
 @Composable
-private fun Modifier.cardModifier(): Modifier = this
+internal fun Modifier.cardModifier(): Modifier = this
     .fillMaxWidth()
     .clip(MaterialTheme.shapes.medium)
     .background(MaterialTheme.colorScheme.surface)
     .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.medium)
 
 @Composable
-private fun EmptyCard(message: String) {
+internal fun EmptyCard(message: String) {
     Box(Modifier.cardModifier().height(96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
@@ -417,7 +417,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
  * [margin] is the outer space; the list gives none because its content area already has the page margin.
  */
 @Composable
-private fun LoadingCard(margin: Dp = 16.dp) {
+internal fun LoadingCard(margin: Dp = 16.dp) {
     Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
             Modifier.cardModifier().height(128.dp).padding(16.dp),

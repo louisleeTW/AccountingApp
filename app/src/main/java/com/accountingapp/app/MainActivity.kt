@@ -3,17 +3,31 @@ package com.accountingapp.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.accountingapp.app.theme.AccountingAppTheme
 
 class MainActivity : ComponentActivity() {
+    /**
+     * Counts the starts of the activity. `onStart` runs when the app opens and each time it returns from the background
+     * to the foreground; [AppRoot] starts the catch-up of recurring records at each new value.
+     */
+    private var starts by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The database opens at the first call, on Dispatchers.IO, not here on the main thread.
         val app = (application as AccountingApplication).container
         setContent {
             AccountingAppTheme {
-                AppRoot(app)
+                AppRoot(app, starts)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        starts++
     }
 }

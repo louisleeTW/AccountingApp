@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -28,6 +29,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
+import kotlinx.coroutines.launch
 
 private val RECORD_FORM_SNACKBAR_OFFSET = 88.dp
 
@@ -47,8 +49,12 @@ private sealed class Page {
     data class RecurringForm(val editId: String?) : Page()
 }
 
+/**
+ * [starts] counts the starts of the activity (`onStart`: the app opens, or returns to the foreground). Each new value asks
+ * the [AppContainer.catchUp] coordinator for a catch-up run of the recurring records.
+ */
 @Composable
-fun AppRoot(app: AppContainer) {
+fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
     var reload by remember { mutableStateOf(0) }
@@ -56,11 +62,32 @@ fun AppRoot(app: AppContainer) {
     // Set by the link 前往新增分類 of the recurring rule form: the category list opens with the add dialog on this type.
     var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // The catch-up state is an immutable value, so the home page redraws when it changes (see CatchUpState).
+    var catchUp by remember { mutableStateOf(app.catchUp.state) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(message) {
         message?.let { snackbar.showSnackbar(it.text) }
     }
     fun say(text: String, error: Boolean) { message = nextMessage(message, text, error) }
+
+    // Catch-up of the recurring records at the app start and at each return to the foreground. The run lives in the scope
+    // of the root, not in this effect, so the next start (which changes the key) does not cancel a run that goes on.
+    LaunchedEffect(starts) {
+        if (starts == 0 || !app.catchUp.tryStart()) return@LaunchedEffect
+        catchUp = app.catchUp.state
+        scope.launch {
+            val outcome = try {
+                app.catchUp.finish(app.runCatchUp())
+            } catch (e: Exception) {
+                app.catchUp.failed(e)
+            }
+            // One block on the main thread: the state, the message and the reload reach the screens in the same frame.
+            catchUp = app.catchUp.state
+            outcome.message?.let { say(it, outcome.isError) }
+            if (outcome.reload) reload++
+        }
+    }
     // The links of the record form and of the recurring rule form leave the form without keeping its input.
     fun openLink(link: FormLink) {
         when (link) {
@@ -108,7 +135,7 @@ fun AppRoot(app: AppContainer) {
             when (current) {
                 is Page.Main -> when (current.tab) {
                     Tab.Home -> HomeScreen(
-                        app, reload, ::say,
+                        app, reload, catchUp.holdsHome, ::say,
                         onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
                         onOpenRecurring = { page = Page.RecurringList },
                     )
@@ -119,7 +146,7 @@ fun AppRoot(app: AppContainer) {
                     )
                     Tab.Categories -> CategoryScreen(app, ::say, pendingCategoryAdd) { pendingCategoryAdd = null }
                     Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
-                    Tab.Budget -> BudgetScreen(app, ::say)
+                    Tab.Budget -> BudgetScreen(app, reload, ::say)
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                 is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
