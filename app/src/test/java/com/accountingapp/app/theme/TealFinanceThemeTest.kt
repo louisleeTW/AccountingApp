@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.contentColorFor
 import androidx.compose.ui.graphics.Color
 import com.accountingapp.domain.transaction.TransactionType
+import com.accountingapp.presentation.SnackbarStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -495,5 +496,69 @@ class TealFinanceThemeTest {
         assertEquals(14.sp, style.fontSize)
         assertEquals(FontWeight.Medium, style.fontWeight)
         assertEquals(12.dp, TEAL_FINANCE_MINIMUM_LINE_GAP)
+    }
+
+    // Snackbars, dialog dim and message bars (QA round 4, part B)
+
+    @Test
+    fun theSnackbarHasNoShadow() {
+        assertEquals(0.dp, TEAL_FINANCE_SNACKBAR_SHADOW)
+    }
+
+    @Test
+    fun theSnackbarIs16WideInsideThe16SideMarginWithPadding14And16AndAMinimumHeightOf48() {
+        assertEquals(16.dp, TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL)
+        assertEquals(14.dp, TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL)
+        assertEquals(48.dp, TEAL_FINANCE_SNACKBAR_MIN_HEIGHT)
+        assertEquals(16.dp, TEAL_FINANCE_SNACKBAR_SIDE_MARGIN)
+    }
+
+    @Test
+    fun theSnackbarFillIsTheInverseSurfaceOfEachTheme() {
+        assertEquals(Color(0xFF17201E), tealFinanceSnackbarContainerColor(tealFinanceColorScheme(dark = false)))
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.inverseSurface, tealFinanceSnackbarContainerColor(scheme))
+        }
+    }
+
+    @Test
+    fun theSnackbarOfEveryScreenButTheRecurringOnesHasRadius12AndTheInverseOnSurfaceText() {
+        assertEquals(RoundedCornerShape(12.dp), tealFinanceSnackbarShape(SnackbarStyle.STANDARD))
+        assertEquals(Color(0xFFF4FAF8), tealFinanceSnackbarContentColor(tealFinanceColorScheme(dark = false), SnackbarStyle.STANDARD))
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.inverseOnSurface, tealFinanceSnackbarContentColor(scheme, SnackbarStyle.STANDARD))
+        }
+    }
+
+    @Test
+    fun theSnackbarOfTheRecurringRuleListAndFormHasRadius8AndWhiteTextInTheLightTheme() {
+        assertEquals(RoundedCornerShape(8.dp), tealFinanceSnackbarShape(SnackbarStyle.RECURRING))
+        assertEquals(Color(0xFFFFFFFF), tealFinanceSnackbarContentColor(tealFinanceColorScheme(dark = false), SnackbarStyle.RECURRING))
+    }
+
+    @Test
+    fun theRecurringSnackbarTextStaysReadableOnTheInverseFillInTheDarkTheme() {
+        val dark = tealFinanceColorScheme(dark = true)
+
+        assertEquals(dark.surface, tealFinanceSnackbarContentColor(dark, SnackbarStyle.RECURRING))
+        assertTrue(dark.surface != tealFinanceSnackbarContainerColor(dark))
+    }
+
+    @Test
+    fun theDimBehindADialogIsBlackAt040InBothThemes() {
+        listOf(false, true).forEach { dark ->
+            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceDialogDimColor(tealFinanceColorScheme(dark)))
+        }
+    }
+
+    @Test
+    fun aMessageBarKeepsAnEndPaddingOf8WithOrWithoutAnActionAndItsActionHasPadding16AndHeight40() {
+        assertEquals(8.dp, TEAL_FINANCE_MESSAGE_BAR_END_PADDING)
+        assertEquals(16.dp, TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING)
+        assertEquals(40.dp, TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT)
     }
 }

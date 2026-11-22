@@ -383,7 +383,10 @@ private fun DetailText(text: String, singleLine: Boolean = false, color: Color =
     )
 }
 
-/** The delete dialog (size S). While deleting, the mask of [DialogFrame] covers it and both buttons are off. */
+/**
+ * The delete dialog (size S). While deleting, the mask of [DialogFrame] covers it and both buttons are off. A failed
+ * write shows its text under the sentence, 12 Regular in the danger colour with no box (frame node 40:812), and no snackbar.
+ */
 @Composable
 private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val look = dialogButtonLook(dialog.saving)
@@ -398,6 +401,7 @@ private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit
         },
     ) {
         Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        dialog.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }
 

@@ -2,6 +2,7 @@ package com.accountingapp.app
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -60,7 +61,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,6 +104,20 @@ import com.accountingapp.app.theme.DisabledSaveStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_END_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_MIN_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SHADOW
+import com.accountingapp.app.theme.tealFinanceSnackbarContainerColor
+import com.accountingapp.app.theme.tealFinanceSnackbarContentColor
+import com.accountingapp.app.theme.tealFinanceSnackbarShape
+import com.accountingapp.presentation.SnackbarStyle
+import com.accountingapp.presentation.dialogCountAfterClose
+import com.accountingapp.presentation.dialogCountAfterOpen
+import com.accountingapp.presentation.NO_DIALOG_OPEN
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogSavingLabelStyle
 import com.accountingapp.app.theme.tealFinanceDialogSavingScrim
@@ -676,7 +693,8 @@ fun FormOutlinedButton(
 
 /**
  * The error box above a form: a 12dp box with a 1dp danger outline on the surface colour, the message in danger text,
- * and a text button (the accent colour) when [actionLabel] is set (重試).
+ * and a text button (the accent colour, 60 wide and 40 high) when [actionLabel] is set (重試). The right padding is 8 with
+ * or without the button.
  */
 @Composable
 fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
@@ -688,12 +706,18 @@ fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Uni
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, danger, MaterialTheme.shapes.small)
-            .padding(start = 16.dp, end = if (actionLabel != null) 8.dp else 16.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
-        if (actionLabel != null) TextButton(onClick = onAction) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
+        if (actionLabel != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.height(TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT),
+                contentPadding = PaddingValues(horizontal = TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING),
+            ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
+        }
     }
 }
 
@@ -830,10 +854,63 @@ fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: Text
     )
 }
 
-/** Dims the page behind the dialog that calls it, by [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. Call it inside the content of a dialog. */
+/**
+ * The number of dialogs that are open, held by [AppRoot]. [AppRoot] dims the page by [TEAL_FINANCE_DIALOG_DIM_AMOUNT] while
+ * it is above [NO_DIALOG_OPEN], and draws its snackbar above that dim.
+ */
+internal class DialogLayers {
+    var count by mutableIntStateOf(NO_DIALOG_OPEN)
+}
+
+/** The [DialogLayers] of the app; null outside [AppRoot], where a dialog dims the page with its own window. */
+internal val LocalDialogLayers = staticCompositionLocalOf<DialogLayers?> { null }
+
+/**
+ * Dims the page behind the dialog that calls it, by [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. Call it inside the content of a dialog.
+ *
+ * A dialog is a window above the window of the page, so a dim of the dialog window also covers the snackbar of the page.
+ * Under [AppRoot] the dialog window therefore dims nothing: the dialog registers in [LocalDialogLayers] and [AppRoot] draws
+ * the dim in the window of the page, below its snackbar. Without [AppRoot] the dialog window dims the page itself.
+ */
 @Composable
 internal fun DialogDim() {
-    (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    val layers = LocalDialogLayers.current
+    if (layers == null) {
+        window?.setDimAmount(TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+        return
+    }
+    window?.setDimAmount(0f)
+    DisposableEffect(layers) {
+        layers.count = dialogCountAfterOpen(layers.count)
+        onDispose { layers.count = dialogCountAfterClose(layers.count) }
+    }
+}
+
+/**
+ * The snackbar of the app: the fill, text colour and radius of [style], no shadow, text 14 Regular with padding 16 / 14 and
+ * a height of 48 for one line. [AppRoot] puts it 16 from the side edges.
+ */
+@Composable
+fun TealFinanceSnackbar(message: String, style: SnackbarStyle) {
+    val scheme = MaterialTheme.colorScheme
+    val content = tealFinanceSnackbarContentColor(scheme, style)
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = tealFinanceSnackbarShape(style),
+        color = tealFinanceSnackbarContainerColor(scheme),
+        contentColor = content,
+        shadowElevation = TEAL_FINANCE_SNACKBAR_SHADOW,
+    ) {
+        Box(
+            Modifier
+                .heightIn(min = TEAL_FINANCE_SNACKBAR_MIN_HEIGHT)
+                .padding(horizontal = TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = content)
+        }
+    }
 }
 
 /**

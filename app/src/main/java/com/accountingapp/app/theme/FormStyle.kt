@@ -9,6 +9,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.accountingapp.presentation.SNACKBAR_SIDE_MARGIN_DP
+import com.accountingapp.presentation.SnackbarStyle
 
 // Drawing values of the form and dialog frames of stage 2. Where two frames give two values for the same widget, each
 // value is a constant here and the screen of that frame passes its own.
@@ -201,3 +203,51 @@ fun tealFinanceMinimumLineTextStyle(typography: Typography): TextStyle = typogra
 
 /** Gap between the warning icon and the text of a line (node 36:700). */
 val TEAL_FINANCE_MINIMUM_LINE_GAP: Dp = 12.dp
+
+// Snackbars, the dim behind a dialog and message bars (QA round 4, part B).
+
+/** Shadow of the snackbar: none (all 45 snackbar frames have no effect). */
+val TEAL_FINANCE_SNACKBAR_SHADOW: Dp = 0.dp
+
+/** Space left and right of the snackbar (frames: x = 16 in a 390 wide frame; the value is held in `:shared` with the placements). */
+val TEAL_FINANCE_SNACKBAR_SIDE_MARGIN: Dp = SNACKBAR_SIDE_MARGIN_DP.dp
+
+/** Padding of the text inside the snackbar: 16 left and right, 14 above and below (frames 24:386, 40:40). */
+val TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL: Dp = 16.dp
+val TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL: Dp = 14.dp
+
+/** Height of a one line snackbar; the frame heights 49 and 70 come from the line metrics and are not set (QA decision). */
+val TEAL_FINANCE_SNACKBAR_MIN_HEIGHT: Dp = 48.dp
+
+/** Fill of the snackbar: the `inverseSurface` token of the theme (#17201e light; the dark theme takes the same token). */
+fun tealFinanceSnackbarContainerColor(scheme: ColorScheme): Color = scheme.inverseSurface
+
+/**
+ * Radius of the snackbar: 12 on every screen ([SnackbarStyle.STANDARD], frames 24:386 to 52:274), 8 on the recurring rule
+ * list and form ([SnackbarStyle.RECURRING], frames 40:40 to 49:1976).
+ */
+fun tealFinanceSnackbarShape(style: SnackbarStyle): RoundedCornerShape = when (style) {
+    SnackbarStyle.STANDARD -> RoundedCornerShape(12.dp)
+    SnackbarStyle.RECURRING -> RoundedCornerShape(8.dp)
+}
+
+/**
+ * Text colour of the snackbar: the `inverseOnSurface` token (#f4faf8 light) on every screen
+ * ([SnackbarStyle.STANDARD]); #ffffff on the recurring rule list and form ([SnackbarStyle.RECURRING]). The frame value
+ * #ffffff is the `surface` token of the light theme, so the dark theme draws its own `surface` on the light fill.
+ */
+fun tealFinanceSnackbarContentColor(scheme: ColorScheme, style: SnackbarStyle): Color = when (style) {
+    SnackbarStyle.STANDARD -> scheme.inverseOnSurface
+    SnackbarStyle.RECURRING -> scheme.surface
+}
+
+/** The dim over the page while a dialog is open: the theme scrim (black) at [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. */
+fun tealFinanceDialogDimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+
+/** Right padding of a message bar with or without an action: 8 (nodes 36:253, 36:446, 59:155, 59:272, 59:147). */
+val TEAL_FINANCE_MESSAGE_BAR_END_PADDING: Dp = 8.dp
+
+/** The action 重試 of a message bar: padding 16 left and right (60 wide) and 40 high (node 36:255). */
+val TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING: Dp = 16.dp
+val TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT: Dp = 40.dp
+

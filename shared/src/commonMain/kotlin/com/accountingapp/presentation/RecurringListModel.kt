@@ -47,8 +47,11 @@ data class RecurringRowItem(
     val hasReasons: Boolean get() = reasons.isNotEmpty()
 }
 
-/** The delete dialog (size S). While [saving], a mask with a spinner covers it and its buttons are off. */
-data class RecurringDeleteDialog(val ruleId: String, val saving: Boolean) {
+/**
+ * The delete dialog (size S). While [saving], a mask with a spinner covers it and its buttons are off. [error] is the
+ * failure text of a delete that could not write (frame 40:812); it shows inside the dialog only, not as a page message.
+ */
+data class RecurringDeleteDialog(val ruleId: String, val saving: Boolean, val error: String? = null) {
     val title: String get() = "刪除"
     val body: String get() = "是否確認刪除此週期紀錄規則？已產生的紀錄會保留。"
     val cancelLabel: String get() = "取消"
@@ -258,13 +261,13 @@ class RecurringListModel(
     fun beginDelete(): Boolean {
         val dialog = state.deleteDialog ?: return false
         if (dialog.saving) return false
-        state = state.copy(deleteDialog = dialog.copy(saving = true), message = null)
+        state = state.copy(deleteDialog = dialog.copy(saving = true, error = null), message = null)
         return true
     }
 
     /**
      * Deletes the rule. A missing rule or a deleted one closes the dialog and reloads the list (call [load]); a write
-     * failure keeps the dialog open without the mask and shows the error.
+     * failure keeps the dialog open without the mask and shows the error inside the dialog.
      */
     fun confirmDelete(): RecurringListState {
         val dialog = state.deleteDialog ?: return state
@@ -284,7 +287,7 @@ class RecurringListModel(
         return state
     }
 
-    /** A delete that the model did not catch (the database cannot open): the mask ends, the dialog stays. */
+    /** A delete that the model did not catch (the database cannot open): the mask ends, the dialog stays with the error. */
     fun abortDelete(): RecurringListState {
         deleteFailed()
         return state
@@ -325,8 +328,8 @@ class RecurringListModel(
 
     private fun deleteFailed() {
         state = state.copy(
-            deleteDialog = state.deleteDialog?.copy(saving = false),
-            message = ActionOutcome.Failure("刪除失敗，請重新操作。"),
+            deleteDialog = state.deleteDialog?.copy(saving = false, error = DELETE_FAILURE),
+            message = null,
         )
     }
 
@@ -379,6 +382,7 @@ class RecurringListModel(
 
     companion object {
         const val QUERY_FAILURE = "查詢失敗，請重新操作。"
+        private const val DELETE_FAILURE = "刪除失敗，請重新操作。"
         private const val EMPTY = "尚無週期紀錄"
     }
 }

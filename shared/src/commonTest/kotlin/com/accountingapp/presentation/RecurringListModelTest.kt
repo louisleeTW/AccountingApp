@@ -686,9 +686,71 @@ class RecurringListModelTest {
 
         val dialog = assertNotNull(state.deleteDialog)
         assertFalse(dialog.saving)
-        assertEquals(failure("刪除失敗，請重新操作。"), state.message)
+        assertEquals("刪除失敗，請重新操作。", dialog.error)
+        assertNull(state.message)
         assertFalse(model.needsLoad)
         assertNotNull(fx.recurring.get(rule.id))
+    }
+
+    @Test
+    fun theDialogShowsNoFailureTextBeforeTheDeleteHasFailed() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+
+        val shown = model.tapDelete(rule.id)
+        model.beginDelete()
+
+        assertNull(assertNotNull(shown.deleteDialog).error)
+        assertNull(assertNotNull(model.state.deleteDialog).error)
+    }
+
+    @Test
+    fun theFailureTextOfTheDialogGoesWhenTheDeleteIsTriedAgain() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+        model.confirmDelete()
+
+        assertTrue(model.beginDelete())
+
+        val dialog = assertNotNull(model.state.deleteDialog)
+        assertTrue(dialog.saving)
+        assertNull(dialog.error)
+    }
+
+    @Test
+    fun theFailureTextOfTheDialogIsNotKeptWhenTheDialogIsClosedAndOpenedAgain() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+        model.confirmDelete()
+        model.cancelDelete()
+
+        model.tapDelete(rule.id)
+
+        assertNull(assertNotNull(model.state.deleteDialog).error)
+    }
+
+    @Test
+    fun aDeleteFailureShowsNoPageMessageSoItShowsOnceInTheDialogOnly() {
+        fx.today = CalendarDate(2027, 1, 1)
+        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
+        opened()
+        model.tapDelete(rule.id)
+        flaky.failWrites = true
+        model.beginDelete()
+
+        val state = model.confirmDelete()
+
+        assertNull(state.message)
+        assertNull(model.state.message)
     }
 
     @Test
@@ -758,7 +820,8 @@ class RecurringListModelTest {
         val state = model.abortDelete()
 
         assertFalse(assertNotNull(state.deleteDialog).saving)
-        assertEquals(failure("刪除失敗，請重新操作。"), state.message)
+        assertEquals("刪除失敗，請重新操作。", assertNotNull(state.deleteDialog).error)
+        assertNull(state.message)
     }
 
     // 規格情境補測

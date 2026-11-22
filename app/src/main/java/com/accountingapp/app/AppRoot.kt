@@ -1,6 +1,9 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,16 +17,22 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SIDE_MARGIN
 import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.tealFinanceScrimColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.CatchUpReloadHold
@@ -31,8 +40,8 @@ import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
-
-private val RECORD_FORM_SNACKBAR_OFFSET = 88.dp
+import com.accountingapp.presentation.pageIsDimmed
+import com.accountingapp.presentation.snackbarPlacement
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("首頁", TealFinanceIcons.Home),
@@ -81,6 +90,10 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     // Set by the link 前往新增分類 of the recurring rule form: the category list opens with the add dialog on this type.
     var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // The dialogs that are open (each registers in `DialogDim`) and the space under the page content (the bottom bar, or the
+    // system inset): the snackbar and the dim are drawn here, above the Scaffold, so that the snackbar is above the dim.
+    val dialogLayers = remember { DialogLayers() }
+    var contentBottom by remember { mutableStateOf(0.dp) }
     // The state of the catch-up. It comes from the coordinator of the process, which also holds the run, so a screen that
     // is created again during the run (rotation, system theme change) reads the state that is current, not a copy.
     val catchUp by app.catchUp.stateFlow.collectAsState()
@@ -127,68 +140,90 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
 
-    Scaffold(
-        // The record form keeps its button row at the bottom; the frame draws the message above it.
-        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (current is Page.RecordForm) RECORD_FORM_SNACKBAR_OFFSET else 0.dp)) },
-        bottomBar = {
-            if (current is Page.Main) {
-                NavigationBar {
-                    Tab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = current.tab == tab,
-                            onClick = { page = Page.Main(tab); reload++ },
-                            icon = { Icon(tab.icon, contentDescription = null) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                unselectedIconColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                                unselectedTextColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                            ),
+    CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                bottomBar = {
+                    if (current is Page.Main) {
+                        NavigationBar {
+                            Tab.entries.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = current.tab == tab,
+                                    onClick = { page = Page.Main(tab); reload++ },
+                                    icon = { Icon(tab.icon, contentDescription = null) },
+                                    label = { Text(tab.label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                        unselectedIconColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                        unselectedTextColor = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+            ) { padding ->
+                val bottom = padding.calculateBottomPadding()
+                SideEffect { contentBottom = bottom }
+                Box(Modifier.fillMaxSize().padding(padding)) {
+                    when (current) {
+                        is Page.Main -> when (current.tab) {
+                            Tab.Home -> HomeScreen(
+                                app, reload, catchUp.holdsHome, ::say,
+                                onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
+                                onOpenRecurring = { page = Page.RecurringList },
+                            )
+                            Tab.Accounts -> AccountListScreen(
+                                app, reload, ::say,
+                                onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
+                                onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
+                                onDialogChange = ::dialogChanged,
+                            )
+                            Tab.Categories -> CategoryScreen(
+                                app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
+                            ) { pendingCategoryAdd = null }
+                            Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Budget -> BudgetScreen(app, reload, ::say)
+                        }
+                        is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
+                        is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
+                        is Page.RecurringList -> RecurringListScreen(
+                            app, reload, ::say, ::dialogChanged,
+                            onBack = { page = Page.Main(Tab.Home); reload++ },
+                            onAdd = { page = Page.RecurringForm(null) },
+                            onEdit = { page = Page.RecurringForm(it) },
+                        )
+                        is Page.RecurringForm -> RecurringFormScreen(
+                            app, current.editId, ::say,
+                            onDone = { text, error ->
+                                text?.let { say(it, error) }
+                                page = Page.RecurringList
+                            },
+                            onLink = ::openLink,
                         )
                     }
                 }
             }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (current) {
-                is Page.Main -> when (current.tab) {
-                    Tab.Home -> HomeScreen(
-                        app, reload, catchUp.holdsHome, ::say,
-                        onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
-                        onOpenRecurring = { page = Page.RecurringList },
-                    )
-                    Tab.Accounts -> AccountListScreen(
-                        app, reload, ::say,
-                        onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
-                        onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
-                        onDialogChange = ::dialogChanged,
-                    )
-                    Tab.Categories -> CategoryScreen(
-                        app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
-                    ) { pendingCategoryAdd = null }
-                    Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
-                    Tab.Budget -> BudgetScreen(app, reload, ::say)
-                }
-                is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
-                is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
-                is Page.RecurringList -> RecurringListScreen(
-                    app, reload, ::say, ::dialogChanged,
-                    onBack = { page = Page.Main(Tab.Home); reload++ },
-                    onAdd = { page = Page.RecurringForm(null) },
-                    onEdit = { page = Page.RecurringForm(it) },
-                )
-                is Page.RecurringForm -> RecurringFormScreen(
-                    app, current.editId, ::say,
-                    onDone = { text, error ->
-                        text?.let { say(it, error) }
-                        page = Page.RecurringList
-                    },
-                    onLink = ::openLink,
-                )
-            }
+            // The dim of the dialogs. A dialog window dims nothing here (`DialogDim`), because a dim of that window would cover the
+            // snackbar too. Touches are taken by the dialog window, not by this layer.
+            val dim by animateFloatAsState(
+                targetValue = if (pageIsDimmed(dialogLayers.count)) TEAL_FINANCE_DIALOG_DIM_AMOUNT else 0f,
+                animationSpec = tween(durationMillis = 150),
+                label = "dialogDim",
+            )
+            if (dim > 0f) Box(Modifier.fillMaxSize().background(tealFinanceScrimColor(MaterialTheme.colorScheme, dim)))
+            // The snackbar is the last layer: above the page and above the dim of a dialog, at the place of the page (`:shared`
+            // `snackbarPlacement`). It is the only snackbar host, so a message shows once, with or without a dialog.
+            val placement = snackbarPlacement(current.kind())
+            SnackbarHost(
+                snackbar,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = TEAL_FINANCE_SNACKBAR_SIDE_MARGIN)
+                    .padding(bottom = contentBottom + placement.bottomOffsetDp.dp),
+            ) { data -> TealFinanceSnackbar(data.visuals.message, placement.style) }
         }
     }
 }
