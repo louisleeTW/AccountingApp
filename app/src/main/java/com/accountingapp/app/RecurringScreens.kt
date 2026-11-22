@@ -643,7 +643,6 @@ private fun RecurringFormFields(
             enabled = view.startDateEnabled && !view.saving,
             showIcon = true,
             disabledTitle = view.startDateDisabledTitle,
-            disabledAlpha = DISABLED_START_DATE_ALPHA,
             shape = fieldShape,
         )
         FormTextField(
@@ -657,9 +656,6 @@ private fun RecurringFormFields(
         )
     }
 }
-
-/** Opacity of the start date field after the rule generated a record (frame 編輯 帳戶已封存). */
-private const val DISABLED_START_DATE_ALPHA = 0.5f
 
 /** The error above the form after a failed read of the options: the text and the 重試 button (frame 選項讀取失敗). */
 @Composable

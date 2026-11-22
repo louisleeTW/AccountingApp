@@ -353,8 +353,8 @@ private fun PressField(
     helperWarning: Boolean = false,
     /** Spoken description of a disabled field, for the Title of the specification. */
     disabledTitle: String? = null,
-    /** A disabled field is drawn at this opacity. */
-    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
+    /** The kind of the field; it decides the opacity while the field cannot be used. */
+    kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -366,7 +366,7 @@ private fun PressField(
         focused = false,
         minHeight = FIELD_MIN_HEIGHT,
         shape = shape,
-        alpha = fieldAlpha(enabled, disabledAlpha),
+        alpha = fieldAlpha(kind, enabled),
         modifier = Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
@@ -382,11 +382,21 @@ private fun PressField(
 
 private const val DEFAULT_DISABLED_ALPHA = 0.5f
 
-/** The opacity of a field: full while it can be used, else [disabledAlpha]. */
-internal fun fieldAlpha(enabled: Boolean, disabledAlpha: Float): Float = if (enabled) 1f else disabledAlpha
+/** The kind of a read-only field; the caller names it and [fieldAlpha] maps it to the opacity that the field draws. */
+enum class FieldKind {
+    /** Date and other fields: dimmed to 0.5 while they cannot be used. */
+    Plain,
 
-/** The opacity of the account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6 while they cannot be used. */
-internal fun pickFieldAlpha(enabled: Boolean): Float = fieldAlpha(enabled, DISABLED_FIELD_ALPHA)
+    /** The account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6. */
+    OptionPick,
+}
+
+/** The opacity of a field of [kind]: full while it can be used, else the dimmed value of its kind. */
+internal fun fieldAlpha(kind: FieldKind, enabled: Boolean): Float =
+    if (enabled) 1f else when (kind) {
+        FieldKind.Plain -> DEFAULT_DISABLED_ALPHA
+        FieldKind.OptionPick -> DISABLED_FIELD_ALPHA
+    }
 
 /** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
 internal data class DateFieldTrailing(val clear: Boolean, val icon: Boolean)
@@ -408,7 +418,6 @@ fun DateField(
     /** Draws the `calendar_today` icon at the end, as the frames do. */
     showIcon: Boolean = false,
     disabledTitle: String? = null,
-    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
     shape: Shape = MaterialTheme.shapes.small,
     /** The picker opens in a bottom sheet (the narrow layout of the record form) instead of a centred dialog. */
     asSheet: Boolean = false,
@@ -430,7 +439,6 @@ fun DateField(
             }
         },
         disabledTitle = disabledTitle,
-        disabledAlpha = disabledAlpha,
         shape = shape,
     )
     if (picking) {
@@ -483,7 +491,7 @@ fun PickerField(
     loadingSpinner: SpinnerKind? = null,
     helper: String? = null,
     helperWarning: Boolean = false,
-    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
+    kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
     sheetTitle: String? = null,
     onPick: (String) -> Unit,
@@ -508,7 +516,7 @@ fun PickerField(
             },
             helper = helper,
             helperWarning = helperWarning,
-            disabledAlpha = disabledAlpha,
+            kind = kind,
             shape = shape,
         )
         if (sheetTitle == null) {
@@ -563,7 +571,7 @@ fun OptionPickerField(
         loadingSpinner = if (loading) pickFieldSpinner(form) else null,
         helper = helper,
         helperWarning = helperWarning,
-        disabledAlpha = pickFieldAlpha(enabled = false),
+        kind = FieldKind.OptionPick,
         sheetTitle = sheetTitle,
         onPick = onPick,
     )
