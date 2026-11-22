@@ -83,15 +83,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
-import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.SavingLayerStyle
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import com.accountingapp.app.theme.PickForm
+import com.accountingapp.app.theme.busyButtonStyle
+import com.accountingapp.app.theme.pickFieldSpinner
+import com.accountingapp.app.theme.savingLayerOf
+import com.accountingapp.app.theme.tealFinanceSpinnerSpec
+import com.accountingapp.presentation.dialogWindowDimAmount
 import com.accountingapp.app.theme.SpinnerKind
-import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER
-import com.accountingapp.app.theme.TEAL_FINANCE_SPINNER_CAP
-import com.accountingapp.app.theme.TEAL_FINANCE_SPINNER_GAP
-import com.accountingapp.app.theme.TealFinanceRecordPickSpinner
-import com.accountingapp.app.theme.tealFinanceSpinnerArcColor
-import com.accountingapp.app.theme.tealFinanceSpinnerTrackColor
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_RADIUS
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_TOP
@@ -101,7 +102,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
 import com.accountingapp.app.theme.TealFinanceSheetShape
 import com.accountingapp.app.theme.tealFinanceDialogButtonColors
 import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
-import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
 import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.app.theme.tealFinanceSheetHandleColor
 import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
@@ -109,7 +109,6 @@ import com.accountingapp.app.theme.tealFinanceSheetScrimColor
 import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.app.theme.DisabledSaveStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER
-import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING
@@ -367,7 +366,7 @@ private fun PressField(
         focused = false,
         minHeight = FIELD_MIN_HEIGHT,
         shape = shape,
-        alpha = if (enabled) 1f else disabledAlpha,
+        alpha = fieldAlpha(enabled, disabledAlpha),
         modifier = Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
@@ -382,6 +381,12 @@ private fun PressField(
 }
 
 private const val DEFAULT_DISABLED_ALPHA = 0.5f
+
+/** The opacity of a field: full while it can be used, else [disabledAlpha]. */
+internal fun fieldAlpha(enabled: Boolean, disabledAlpha: Float): Float = if (enabled) 1f else disabledAlpha
+
+/** The opacity of the account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6 while they cannot be used. */
+internal fun pickFieldAlpha(enabled: Boolean): Float = fieldAlpha(enabled, DISABLED_FIELD_ALPHA)
 
 /** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
 internal data class DateFieldTrailing(val clear: Boolean, val icon: Boolean)
@@ -474,10 +479,8 @@ fun PickerField(
     error: String?,
     /** Draws the `arrow_drop_down` icon at the end. */
     showArrow: Boolean = false,
-    /** Draws a spinner at the end in place of the arrow while the options load. */
-    loading: Boolean = false,
-    /** The spinner of the loading state: each form draws its own kind. */
-    loadingSpinner: SpinnerKind = TealFinanceRecordPickSpinner,
+    /** Draws this spinner at the end in place of the arrow while the options load (each form draws its own kind); null when nothing loads. */
+    loadingSpinner: SpinnerKind? = null,
     helper: String? = null,
     helperWarning: Boolean = false,
     disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
@@ -495,7 +498,7 @@ fun PickerField(
             enabled = enabled,
             onClick = { if (options.isNotEmpty()) open = true },
             trailing = when {
-                loading -> {
+                loadingSpinner != null -> {
                     { TealFinanceSpinner(loadingSpinner) }
                 }
                 showArrow -> {
@@ -542,7 +545,8 @@ fun OptionPickerField(
     enabled: Boolean,
     error: String?,
     loading: Boolean,
-    loadingSpinner: SpinnerKind = TealFinanceRecordPickSpinner,
+    /** The form that draws the field; it decides the spinner of the loading state. */
+    form: PickForm,
     helper: String? = null,
     helperWarning: Boolean = false,
     sheetTitle: String? = null,
@@ -556,11 +560,10 @@ fun OptionPickerField(
         enabled = enabled,
         error = error,
         showArrow = true,
-        loading = loading,
-        loadingSpinner = loadingSpinner,
+        loadingSpinner = if (loading) pickFieldSpinner(form) else null,
         helper = helper,
         helperWarning = helperWarning,
-        disabledAlpha = DISABLED_FIELD_ALPHA,
+        disabledAlpha = pickFieldAlpha(enabled = false),
         sheetTitle = sheetTitle,
         onPick = onPick,
     )
@@ -772,8 +775,8 @@ fun FormDiscardDialog(
         saving = false,
         onDismiss = onCancel,
         actions = {
-            TextButton(onClick = onCancel) { Text(cancelLabel) }
-            Button(onClick = onConfirm) { Text(confirmLabel) }
+            DialogCancelButton(cancelLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onCancel)
+            DialogConfirmButton(confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm)
         },
     ) {
         Text(body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
@@ -825,20 +828,20 @@ fun <T> RadioOptions(
 }
 
 /**
- * The one spinner of the app. [kind] gives the box, the ring width and whether the frame has a track: the arc is the
- * accent colour with flat ends, the track (kinds with a track node) is a full ring in the border colour under the arc
- * with no gap to it. Every spinner of the app is drawn by this function; none keeps a Material default.
+ * The one spinner of the app. It draws exactly the values of [tealFinanceSpinnerSpec] of [kind]: the box, the ring width, the
+ * accent arc with flat ends, and the track (kinds with a track node) as a full ring in the border colour under the arc with
+ * no gap to it. Every spinner of the app is drawn by this function; none keeps a Material default.
  */
 @Composable
 fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
+    val spec = tealFinanceSpinnerSpec(MaterialTheme.colorScheme, kind)
     CircularProgressIndicator(
-        modifier = modifier.size(kind.box),
-        color = tealFinanceSpinnerArcColor(scheme),
-        strokeWidth = kind.ringWidth,
-        trackColor = tealFinanceSpinnerTrackColor(scheme, kind),
-        strokeCap = TEAL_FINANCE_SPINNER_CAP,
-        gapSize = TEAL_FINANCE_SPINNER_GAP,
+        modifier = modifier.size(spec.box),
+        color = spec.arc,
+        strokeWidth = spec.ringWidth,
+        trackColor = spec.track,
+        strokeCap = spec.cap,
+        gapSize = spec.gap,
     )
 }
 
@@ -864,20 +867,23 @@ fun LoadingOverlay(
     }
 }
 
-/** The loading or saving layer of [style]: the surface colour at its alpha and its spinner, no circle. Blocks all taps below. */
+/**
+ * The loading or saving layer of [style] ([savingLayerOf] gives it per screen or dialog): its colour at its alpha and its
+ * spinner, in a white circle when the style has one (then without [label]). Blocks all taps below.
+ */
 @Composable
 fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: TextStyle = tealFinanceDialogSavingLabelStyle(MaterialTheme.typography)) {
-    LoadingOverlay(
-        label,
-        scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, style),
-        spinner = style.spinner,
-        labelStyle = labelStyle,
-    )
+    val scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, style)
+    if (style.circle) {
+        BusyScrim(scrim, style.spinner)
+    } else {
+        LoadingOverlay(label, scrim = scrim, spinner = style.spinner, labelStyle = labelStyle)
+    }
 }
 
 /**
- * The number of dialogs that are open, held by [AppRoot]. [AppRoot] dims the page by [TEAL_FINANCE_DIALOG_DIM_AMOUNT] while
- * it is above [NO_DIALOG_OPEN], and draws its snackbar above that dim.
+ * The number of dialogs that are open, held by [AppRoot]. [AppRoot] dims the page by [pageDimAmount] of that number, and
+ * draws its snackbar above that dim.
  */
 internal class DialogLayers {
     var count by mutableIntStateOf(NO_DIALOG_OPEN)
@@ -887,7 +893,7 @@ internal class DialogLayers {
 internal val LocalDialogLayers = staticCompositionLocalOf<DialogLayers?> { null }
 
 /**
- * Dims the page behind the dialog that calls it, by [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. Call it inside the content of a dialog.
+ * Dims the page behind the dialog that calls it. Call it inside the content of a dialog.
  *
  * A dialog is a window above the window of the page, so a dim of the dialog window also covers the snackbar of the page.
  * Under [AppRoot] the dialog window therefore dims nothing: the dialog registers in [LocalDialogLayers] and [AppRoot] draws
@@ -897,11 +903,8 @@ internal val LocalDialogLayers = staticCompositionLocalOf<DialogLayers?> { null 
 internal fun DialogDim() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     val layers = LocalDialogLayers.current
-    if (layers == null) {
-        window?.setDimAmount(TEAL_FINANCE_DIALOG_DIM_AMOUNT)
-        return
-    }
-    window?.setDimAmount(0f)
+    window?.setDimAmount(dialogWindowDimAmount(pageDrawsTheDim = layers != null))
+    if (layers == null) return
     DisposableEffect(layers) {
         layers.count = dialogCountAfterOpen(layers.count)
         onDispose { layers.count = dialogCountAfterClose(layers.count) }
@@ -935,8 +938,8 @@ fun TealFinanceSnackbar(message: String, style: SnackbarStyle) {
 }
 
 /**
- * Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. [savingLayer] gives the surface
- * colour, the alpha and the spinner size of a frame; without it the layer is the background colour at 0.6.
+ * Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. [savingLayer] names the layer of
+ * the frame ([savingLayerOf]: colour, alpha, spinner size, circle); without it the layer is the background colour at 0.6.
  */
 @Composable
 fun DialogFrame(
@@ -944,9 +947,7 @@ fun DialogFrame(
     saving: Boolean,
     /** Text under the spinner of the saving layer. */
     savingLabel: String? = null,
-    /** Draws the saving layer as a black layer at 0.40 with a spinner in a white circle (the delete record dialog, frame 59:73). */
-    circleSpinner: Boolean = false,
-    savingLayer: SavingLayerStyle? = null,
+    savingLayer: LayerKind? = null,
     onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -966,13 +967,10 @@ fun DialogFrame(
                 }
                 if (saving) {
                     Box(Modifier.matchParentSize()) {
-                        when {
-                            savingLayer != null -> SavingLayer(savingLayer, savingLabel)
-                            circleSpinner -> BusyScrim(
-                                tealFinanceOverlayScrimColor(MaterialTheme.colorScheme),
-                                TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER,
-                            )
-                            else -> LoadingOverlay(savingLabel, spinner = SpinnerKind.K1)
+                        if (savingLayer != null) {
+                            SavingLayer(savingLayerOf(savingLayer), savingLabel)
+                        } else {
+                            LoadingOverlay(savingLabel, spinner = SpinnerKind.K1)
                         }
                     }
                 }
@@ -994,12 +992,12 @@ fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
     )
 
 /**
- * 取消 of a dialog. [look] decides the tap: it takes none while the write runs ([DialogButtonLook.BUSY]), and [busyStyle]
- * gives the colours of that state.
+ * 取消 of a dialog. [look] decides the tap: it takes none while the write runs ([DialogButtonLook.BUSY]), and the [kind] of
+ * the dialog gives the colours of that state ([busyButtonStyle]).
  */
 @Composable
-fun DialogCancelButton(label: String, look: DialogButtonLook, busyStyle: BusyDialogButtonStyle, onClick: () -> Unit) {
-    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyStyle)
+fun DialogCancelButton(label: String, look: DialogButtonLook, kind: DialogKind, onClick: () -> Unit) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     TextButton(
         onClick = { if (look.takesTap) onClick() },
         modifier = Modifier.alpha(colors.alpha),
@@ -1009,8 +1007,8 @@ fun DialogCancelButton(label: String, look: DialogButtonLook, busyStyle: BusyDia
 
 /** 確認 of a dialog; see [DialogCancelButton]. */
 @Composable
-fun DialogConfirmButton(label: String, look: DialogButtonLook, busyStyle: BusyDialogButtonStyle, onClick: () -> Unit) {
-    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyStyle)
+fun DialogConfirmButton(label: String, look: DialogButtonLook, kind: DialogKind, onClick: () -> Unit) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     Button(
         onClick = { if (look.takesTap) onClick() },
         modifier = Modifier.alpha(colors.alpha),

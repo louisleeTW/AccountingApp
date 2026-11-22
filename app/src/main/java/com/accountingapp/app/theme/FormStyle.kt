@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.accountingapp.presentation.DIALOG_DIM_AMOUNT
 import com.accountingapp.presentation.SNACKBAR_SIDE_MARGIN_DP
 import com.accountingapp.presentation.SnackbarStyle
 
@@ -18,8 +19,18 @@ import com.accountingapp.presentation.SnackbarStyle
 /** Calendar icon of a date field and arrow of a pick field: the `muted` color of the theme (frames 24:902, 36:42). */
 fun tealFinanceFieldIconColor(scheme: ColorScheme): Color = tealFinanceSecondaryTextColor(scheme)
 
-/** Alpha of the black saving mask of the account form (frame `stage-2 編輯帳戶 儲存中`, layer 遮罩 24:1051). */
-const val TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA = 0.40f
+/** Dim amount of the page behind every dialog (frame nodes 24:1098, 49:2046, 19:469): the value of `:shared`. */
+const val TEAL_FINANCE_DIALOG_DIM_AMOUNT = DIALOG_DIM_AMOUNT
+
+/**
+ * Alpha of the black layers that the frames draw at 0.40: the dim behind a dialog ([DIALOG_DIM_AMOUNT], `:shared`), the
+ * account form saving mask (24:1051), the bottom sheet scrim (36:627), the account list loading layer (24:497), the record
+ * delete dialog layer (59:73). This is the one declaration of the value in the theme.
+ */
+const val TEAL_FINANCE_OVERLAY_SCRIM_ALPHA = TEAL_FINANCE_DIALOG_DIM_AMOUNT
+
+/** Alpha of the black saving mask of the account form (frame `stage-2 編輯帳戶 儲存中`, layer 遮罩 24:1051): the one 0.40 of [DIALOG_DIM_AMOUNT]. */
+const val TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA = TEAL_FINANCE_OVERLAY_SCRIM_ALPHA
 
 /** Saving mask of the account form: the theme scrim color (black) at [TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA]. */
 fun tealFinanceAccountFormScrimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA)
@@ -55,10 +66,11 @@ fun tealFinanceDisabledSaveColors(scheme: ColorScheme, style: DisabledSaveStyle)
 }
 
 /**
- * A layer of the surface color at [alpha] with a [spinner] (no circle) that covers a dialog while its write runs, or a
- * list area while it loads.
+ * A layer of the surface color at [alpha] with a [spinner] that covers a dialog while its write runs, or a list area while
+ * it loads. With [black] the layer is the theme scrim (black) in place of the surface colour, and with [circle] the spinner
+ * sits in a white circle (the layers that the frames draw at black 0.40).
  */
-class SavingLayerStyle(val alpha: Float, val spinner: SpinnerKind) {
+class SavingLayerStyle(val alpha: Float, val spinner: SpinnerKind, val black: Boolean = false, val circle: Boolean = false) {
     val spinnerSize: Dp get() = spinner.box
 }
 
@@ -83,19 +95,57 @@ val TealFinanceCategoryListLoadingLayer = SavingLayerStyle(alpha = 0.96f, spinne
 /** Loading layer over the list of the recurring rule list (frame node 49:765). */
 val TealFinanceRecurringListLoadingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
 
-fun tealFinanceDialogSavingScrim(scheme: ColorScheme, style: SavingLayerStyle): Color = scheme.surface.copy(alpha = style.alpha)
+/** Loading layer over the account list (frame node 24:497): black at 0.40 with a spinner in a white circle. */
+val TealFinanceAccountListLoadingLayer = SavingLayerStyle(
+    alpha = TEAL_FINANCE_OVERLAY_SCRIM_ALPHA, spinner = TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER, black = true, circle = true,
+)
 
-/** Alpha of the black layers that the frames draw at 0.40: the bottom sheet scrim (36:627), the account list loading layer (24:497), the record delete dialog layer (59:73). */
-const val TEAL_FINANCE_OVERLAY_SCRIM_ALPHA = 0.40f
+/** Saving layer of the recurring rule form (frame node 49:1841). */
+val TealFinanceRecurringFormSavingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
+
+/** Saving layer of the delete record dialog (frame nodes 59:73 to 59:75): black at 0.40 with a spinner in a white circle. */
+val TealFinanceDeleteRecordDialogSavingLayer = SavingLayerStyle(
+    alpha = TEAL_FINANCE_OVERLAY_SCRIM_ALPHA, spinner = TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER, black = true, circle = true,
+)
+
+/** The screens and dialogs that draw a loading or saving layer over their content. */
+enum class LayerKind {
+    AccountList,
+    CategoryList,
+    RecurringList,
+    RecurringFormSaving,
+    ArchiveDialog,
+    DisableDialog,
+    RecurringDeleteDialog,
+    DeleteRecordDialog,
+    BudgetDialog,
+    CategoryDialog,
+}
+
+/** The layer of [kind]: the alpha, the spinner kind and the circle of its frame. */
+fun savingLayerOf(kind: LayerKind): SavingLayerStyle = when (kind) {
+    LayerKind.AccountList -> TealFinanceAccountListLoadingLayer
+    LayerKind.CategoryList -> TealFinanceCategoryListLoadingLayer
+    LayerKind.RecurringList -> TealFinanceRecurringListLoadingLayer
+    LayerKind.RecurringFormSaving -> TealFinanceRecurringFormSavingLayer
+    LayerKind.ArchiveDialog -> TealFinanceArchiveDialogSavingLayer
+    LayerKind.DisableDialog -> TealFinanceDisableDialogSavingLayer
+    LayerKind.RecurringDeleteDialog -> TealFinanceRecurringDeleteDialogSavingLayer
+    LayerKind.DeleteRecordDialog -> TealFinanceDeleteRecordDialogSavingLayer
+    LayerKind.BudgetDialog -> TealFinanceBudgetDialogSavingLayer
+    LayerKind.CategoryDialog -> TealFinanceCategoryDialogSavingLayer
+}
+
+/** The colour of a layer: the theme scrim (black) at its alpha with [SavingLayerStyle.black], else the surface colour at its alpha. */
+fun tealFinanceDialogSavingScrim(scheme: ColorScheme, style: SavingLayerStyle): Color =
+    if (style.black) tealFinanceScrimColor(scheme, style.alpha) else scheme.surface.copy(alpha = style.alpha)
+
 
 /** The theme scrim color (black) at [TEAL_FINANCE_OVERLAY_SCRIM_ALPHA]; the same in both themes. */
 fun tealFinanceOverlayScrimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_OVERLAY_SCRIM_ALPHA)
 
 /** Text 儲存中 of the saving layer of the budget dialog: 14sp (frame node 19:706). */
 fun tealFinanceDialogSavingLabelStyle(typography: Typography): TextStyle = typography.bodyMedium
-
-/** Dim amount of the page behind every dialog (frame nodes 24:1098, 49:2046, 19:469). */
-const val TEAL_FINANCE_DIALOG_DIM_AMOUNT = 0.4f
 
 /**
  * Link under the hint of an empty pick field (前往新增帳戶, 前往新增分類). The record form draws it 14sp Medium
@@ -162,6 +212,18 @@ enum class BusyDialogButtonStyle {
 
     /** Disable dialog (32:703, 32:705): the normal colours. */
     NORMAL,
+}
+
+/** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. */
+enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges }
+
+/** The look of the buttons of [kind] while its write runs; the discard dialog runs no write, so it keeps the normal colours. */
+fun busyButtonStyle(kind: DialogKind): BusyDialogButtonStyle = when (kind) {
+    DialogKind.ArchiveAccount -> BusyDialogButtonStyle.DISABLED_FILL
+    DialogKind.DeleteRecord -> BusyDialogButtonStyle.DIMMED
+    DialogKind.DeleteRecurringRule -> BusyDialogButtonStyle.MUTED
+    DialogKind.DisableCategory -> BusyDialogButtonStyle.NORMAL
+    DialogKind.DiscardChanges -> BusyDialogButtonStyle.NORMAL
 }
 
 class DialogButtonColors(
@@ -238,8 +300,8 @@ fun tealFinanceSnackbarContentColor(scheme: ColorScheme, style: SnackbarStyle): 
     SnackbarStyle.RECURRING -> scheme.surface
 }
 
-/** The dim over the page while a dialog is open: the theme scrim (black) at [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. */
-fun tealFinanceDialogDimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+/** The dim over the page while a dialog is open: the theme scrim (black) at [amount] (`pageDimAmount` of `:shared`, animated). */
+fun tealFinanceDialogDimColor(scheme: ColorScheme, amount: Float): Color = tealFinanceScrimColor(scheme, amount)
 
 /** Right padding of a message bar with or without an action: 8 (nodes 36:253, 36:446, 59:155, 59:272, 59:147). */
 val TEAL_FINANCE_MESSAGE_BAR_END_PADDING: Dp = 8.dp

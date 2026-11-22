@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Spinners, loading cards and the budget card of the stage 2 frames (QA round 4, part C).
+// Spinners and loading cards of the stage 2 frames (QA round 4, part C).
 
 /**
  * The spinner kinds of the frames. Each frame draws a ring (an `arcData` ellipse) of [ringWidth] = (1 - inner radius) x
@@ -38,6 +38,19 @@ fun tealFinanceSpinnerArcColor(scheme: ColorScheme): Color = scheme.primary
 fun tealFinanceSpinnerTrackColor(scheme: ColorScheme, kind: SpinnerKind): Color =
     if (kind.hasTrack) scheme.outlineVariant else Color.Transparent
 
+/** Everything that [TealFinanceSpinner] passes to the indicator: the one source of the draw values of a spinner. */
+class SpinnerSpec(val box: Dp, val ringWidth: Dp, val arc: Color, val track: Color, val cap: StrokeCap, val gap: Dp)
+
+/** The draw values of a spinner of [kind]: its box and ring width, the arc, the track (kinds with a track node), flat ends, no gap. */
+fun tealFinanceSpinnerSpec(scheme: ColorScheme, kind: SpinnerKind) = SpinnerSpec(
+    box = kind.box,
+    ringWidth = kind.ringWidth,
+    arc = tealFinanceSpinnerArcColor(scheme),
+    track = tealFinanceSpinnerTrackColor(scheme, kind),
+    cap = TEAL_FINANCE_SPINNER_CAP,
+    gap = TEAL_FINANCE_SPINNER_GAP,
+)
+
 /** Flat ends of the arc on every spinner (a filled `arcData` ellipse has no cap). */
 val TEAL_FINANCE_SPINNER_CAP: StrokeCap = StrokeCap.Butt
 
@@ -61,6 +74,18 @@ val TealFinanceRecordPickSpinner = SpinnerKind.K3
 
 /** Trailing spinner of a pick field that loads its options on the recurring rule form (frame nodes 49:1485, 49:1486). */
 val TealFinanceRecurringPickSpinner = SpinnerKind.K5
+
+/** The forms with a pick field that loads its options. */
+enum class PickForm { Record, Recurring }
+
+/** The spinner of the pick fields of [form]: K3 on the record form, K5 on the recurring rule form. */
+fun pickFieldSpinner(form: PickForm): SpinnerKind = when (form) {
+    PickForm.Record -> TealFinanceRecordPickSpinner
+    PickForm.Recurring -> TealFinanceRecurringPickSpinner
+}
+
+/** Spinner of the loading card of the record edit form: no frame draws this card, so it takes the kind of the record form (frames 36:565, 36:227). */
+val TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER = SpinnerKind.K3
 
 /** Gap between the spinner and the text 載入中 of a loading card (frame nodes 62:44, 40:13). */
 val TEAL_FINANCE_LOADING_CARD_GAP: Dp = 8.dp
@@ -92,18 +117,19 @@ val TealFinanceRecurringListLoadingCard = LoadingCardStyle(103.dp, 24.dp, Spinne
 /** Recurring rule form while the rule loads (frame node 49:2121): 103 high, padding 24, spinner K4. */
 val TealFinanceRecurringFormLoadingCard = LoadingCardStyle(103.dp, 24.dp, SpinnerKind.K4, 21.sp)
 
+/** The screens that draw a loading card. */
+enum class LoadingSite { AccountList, AccountForm, Home, Budget, CategoryList, RecurringList, RecurringForm }
+
+/** The loading card of [site]: the style of its frame. */
+fun loadingCardStyle(site: LoadingSite): LoadingCardStyle = when (site) {
+    LoadingSite.AccountList, LoadingSite.AccountForm -> TealFinanceLoadingCardStandard
+    LoadingSite.Home -> TealFinanceHomeLoadingCard
+    LoadingSite.Budget -> TealFinanceBudgetLoadingCard
+    LoadingSite.CategoryList -> TealFinanceCategoryLoadingCard
+    LoadingSite.RecurringList -> TealFinanceRecurringListLoadingCard
+    LoadingSite.RecurringForm -> TealFinanceRecurringFormLoadingCard
+}
+
 /** The text 載入中 of a loading card: 14 Regular, `muted`; the line height is that of [style]. */
 fun tealFinanceLoadingCardTextStyle(typography: Typography, style: LoadingCardStyle): TextStyle =
     typography.bodyMedium.copy(lineHeight = style.textLineHeight)
-
-/** Border of a budget card (frame node 19:16: 1, inside). */
-val TEAL_FINANCE_BUDGET_CARD_BORDER: Dp = 1.dp
-
-/** Padding of a budget card inside its border (frame node 19:16). */
-val TEAL_FINANCE_BUDGET_CARD_PADDING: Dp = 16.dp
-
-/**
- * Space between the edge of a budget card and its content: the border and the padding. The frames put the content at
- * x = 17 and make the bar track 324 wide in a card of 358 (nodes 19:17, 19:28).
- */
-val TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET: Dp = TEAL_FINANCE_BUDGET_CARD_BORDER + TEAL_FINANCE_BUDGET_CARD_PADDING

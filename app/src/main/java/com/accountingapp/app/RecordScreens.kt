@@ -1,7 +1,6 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
@@ -13,11 +12,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
-import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
-import com.accountingapp.app.theme.SpinnerKind
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
-import com.accountingapp.app.theme.TealFinanceHomeLoadingCard
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceMinimumLineFill
@@ -58,23 +54,19 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import com.accountingapp.presentation.HomeAccount
 import com.accountingapp.presentation.HomeBody
 import com.accountingapp.presentation.HomePageModel
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -93,6 +85,13 @@ import com.accountingapp.presentation.TotalRow
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER
+import com.accountingapp.app.theme.PickForm
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 /**
  * The add and edit form of a record. Every decision (options, hints, messages, the save and delete scenarios, the
@@ -236,7 +235,7 @@ fun TransactionFormScreen(
                         MessageBanner(banner.text, banner.retryLabel) { retry(m) }
                     } else {
                         TableMessageCard {
-                            TealFinanceSpinner(SpinnerKind.K3) // no frame for this card; the record form kind (36:565, 36:227)
+                            TealFinanceSpinner(TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER) // no frame for this card; the record form kind (36:565, 36:227)
                             SecondaryText("載入中")
                         }
                     }
@@ -413,6 +412,7 @@ private fun RecordOptionPicker(
         enabled = look == FieldLook.Normal,
         error = error,
         loading = look == FieldLook.Loading,
+        form = PickForm.Record,
         sheetTitle = sheetTitle,
         onPick = onPick,
     )
@@ -467,11 +467,11 @@ private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, o
     DialogFrame(
         title = dialog.title,
         saving = dialog.deleting,
-        circleSpinner = true,
+        savingLayer = LayerKind.DeleteRecordDialog,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton(dialog.cancelLabel, look, BusyDialogButtonStyle.DIMMED, onCancel)
-            DialogConfirmButton(dialog.confirmLabel, look, BusyDialogButtonStyle.DIMMED, onConfirm)
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm)
         },
     ) {
         Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
@@ -556,7 +556,7 @@ fun HomeScreen(
                     )
                 }
                 when (val body = view.body) {
-                    HomeBody.Loading -> item { LoadingCard(TealFinanceHomeLoadingCard, margin = 0.dp) }
+                    HomeBody.Loading -> item { LoadingCard(LoadingSite.Home, margin = 0.dp) }
                     HomeBody.Unavailable -> items(3) { SkeletonRow() }
                     is HomeBody.Empty -> item { EmptyCard(body.message) }
                     is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }

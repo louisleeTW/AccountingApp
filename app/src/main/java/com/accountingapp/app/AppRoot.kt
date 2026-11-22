@@ -20,19 +20,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SIDE_MARGIN
 import com.accountingapp.app.theme.TealFinanceIcons
-import com.accountingapp.app.theme.tealFinanceScrimColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.CatchUpReloadHold
@@ -40,8 +36,11 @@ import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
-import com.accountingapp.presentation.pageIsDimmed
 import com.accountingapp.presentation.snackbarPlacement
+import com.accountingapp.app.theme.tealFinanceDialogDimColor
+import com.accountingapp.presentation.pageDimAmount
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("首頁", TealFinanceIcons.Home),
@@ -209,11 +208,11 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
             // The dim of the dialogs. A dialog window dims nothing here (`DialogDim`), because a dim of that window would cover the
             // snackbar too. Touches are taken by the dialog window, not by this layer.
             val dim by animateFloatAsState(
-                targetValue = if (pageIsDimmed(dialogLayers.count)) TEAL_FINANCE_DIALOG_DIM_AMOUNT else 0f,
+                targetValue = pageDimAmount(dialogLayers.count),
                 animationSpec = tween(durationMillis = 150),
                 label = "dialogDim",
             )
-            if (dim > 0f) Box(Modifier.fillMaxSize().background(tealFinanceScrimColor(MaterialTheme.colorScheme, dim)))
+            if (dim > 0f) Box(Modifier.fillMaxSize().background(tealFinanceDialogDimColor(MaterialTheme.colorScheme, dim)))
             // The snackbar is the last layer: above the page and above the dim of a dialog, at the place of the page (`:shared`
             // `snackbarPlacement`). It is the only snackbar host, so a message shows once, with or without a dialog.
             val placement = snackbarPlacement(current.kind())

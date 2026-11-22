@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -28,12 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,8 +40,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET
-import com.accountingapp.app.theme.TealFinanceBudgetDialogSavingLayer
-import com.accountingapp.app.theme.TealFinanceBudgetLoadingCard
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -62,6 +57,11 @@ import com.accountingapp.presentation.BudgetSaveResult
 import com.accountingapp.presentation.BudgetTapResult
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_CARD_BORDER
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.LayerKind
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 private fun today(): CalendarDate = LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) }
 
@@ -252,7 +252,7 @@ private fun LazyListScope.section(
 ) {
     item { Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
     when {
-        loading -> item { LoadingCard(TealFinanceBudgetLoadingCard, margin = 0.dp) }
+        loading -> item { LoadingCard(LoadingSite.Budget, margin = 0.dp) }
         emptyText != null -> item { TableMessageCard { SecondaryText(emptyText) } }
         else -> items(rows, key = { "$title/${it.id}" }) { BudgetCard(it) { onTap(it.id) } }
     }
@@ -280,7 +280,7 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(TEAL_FINANCE_BUDGET_CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
     ) {
         // The frame puts the content 17 from the card edge (border 1 + padding 16): the bar track is 324 wide in 358.
         Column(Modifier.fillMaxWidth().padding(TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -343,7 +343,7 @@ private fun BudgetDialogView(
         title = dialogState.dialog.title,
         saving = saving,
         savingLabel = "儲存中",
-        savingLayer = TealFinanceBudgetDialogSavingLayer,
+        savingLayer = LayerKind.BudgetDialog,
         onDismiss = onCancel,
         actions = {
             OutlinedButton(

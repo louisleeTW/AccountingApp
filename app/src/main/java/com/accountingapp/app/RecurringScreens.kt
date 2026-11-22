@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,31 +31,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.DisabledSaveStyle
-import com.accountingapp.app.theme.SpinnerKind
-import com.accountingapp.app.theme.TealFinanceRecurringDeleteDialogSavingLayer
-import com.accountingapp.app.theme.TealFinanceRecurringFormLoadingCard
-import com.accountingapp.app.theme.TealFinanceRecurringListLoadingCard
-import com.accountingapp.app.theme.TealFinanceRecurringPickSpinner
-import com.accountingapp.app.theme.TealFinanceRecurringListLoadingLayer
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
@@ -86,6 +74,13 @@ import com.accountingapp.presentation.RecurringSaveOutcome
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
+import com.accountingapp.app.theme.savingLayerOf
+import com.accountingapp.app.theme.PickForm
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 /**
  * The 週期紀錄 page: the rules as cards, with pause, resume, edit, and delete. Every decision (rows, messages, the
@@ -246,7 +241,7 @@ fun RecurringListScreen(
                     onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
                 )
             }
-            if (state.busy) SavingLayer(TealFinanceRecurringListLoadingLayer)
+            if (state.busy) SavingLayer(savingLayerOf(LayerKind.RecurringList))
         }
     }
 
@@ -271,7 +266,7 @@ private fun RuleList(
     val emptyText = state.emptyText
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when {
-            state.loading -> item { LoadingCard(TealFinanceRecurringListLoadingCard, margin = 0.dp) }
+            state.loading -> item { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
             emptyText != null -> item { TableMessageCard { Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) } }
             else -> items(state.rows, key = { it.id }) { row ->
                 RuleCard(
@@ -393,11 +388,11 @@ private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit
     DialogFrame(
         title = dialog.title,
         saving = dialog.saving,
-        savingLayer = TealFinanceRecurringDeleteDialogSavingLayer,
+        savingLayer = LayerKind.RecurringDeleteDialog,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton(dialog.cancelLabel, look, BusyDialogButtonStyle.MUTED, onCancel)
-            DialogConfirmButton(dialog.confirmLabel, look, BusyDialogButtonStyle.MUTED, onConfirm)
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecurringRule, onCancel)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecurringRule, onConfirm)
         },
     ) {
         Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
@@ -500,7 +495,7 @@ fun RecurringFormScreen(
         if (m == null || v == null || v.state.ruleLoading) {
             // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { LoadingCard(TealFinanceRecurringFormLoadingCard) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { LoadingCard(LoadingSite.RecurringForm) }
                 FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {}, disabledSave = DisabledSaveStyle.MUTED)
             }
         } else {
@@ -521,7 +516,7 @@ fun RecurringFormScreen(
                     )
                     FormButtonRow(onCancel = ::cancel, saveLook = v.saveButton, onSave = ::save, disabledSave = DisabledSaveStyle.MUTED)
                 }
-                if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), spinner = SpinnerKind.K4) // frame 儲存中 (49:1841)
+                if (v.saving) SavingLayer(savingLayerOf(LayerKind.RecurringFormSaving)) // frame 儲存中 (49:1841)
             }
             if (v.discardDialogOpen) {
                 FormDiscardDialog(
@@ -587,7 +582,7 @@ private fun RecurringFormFields(
                 enabled = view.accountFieldEnabled,
                 error = view.errors[RecurringField.Account],
                 loading = view.optionsLoading,
-                loadingSpinner = TealFinanceRecurringPickSpinner,
+                form = PickForm.Recurring,
                 helper = view.accountHint,
                 helperWarning = true,
                 onPick = { id -> edit { m.selectAccount(id) } },
@@ -603,7 +598,7 @@ private fun RecurringFormFields(
                     enabled = view.accountFieldEnabled,
                     error = view.errors[RecurringField.ToAccount],
                     loading = view.optionsLoading,
-                loadingSpinner = TealFinanceRecurringPickSpinner,
+                form = PickForm.Recurring,
                     helper = view.toAccountHint,
                     helperWarning = true,
                     onPick = { id -> edit { m.selectToAccount(id) } },
@@ -620,7 +615,7 @@ private fun RecurringFormFields(
                     enabled = view.categoryFieldEnabled,
                     error = view.errors[RecurringField.Category],
                     loading = view.optionsLoading,
-                loadingSpinner = TealFinanceRecurringPickSpinner,
+                form = PickForm.Recurring,
                     helper = view.categoryHint,
                     helperWarning = true,
                     onPick = { id -> edit { m.selectCategory(id) } },

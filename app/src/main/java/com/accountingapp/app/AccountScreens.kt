@@ -4,22 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import com.accountingapp.app.theme.BusyDialogButtonStyle
-import com.accountingapp.app.theme.LoadingCardStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_LOADING_CARD_GAP
-import com.accountingapp.app.theme.TealFinanceLoadingCardStandard
 import com.accountingapp.app.theme.tealFinanceLoadingCardTextStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
-import com.accountingapp.app.theme.TealFinanceArchiveDialogSavingLayer
-import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
-import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceAccountFormScrimColor
@@ -47,25 +39,18 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.accountingapp.app.theme.extraColors
 import com.accountingapp.presentation.AccountListTable
 import com.accountingapp.presentation.accountListTable
 import com.accountingapp.domain.account.AccountType
@@ -83,6 +68,13 @@ import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.rethrowCancellation
 import com.accountingapp.presentation.validate
 import kotlinx.coroutines.launch
+import com.accountingapp.app.theme.savingLayerOf
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import com.accountingapp.app.theme.loadingCardStyle
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 /** Account list. Layout of the `stage-2 ` frames of account management: top bar, page actions, account cards, archive dialog. */
 @Composable
@@ -166,7 +158,7 @@ fun AccountListScreen(
                     }
                 }
                 when (val table = accountListTable(state, loading, loadFailed)) {
-                    AccountListTable.Loading -> LoadingCard(TealFinanceLoadingCardStandard, margin = 0.dp)
+                    AccountListTable.Loading -> LoadingCard(LoadingSite.AccountList, margin = 0.dp)
                     is AccountListTable.Empty -> EmptyCard(table.message)
                     AccountListTable.Unavailable -> Unit
                     is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -193,7 +185,7 @@ fun AccountListScreen(
                 }
             }
             if (busy && archiving == null) {
-                BusyScrim(tealFinanceOverlayScrimColor(MaterialTheme.colorScheme), TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)
+                SavingLayer(savingLayerOf(LayerKind.AccountList))
             }
         }
     }
@@ -269,33 +261,21 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
 @Composable
 private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val look = dialogButtonLook(busy)
-    Dialog(
-        onDismissRequest = { if (!busy) onCancel() },
-        properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy, usePlatformDefaultWidth = false),
+    DialogFrame(
+        title = "封存",
+        saving = busy,
+        savingLayer = LayerKind.ArchiveDialog,
+        onDismiss = onCancel,
+        actions = {
+            DialogCancelButton("取消", look, DialogKind.ArchiveAccount, onCancel)
+            DialogConfirmButton("確認", look, DialogKind.ArchiveAccount, onConfirm)
+        },
     ) {
-        DialogDim()
-        Box(
-            Modifier
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 312.dp)
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
-            Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
-                Text("封存", style = tealFinanceOverlayTitleStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    "是否確認封存此帳戶($accountName)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                )
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically) {
-                    DialogCancelButton("取消", look, BusyDialogButtonStyle.DISABLED_FILL, onCancel)
-                    DialogConfirmButton("確認", look, BusyDialogButtonStyle.DISABLED_FILL, onConfirm)
-                }
-            }
-            if (busy) Box(Modifier.matchParentSize()) { SavingLayer(TealFinanceArchiveDialogSavingLayer) }
-        }
+        Text(
+            "是否確認封存此帳戶($accountName)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。",
+            style = MaterialTheme.typography.bodyLarge,
+            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        )
     }
 }
 
@@ -334,7 +314,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     Column(Modifier.fillMaxSize()) {
         PageTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
         if (f == null) {
-            LoadingCard(TealFinanceLoadingCardStandard)
+            LoadingCard(LoadingSite.AccountForm)
         } else {
             val validation = f.validate()
             val isAdd = editId == null
@@ -415,12 +395,13 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
 }
 
 /**
- * Loading card: spinner and the text 載入中, drawn by the [style] of the screen (height, padding, spinner kind, text line
- * height). Used by the edit forms while a record is read, and by the lists and pages while they load.
+ * Loading card: spinner and the text 載入中, drawn by the style of the [site] ([loadingCardStyle]: height, padding, spinner
+ * kind, text line height). Used by the edit forms while a record is read, and by the lists and pages while they load.
  * [margin] is the outer space; a list gives none because its content area already has the page margin.
  */
 @Composable
-internal fun LoadingCard(style: LoadingCardStyle, margin: Dp = 16.dp) {
+internal fun LoadingCard(site: LoadingSite, margin: Dp = 16.dp) {
+    val style = loadingCardStyle(site)
     Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
             Modifier.cardModifier().height(style.height).padding(style.padding),

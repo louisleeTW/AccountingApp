@@ -42,4 +42,22 @@ class DialogLayersTest {
     fun aCloseWithoutAnOpenDialogNeverGoesBelowZero() {
         assertEquals(0, dialogCountAfterClose(NO_DIALOG_OPEN))
     }
+
+    @Test
+    fun thePageIsDimmedByFortyPercentWhileOneOrTwoDialogsAreOpenAndNotWhenNoneIs() {
+        assertEquals(0.4f, DIALOG_DIM_AMOUNT)
+        assertEquals(0f, pageDimAmount(NO_DIALOG_OPEN))
+        assertEquals(0.4f, pageDimAmount(1))
+        assertEquals(0.4f, pageDimAmount(2))
+    }
+
+    @Test
+    fun theDialogWindowDimsNothingWhenThePageDrawsTheDimSoTheSnackbarIsNotDimmed() {
+        assertEquals(0f, dialogWindowDimAmount(pageDrawsTheDim = true))
+    }
+
+    @Test
+    fun theDialogWindowDimsThePageByFortyPercentWhenNoPageDrawsTheDim() {
+        assertEquals(0.4f, dialogWindowDimAmount(pageDrawsTheDim = false))
+    }
 }

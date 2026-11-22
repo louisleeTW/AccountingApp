@@ -4,7 +4,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.contentColorFor
 import androidx.compose.ui.graphics.Color
 import com.accountingapp.domain.transaction.TransactionType
+import com.accountingapp.presentation.DIALOG_DIM_AMOUNT
 import com.accountingapp.presentation.SnackbarStyle
+import com.accountingapp.presentation.pageDimAmount
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -551,8 +553,90 @@ class TealFinanceThemeTest {
     @Test
     fun theDimBehindADialogIsBlackAt040InBothThemes() {
         listOf(false, true).forEach { dark ->
-            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceDialogDimColor(tealFinanceColorScheme(dark)))
+            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceDialogDimColor(tealFinanceColorScheme(dark), pageDimAmount(1)))
         }
+    }
+
+    @Test
+    fun theDimAmountOfADialogIsOneConstantThatTheOverlayAndAccountScrimsShare() {
+        assertEquals(0.40f, DIALOG_DIM_AMOUNT)
+        assertEquals(DIALOG_DIM_AMOUNT, TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+        assertEquals(DIALOG_DIM_AMOUNT, TEAL_FINANCE_OVERLAY_SCRIM_ALPHA)
+        assertEquals(DIALOG_DIM_AMOUNT, TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA)
+    }
+
+    @Test
+    fun eachDialogDrawsTheBusyButtonStyleOfItsOwnFrame() {
+        assertEquals(BusyDialogButtonStyle.DISABLED_FILL, busyButtonStyle(DialogKind.ArchiveAccount))
+        assertEquals(BusyDialogButtonStyle.DIMMED, busyButtonStyle(DialogKind.DeleteRecord))
+        assertEquals(BusyDialogButtonStyle.MUTED, busyButtonStyle(DialogKind.DeleteRecurringRule))
+        assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.DisableCategory))
+        assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.DiscardChanges))
+    }
+
+    @Test
+    fun theAccountListLoadingLayerIsBlackAt040OverACircleWithK1() {
+        val style = savingLayerOf(LayerKind.AccountList)
+        val scheme = tealFinanceColorScheme(dark = false)
+
+        assertEquals(0.40f, style.alpha)
+        assertEquals(SpinnerKind.K1, style.spinner)
+        assertTrue(style.black)
+        assertTrue(style.circle)
+        assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceDialogSavingScrim(scheme, style))
+    }
+
+    @Test
+    fun theCategoryListLoadingLayerIsSurfaceAt096WithK1AndNoCircle() {
+        val style = savingLayerOf(LayerKind.CategoryList)
+
+        assertEquals(0.96f, style.alpha)
+        assertEquals(SpinnerKind.K1, style.spinner)
+        assertEquals(false, style.black)
+        assertEquals(false, style.circle)
+    }
+
+    @Test
+    fun theRecurringListLoadingLayerIsSurfaceAt070WithK4AndNoCircle() {
+        val style = savingLayerOf(LayerKind.RecurringList)
+
+        assertEquals(0.70f, style.alpha)
+        assertEquals(SpinnerKind.K4, style.spinner)
+        assertEquals(false, style.black)
+        assertEquals(false, style.circle)
+    }
+
+    @Test
+    fun theSavingLayersOfTheDialogsAreTheOnesOfTheirFrames() {
+        assertEquals(0.92f, savingLayerOf(LayerKind.ArchiveDialog).alpha)
+        assertEquals(SpinnerKind.K1, savingLayerOf(LayerKind.ArchiveDialog).spinner)
+        assertEquals(0.96f, savingLayerOf(LayerKind.DisableDialog).alpha)
+        assertEquals(SpinnerKind.K1, savingLayerOf(LayerKind.DisableDialog).spinner)
+        assertEquals(0.70f, savingLayerOf(LayerKind.RecurringDeleteDialog).alpha)
+        assertEquals(SpinnerKind.K4, savingLayerOf(LayerKind.RecurringDeleteDialog).spinner)
+        assertEquals(0.94f, savingLayerOf(LayerKind.BudgetDialog).alpha)
+        assertEquals(SpinnerKind.K2, savingLayerOf(LayerKind.BudgetDialog).spinner)
+        assertEquals(0.96f, savingLayerOf(LayerKind.CategoryDialog).alpha)
+        assertEquals(SpinnerKind.K1, savingLayerOf(LayerKind.CategoryDialog).spinner)
+    }
+
+    @Test
+    fun theSavingLayerOfTheDeleteRecordDialogIsBlackAt040OverACircleWithK3() {
+        val style = savingLayerOf(LayerKind.DeleteRecordDialog)
+
+        assertEquals(0.40f, style.alpha)
+        assertEquals(SpinnerKind.K3, style.spinner)
+        assertTrue(style.black)
+        assertTrue(style.circle)
+    }
+
+    @Test
+    fun onlyTheAccountListAndTheDeleteRecordDialogDrawACircleAndOnlyThoseTwoAreBlack() {
+        val circles = LayerKind.values().filter { savingLayerOf(it).circle }
+        val blacks = LayerKind.values().filter { savingLayerOf(it).black }
+
+        assertEquals(listOf(LayerKind.AccountList, LayerKind.DeleteRecordDialog), circles)
+        assertEquals(circles, blacks)
     }
 
     @Test

@@ -6,10 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,11 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,16 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.accountingapp.app.theme.TealFinanceCategoryDialogSavingLayer
-import com.accountingapp.app.theme.TealFinanceCategoryLoadingCard
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
-import com.accountingapp.app.theme.BusyDialogButtonStyle
-import com.accountingapp.app.theme.TealFinanceCategoryListLoadingLayer
-import com.accountingapp.app.theme.TealFinanceDisableDialogSavingLayer
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
@@ -67,6 +57,12 @@ import com.accountingapp.presentation.categoryStatusLabel
 import com.accountingapp.presentation.categoryTableState
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
+import com.accountingapp.app.theme.savingLayerOf
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 
 private sealed class CategoryDialog {
     data class Add(val type: CategoryType) : CategoryDialog()
@@ -147,7 +143,7 @@ fun CategoryScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
                 when (categoryTableState(rows, rowsType, type, loading)) {
-                    CategoryTableState.LOADING -> LoadingCard(TealFinanceCategoryLoadingCard, margin = 0.dp)
+                    CategoryTableState.LOADING -> LoadingCard(LoadingSite.CategoryList, margin = 0.dp)
                     CategoryTableState.EMPTY -> TableMessageCard { SecondaryText("尚無分類") }
                     CategoryTableState.BLANK -> Unit
                     CategoryTableState.LIST -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,7 +157,7 @@ fun CategoryScreen(
                         }
                     }
                 }
-                if (busy && dialog == null) SavingLayer(TealFinanceCategoryListLoadingLayer)
+                if (busy && dialog == null) SavingLayer(savingLayerOf(LayerKind.CategoryList))
             }
         }
     }
@@ -318,11 +314,11 @@ private fun DisableDialog(name: String, busy: Boolean, onCancel: () -> Unit, onC
     DialogFrame(
         title = "停用",
         saving = busy,
-        savingLayer = TealFinanceDisableDialogSavingLayer,
+        savingLayer = LayerKind.DisableDialog,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton("取消", look, BusyDialogButtonStyle.NORMAL, onCancel)
-            DialogConfirmButton("確認", look, BusyDialogButtonStyle.NORMAL, onConfirm)
+            DialogCancelButton("取消", look, DialogKind.DisableCategory, onCancel)
+            DialogConfirmButton("確認", look, DialogKind.DisableCategory, onConfirm)
         },
     ) {
         Text(
@@ -365,7 +361,7 @@ private fun NameDialog(
     DialogFrame(
         title = title,
         saving = saving,
-        savingLayer = TealFinanceCategoryDialogSavingLayer,
+        savingLayer = LayerKind.CategoryDialog,
         onDismiss = onCancel,
         actions = {
             TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
