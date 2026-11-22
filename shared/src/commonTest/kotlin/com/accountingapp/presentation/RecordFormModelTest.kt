@@ -897,6 +897,64 @@ class RecordFormModelTest {
     }
 
     @Test
+    fun aTransferSourceArchivedSinceTheChoiceClearsTheSourceAndShowsTheBannerWithTheInputKept() {
+        val a = addAccount("A帳戶")
+        val b = addAccount("B帳戶")
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+        m.setAmount("100")
+        m.selectAccount(a.id)
+        m.selectToAccount(b.id)
+        accounts.archive(a.id)
+
+        val outcome = m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(A帳戶)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        val view = m.view()
+        assertNull(view.form.accountId)
+        assertEquals(b.id, view.form.toAccountId)
+        assertEquals("100", view.form.amountText)
+        assertEquals(RecordBanner("儲存失敗，帳戶(A帳戶)已封存，請重新選擇。", null), view.banner)
+        assertFalse(view.saving)
+        assertTrue(storedTransactions.getAll().isEmpty())
+    }
+
+    // The page document names "轉出帳戶或轉入帳戶" in one row and does not say what happens when both are archived.
+    // The present behaviour: the source is checked first, so the first save names the source only; the destination
+    // stays chosen. After the source is chosen again, the next save names the destination.
+    @Test
+    fun aTransferWithBothAccountsArchivedSinceTheChoiceNamesTheSourceFirstAndTheDestinationOnTheNextSave() {
+        val a = addAccount("A帳戶")
+        val b = addAccount("B帳戶")
+        val c = addAccount("C帳戶")
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+        m.setAmount("100")
+        m.selectAccount(a.id)
+        m.selectToAccount(b.id)
+        accounts.archive(a.id)
+        accounts.archive(b.id)
+
+        val first = m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(A帳戶)已封存，請重新選擇。", setOf(FormField.Account)), first)
+        assertNull(m.view().form.accountId)
+        assertEquals(b.id, m.view().form.toAccountId)
+        assertEquals("100", m.view().form.amountText)
+        assertEquals("儲存失敗，帳戶(A帳戶)已封存，請重新選擇。", m.view().banner?.text)
+        assertTrue(storedTransactions.getAll().isEmpty())
+
+        m.selectAccount(c.id)
+        val second = m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(B帳戶)已封存，請重新選擇。", setOf(FormField.ToAccount)), second)
+        assertEquals(c.id, m.view().form.accountId)
+        assertNull(m.view().form.toAccountId)
+        assertEquals("儲存失敗，帳戶(B帳戶)已封存，請重新選擇。", m.view().banner?.text)
+        assertTrue(storedTransactions.getAll().isEmpty())
+    }
+
+    @Test
     fun aCategoryDisabledSinceTheChoiceClearsTheFieldAndShowsTheBanner() {
         val (m, bank, food) = readyToSave()
         categories.disable(food.id)
