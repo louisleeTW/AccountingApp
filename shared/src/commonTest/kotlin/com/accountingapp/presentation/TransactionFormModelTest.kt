@@ -195,6 +195,19 @@ class TransactionFormModelTest {
     }
 
     @Test
+    fun editStillRefusesAnArchivedAccountThatTheRecordDidNotUse() {
+        model.save(expenseForm(), null)
+        val id = transactionRepo.getAll().single().id
+        accounts.archive(bank.id)
+
+        val outcome = model.save(expenseForm("9").copy(accountId = bank.id), id)
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(銀行)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        assertEquals(100, transactionRepo.get(id)!!.amount)
+        assertEquals(wallet.id, transactionRepo.get(id)!!.accountId)
+    }
+
+    @Test
     fun editOfATransferKeepsBothArchivedAccounts() {
         val transferForm = TransactionForm(TransactionType.TRANSFER, today, "5", wallet.id, bank.id, null, "")
         model.save(transferForm, null)

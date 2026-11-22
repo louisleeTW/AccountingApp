@@ -969,6 +969,27 @@ class RecordFormModelTest {
     }
 
     @Test
+    fun anAccountArchivedSinceTheChoiceOfAnEditClearsTheFieldAndKeepsTheRecord() {
+        val bank = addAccount("活存")
+        val other = addAccount("現金")
+        val food = addExpenseCategory()
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = food.id))
+        val m = opened(record.id)
+        m.selectAccount(other.id)
+        m.setAmount("7")
+        accounts.archive(other.id)
+
+        val outcome = m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(現金)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        assertNull(m.view().form.accountId)
+        assertEquals("7", m.view().form.amountText)
+        assertEquals("儲存失敗，帳戶(現金)已封存，請重新選擇。", m.view().banner?.text)
+        assertEquals(5, storedTransactions.get(record.id)!!.amount)
+        assertEquals(bank.id, storedTransactions.get(record.id)!!.accountId)
+    }
+
+    @Test
     fun aCategoryDisabledSinceTheChoiceOfAnEditClearsTheFieldAndKeepsTheRecord() {
         val bank = addAccount("活存")
         val food = addExpenseCategory("餐飲")
@@ -1076,20 +1097,23 @@ class RecordFormModelTest {
     @Test
     fun aFailedReadOfTheOptionsShowsTheQueryFailedMessageAndKeepsSaveOffForAnAddAndAnEdit() {
         val bank = addAccount("活存")
-        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
-        val add = newModel()
+        val food = addExpenseCategory()
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = food.id))
+        // A complete add form meets a failed read when the screen opens again, so only the failed read can turn save off.
+        val add = opened()
+        fillExpense(add, bank, food)
+        assertTrue(add.view().canSave)
         add.open()
-        add.setAmount("100")
         add.finishOptionsRead(RecordOptionsRead.Failed)
         val edit = newModel(record.id)
         edit.open()
         assertNull(edit.finishRecordRead(edit.readRecord()))
         edit.finishOptionsRead(RecordOptionsRead.Failed)
 
-        for (m in listOf(add, edit)) {
-            assertEquals("查詢失敗，請重新操作。", m.view().banner?.text)
-            assertFalse(m.view().canSave)
-            assertNull(m.beginSave())
+        for ((name, m) in listOf("add" to add, "edit" to edit)) {
+            assertEquals("查詢失敗，請重新操作。", m.view().banner?.text, name)
+            assertFalse(m.view().canSave, name)
+            assertNull(m.beginSave(), name)
         }
         assertEquals(1, storedTransactions.getAll().size)
     }
