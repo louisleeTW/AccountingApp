@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.DisabledSaveStyle
+import com.accountingapp.app.theme.SpinnerKind
 import com.accountingapp.app.theme.TealFinanceRecurringDeleteDialogSavingLayer
+import com.accountingapp.app.theme.TealFinanceRecurringFormLoadingCard
+import com.accountingapp.app.theme.TealFinanceRecurringListLoadingCard
+import com.accountingapp.app.theme.TealFinanceRecurringPickSpinner
 import com.accountingapp.app.theme.TealFinanceRecurringListLoadingLayer
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
@@ -266,12 +269,7 @@ private fun RuleList(
     val emptyText = state.emptyText
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when {
-            state.loading -> item {
-                TableMessageCard {
-                    CircularProgressIndicator()
-                    SecondaryText("載入中")
-                }
-            }
+            state.loading -> item { LoadingCard(TealFinanceRecurringListLoadingCard, margin = 0.dp) }
             emptyText != null -> item { TableMessageCard { Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) } }
             else -> items(state.rows, key = { it.id }) { row ->
                 RuleCard(
@@ -500,7 +498,7 @@ fun RecurringFormScreen(
         if (m == null || v == null || v.state.ruleLoading) {
             // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) { FormLoadingCard() }
+                Box(Modifier.weight(1f).fillMaxWidth()) { LoadingCard(TealFinanceRecurringFormLoadingCard) }
                 FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {}, disabledSave = DisabledSaveStyle.MUTED)
             }
         } else {
@@ -521,7 +519,7 @@ fun RecurringFormScreen(
                     )
                     FormButtonRow(onCancel = ::cancel, saveLook = v.saveButton, onSave = ::save, disabledSave = DisabledSaveStyle.MUTED)
                 }
-                if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
+                if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), spinner = SpinnerKind.K4) // frame 儲存中 (49:1841)
             }
             if (v.discardDialogOpen) {
                 FormDiscardDialog(
@@ -533,26 +531,6 @@ fun RecurringFormScreen(
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
                 )
             }
-        }
-    }
-}
-
-/** The card of the edit form while the rule is read: a spinner and 載入中 (frame 編輯 Loading). */
-@Composable
-private fun FormLoadingCard() {
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-            Arrangement.spacedBy(8.dp),
-            Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            SecondaryText("載入中")
         }
     }
 }
@@ -607,6 +585,7 @@ private fun RecurringFormFields(
                 enabled = view.accountFieldEnabled,
                 error = view.errors[RecurringField.Account],
                 loading = view.optionsLoading,
+                loadingSpinner = TealFinanceRecurringPickSpinner,
                 helper = view.accountHint,
                 helperWarning = true,
                 onPick = { id -> edit { m.selectAccount(id) } },
@@ -622,6 +601,7 @@ private fun RecurringFormFields(
                     enabled = view.accountFieldEnabled,
                     error = view.errors[RecurringField.ToAccount],
                     loading = view.optionsLoading,
+                loadingSpinner = TealFinanceRecurringPickSpinner,
                     helper = view.toAccountHint,
                     helperWarning = true,
                     onPick = { id -> edit { m.selectToAccount(id) } },
@@ -638,6 +618,7 @@ private fun RecurringFormFields(
                     enabled = view.categoryFieldEnabled,
                     error = view.errors[RecurringField.Category],
                     loading = view.optionsLoading,
+                loadingSpinner = TealFinanceRecurringPickSpinner,
                     helper = view.categoryHint,
                     helperWarning = true,
                     onPick = { id -> edit { m.selectCategory(id) } },

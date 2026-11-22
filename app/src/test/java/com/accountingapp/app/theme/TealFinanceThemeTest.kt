@@ -219,8 +219,8 @@ class TealFinanceThemeTest {
 
     @Test
     fun theSpinnerOfTheSavingMaskIs32dpAndTheRecordFormMaskDraws24dp() {
-        assertEquals(32.dp, TEAL_FINANCE_BUSY_SPINNER_SIZE)
-        assertEquals(24.dp, TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE)
+        assertEquals(32.dp, TEAL_FINANCE_BUSY_SPINNER.box)
+        assertEquals(24.dp, TEAL_FINANCE_RECORD_BUSY_SPINNER.box)
     }
 
     @Test
@@ -373,7 +373,7 @@ class TealFinanceThemeTest {
 
     @Test
     fun theLoadingLayerOfTheAccountListIsBlackAt040OverACircleWithA32dpSpinner() {
-        assertEquals(32.dp, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE)
+        assertEquals(32.dp, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER.box)
         assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceOverlayScrimColor(tealFinanceColorScheme(dark = false)))
     }
 
@@ -383,10 +383,10 @@ class TealFinanceThemeTest {
 
         assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.96f), tealFinanceDialogSavingScrim(scheme, TealFinanceCategoryListLoadingLayer))
         assertEquals(32.dp, TealFinanceCategoryListLoadingLayer.spinnerSize)
-        assertEquals(false, TealFinanceCategoryListLoadingLayer.compactSpinner)
+        assertEquals(SpinnerKind.K1, TealFinanceCategoryListLoadingLayer.spinner)
         assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.70f), tealFinanceDialogSavingScrim(scheme, TealFinanceRecurringListLoadingLayer))
         assertEquals(24.dp, TealFinanceRecurringListLoadingLayer.spinnerSize)
-        assertEquals(true, TealFinanceRecurringListLoadingLayer.compactSpinner)
+        assertEquals(SpinnerKind.K4, TealFinanceRecurringListLoadingLayer.spinner)
     }
 
     @Test
@@ -405,7 +405,7 @@ class TealFinanceThemeTest {
 
     @Test
     fun theSavingLayerOfTheDeleteRecordDialogIsBlackAt040WithA24dpSpinner() {
-        assertEquals(24.dp, TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE)
+        assertEquals(24.dp, TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER.box)
         assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceOverlayScrimColor(tealFinanceColorScheme(dark = true)))
     }
 

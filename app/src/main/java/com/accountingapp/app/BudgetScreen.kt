@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET
 import com.accountingapp.app.theme.TealFinanceBudgetDialogSavingLayer
+import com.accountingapp.app.theme.TealFinanceBudgetLoadingCard
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -249,12 +250,7 @@ private fun LazyListScope.section(
 ) {
     item { Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
     when {
-        loading -> item {
-            TableMessageCard {
-                CircularProgressIndicator()
-                SecondaryText("載入中")
-            }
-        }
+        loading -> item { LoadingCard(TealFinanceBudgetLoadingCard, margin = 0.dp) }
         emptyText != null -> item { TableMessageCard { SecondaryText(emptyText) } }
         else -> items(rows, key = { "$title/${it.id}" }) { BudgetCard(it) { onTap(it.id) } }
     }
@@ -284,7 +280,8 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The frame puts the content 17 from the card edge (border 1 + padding 16): the bar track is 324 wide in 358.
+        Column(Modifier.fillMaxWidth().padding(TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(row.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 SummaryColumn("預算", row.budgetText, if (row.progress == null) muted else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))

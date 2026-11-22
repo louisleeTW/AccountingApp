@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.SpanStyle
@@ -16,7 +15,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
 import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE
+import com.accountingapp.app.theme.SpinnerKind
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
+import com.accountingapp.app.theme.TealFinanceHomeLoadingCard
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceMinimumLineFill
@@ -235,7 +236,7 @@ fun TransactionFormScreen(
                         MessageBanner(banner.text, banner.retryLabel) { retry(m) }
                     } else {
                         TableMessageCard {
-                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            TealFinanceSpinner(SpinnerKind.K3) // no frame for this card; the record form kind (36:565, 36:227)
                             SecondaryText("載入中")
                         }
                     }
@@ -258,7 +259,7 @@ fun TransactionFormScreen(
                 )
             }
         }
-        if (v?.saving == true) BusyScrim(spinnerSize = TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE) // frame 儲存中: the whole screen, the top bar too, spinner 24dp (36:565)
+        if (v?.saving == true) BusyScrim(spinner = TEAL_FINANCE_RECORD_BUSY_SPINNER) // frame 儲存中: the whole screen, the top bar too, spinner 24dp (36:565)
     }
     if (m != null && v != null) {
         if (v.discardDialogOpen) {
@@ -555,7 +556,7 @@ fun HomeScreen(
                     )
                 }
                 when (val body = view.body) {
-                    HomeBody.Loading -> item { LoadingCard(margin = 0.dp) }
+                    HomeBody.Loading -> item { LoadingCard(TealFinanceHomeLoadingCard, margin = 0.dp) }
                     HomeBody.Unavailable -> items(3) { SkeletonRow() }
                     is HomeBody.Empty -> item { EmptyCard(body.message) }
                     is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }

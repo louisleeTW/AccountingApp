@@ -85,7 +85,13 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
 import com.accountingapp.app.theme.BusyDialogButtonStyle
 import com.accountingapp.app.theme.SavingLayerStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE
+import com.accountingapp.app.theme.SpinnerKind
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_SPINNER_CAP
+import com.accountingapp.app.theme.TEAL_FINANCE_SPINNER_GAP
+import com.accountingapp.app.theme.TealFinanceRecordPickSpinner
+import com.accountingapp.app.theme.tealFinanceSpinnerArcColor
+import com.accountingapp.app.theme.tealFinanceSpinnerTrackColor
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_RADIUS
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_TOP
@@ -101,7 +107,7 @@ import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
 import com.accountingapp.app.theme.tealFinanceSheetScrimColor
 import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.app.theme.DisabledSaveStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT
@@ -469,6 +475,8 @@ fun PickerField(
     showArrow: Boolean = false,
     /** Draws a spinner at the end in place of the arrow while the options load. */
     loading: Boolean = false,
+    /** The spinner of the loading state: each form draws its own kind. */
+    loadingSpinner: SpinnerKind = TealFinanceRecordPickSpinner,
     helper: String? = null,
     helperWarning: Boolean = false,
     disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
@@ -487,7 +495,7 @@ fun PickerField(
             onClick = { if (options.isNotEmpty()) open = true },
             trailing = when {
                 loading -> {
-                    { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+                    { TealFinanceSpinner(loadingSpinner) }
                 }
                 showArrow -> {
                     { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme)) }
@@ -533,6 +541,7 @@ fun OptionPickerField(
     enabled: Boolean,
     error: String?,
     loading: Boolean,
+    loadingSpinner: SpinnerKind = TealFinanceRecordPickSpinner,
     helper: String? = null,
     helperWarning: Boolean = false,
     sheetTitle: String? = null,
@@ -547,6 +556,7 @@ fun OptionPickerField(
         error = error,
         showArrow = true,
         loading = loading,
+        loadingSpinner = loadingSpinner,
         helper = helper,
         helperWarning = helperWarning,
         disabledAlpha = DISABLED_FIELD_ALPHA,
@@ -815,16 +825,32 @@ fun <T> RadioOptions(
 }
 
 /**
+ * The one spinner of the app. [kind] gives the box, the ring width and whether the frame has a track: the arc is the
+ * accent colour with flat ends, the track (kinds with a track node) is a full ring in the border colour under the arc
+ * with no gap to it. Every spinner of the app is drawn by this function; none keeps a Material default.
+ */
+@Composable
+fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    CircularProgressIndicator(
+        modifier = modifier.size(kind.box),
+        color = tealFinanceSpinnerArcColor(scheme),
+        strokeWidth = kind.ringWidth,
+        trackColor = tealFinanceSpinnerTrackColor(scheme, kind),
+        strokeCap = TEAL_FINANCE_SPINNER_CAP,
+        gapSize = TEAL_FINANCE_SPINNER_GAP,
+    )
+}
+
+/**
  * Covers its parent with a dimmed layer ([scrim]) and a spinner, with [label] under it when given; blocks all taps below.
- * [compact] draws the small spinner (24dp, 2dp stroke) of the saving frames instead of the default one; [spinnerSize]
- * draws a spinner of that size instead of the default one.
+ * [spinner] is the kind of spinner of the frame.
  */
 @Composable
 fun LoadingOverlay(
     label: String? = null,
     scrim: Color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
-    compact: Boolean = false,
-    spinnerSize: Dp? = null,
+    spinner: SpinnerKind,
     labelStyle: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     Box(
@@ -832,11 +858,7 @@ fun LoadingOverlay(
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                compact -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                spinnerSize != null -> CircularProgressIndicator(Modifier.size(spinnerSize))
-                else -> CircularProgressIndicator()
-            }
+            TealFinanceSpinner(spinner)
             label?.let { Text(it, style = labelStyle, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) }
         }
     }
@@ -848,8 +870,7 @@ fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: Text
     LoadingOverlay(
         label,
         scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, style),
-        compact = style.compactSpinner,
-        spinnerSize = style.spinnerSize,
+        spinner = style.spinner,
         labelStyle = labelStyle,
     )
 }
@@ -949,9 +970,9 @@ fun DialogFrame(
                             savingLayer != null -> SavingLayer(savingLayer, savingLabel)
                             circleSpinner -> BusyScrim(
                                 tealFinanceOverlayScrimColor(MaterialTheme.colorScheme),
-                                TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE,
+                                TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER,
                             )
-                            else -> LoadingOverlay(savingLabel)
+                            else -> LoadingOverlay(savingLabel, spinner = SpinnerKind.K1)
                         }
                     }
                 }
@@ -1049,9 +1070,9 @@ fun PageTopBar(
     }
 }
 
-/** Dimmed layer over a page while a write runs, with a spinner of [spinnerSize] in a white circle. Blocks all taps below. */
+/** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
 @Composable
-fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinnerSize: Dp = TEAL_FINANCE_BUSY_SPINNER_SIZE) {
+fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinner: SpinnerKind = TEAL_FINANCE_BUSY_SPINNER) {
     Box(
         Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
@@ -1059,7 +1080,7 @@ fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), s
         Box(
             Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(Modifier.size(spinnerSize)) }
+        ) { TealFinanceSpinner(spinner) }
     }
 }
 

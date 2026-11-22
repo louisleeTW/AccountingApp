@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceCategoryDialogSavingLayer
+import com.accountingapp.app.theme.TealFinanceCategoryLoadingCard
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.BusyDialogButtonStyle
@@ -147,10 +147,7 @@ fun CategoryScreen(
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
                 when (categoryTableState(rows, rowsType, type, loading)) {
-                    CategoryTableState.LOADING -> TableMessageCard {
-                        CircularProgressIndicator()
-                        SecondaryText("載入中")
-                    }
+                    CategoryTableState.LOADING -> LoadingCard(TealFinanceCategoryLoadingCard, margin = 0.dp)
                     CategoryTableState.EMPTY -> TableMessageCard { SecondaryText("尚無分類") }
                     CategoryTableState.BLANK -> Unit
                     CategoryTableState.LIST -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {

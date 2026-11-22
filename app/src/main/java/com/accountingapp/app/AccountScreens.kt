@@ -5,14 +5,17 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.accountingapp.app.theme.BusyDialogButtonStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE
+import com.accountingapp.app.theme.LoadingCardStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_LOADING_CARD_GAP
+import com.accountingapp.app.theme.TealFinanceLoadingCardStandard
+import com.accountingapp.app.theme.tealFinanceLoadingCardTextStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceArchiveDialogSavingLayer
 import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
@@ -163,7 +166,7 @@ fun AccountListScreen(
                     }
                 }
                 when (val table = accountListTable(state, loading, loadFailed)) {
-                    AccountListTable.Loading -> LoadingCard(margin = 0.dp)
+                    AccountListTable.Loading -> LoadingCard(TealFinanceLoadingCardStandard, margin = 0.dp)
                     is AccountListTable.Empty -> EmptyCard(table.message)
                     AccountListTable.Unavailable -> Unit
                     is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -190,7 +193,7 @@ fun AccountListScreen(
                 }
             }
             if (busy && archiving == null) {
-                BusyScrim(tealFinanceOverlayScrimColor(MaterialTheme.colorScheme), TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE)
+                BusyScrim(tealFinanceOverlayScrimColor(MaterialTheme.colorScheme), TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)
             }
         }
     }
@@ -331,7 +334,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     Column(Modifier.fillMaxSize()) {
         PageTopBar(if (editId == null) "新增帳戶" else "編輯帳戶", onBack = ::cancel)
         if (f == null) {
-            LoadingCard()
+            LoadingCard(TealFinanceLoadingCardStandard)
         } else {
             val validation = f.validate()
             val isAdd = editId == null
@@ -412,19 +415,24 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
 }
 
 /**
- * Loading card: spinner and the text 載入中. Used by the edit form while the account is read, and by the list.
- * [margin] is the outer space; the list gives none because its content area already has the page margin.
+ * Loading card: spinner and the text 載入中, drawn by the [style] of the screen (height, padding, spinner kind, text line
+ * height). Used by the edit forms while a record is read, and by the lists and pages while they load.
+ * [margin] is the outer space; a list gives none because its content area already has the page margin.
  */
 @Composable
-internal fun LoadingCard(margin: Dp = 16.dp) {
+internal fun LoadingCard(style: LoadingCardStyle, margin: Dp = 16.dp) {
     Box(Modifier.fillMaxWidth().padding(margin)) {
         Column(
-            Modifier.cardModifier().height(128.dp).padding(16.dp),
-            Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            Modifier.cardModifier().height(style.height).padding(style.padding),
+            Arrangement.spacedBy(TEAL_FINANCE_LOADING_CARD_GAP, Alignment.CenterVertically),
             Alignment.CenterHorizontally,
         ) {
-            CircularProgressIndicator(Modifier.size(32.dp))
-            Text("載入中", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            TealFinanceSpinner(style.spinner)
+            Text(
+                "載入中",
+                style = tealFinanceLoadingCardTextStyle(MaterialTheme.typography, style),
+                color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            )
         }
     }
 }

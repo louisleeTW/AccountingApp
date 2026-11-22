@@ -24,12 +24,6 @@ const val TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA = 0.40f
 /** Saving mask of the account form: the theme scrim color (black) at [TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA]. */
 fun tealFinanceAccountFormScrimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA)
 
-/** Spinner in the white circle of the saving mask of the account form (frame node 24:1054). */
-val TEAL_FINANCE_BUSY_SPINNER_SIZE: Dp = 32.dp
-
-/** Spinner in the white circle of the saving mask of the record form (frame node 36:565). */
-val TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE: Dp = 24.dp
-
 /** Opacity of the disabled type row of the account edit form and the recurring rule form (frame nodes 24:980, 40:1496). */
 const val TEAL_FINANCE_DISABLED_ROW_ALPHA = 0.5f
 
@@ -54,31 +48,33 @@ fun tealFinanceDisabledSaveColors(scheme: ColorScheme, style: DisabledSaveStyle)
 }
 
 /**
- * A layer of the surface color at [alpha] with a spinner of [spinnerSize] (no circle) that covers a dialog while its write
- * runs, or a list area while it loads. [compactSpinner] draws the 24dp spinner with the 2dp stroke of the recurring frames.
+ * A layer of the surface color at [alpha] with a [spinner] (no circle) that covers a dialog while its write runs, or a
+ * list area while it loads.
  */
-class SavingLayerStyle(val alpha: Float, val spinnerSize: Dp, val compactSpinner: Boolean = false)
+class SavingLayerStyle(val alpha: Float, val spinner: SpinnerKind) {
+    val spinnerSize: Dp get() = spinner.box
+}
 
 /** Saving layer of the set budget dialog (frame node 19:702). */
-val TealFinanceBudgetDialogSavingLayer = SavingLayerStyle(alpha = 0.94f, spinnerSize = 32.dp)
+val TealFinanceBudgetDialogSavingLayer = SavingLayerStyle(alpha = 0.94f, spinner = SpinnerKind.K2)
 
 /** Saving layer of the add and rename category dialogs (frame nodes 31:577, 31:1504). */
-val TealFinanceCategoryDialogSavingLayer = SavingLayerStyle(alpha = 0.96f, spinnerSize = 32.dp)
+val TealFinanceCategoryDialogSavingLayer = SavingLayerStyle(alpha = 0.96f, spinner = SpinnerKind.K1)
 
 /** Saving layer of the archive dialog of the account list (frame node 24:822). */
-val TealFinanceArchiveDialogSavingLayer = SavingLayerStyle(alpha = 0.92f, spinnerSize = 32.dp)
+val TealFinanceArchiveDialogSavingLayer = SavingLayerStyle(alpha = 0.92f, spinner = SpinnerKind.K1)
 
 /** Saving layer of the disable dialog of the category list (frame node 32:710). */
-val TealFinanceDisableDialogSavingLayer = SavingLayerStyle(alpha = 0.96f, spinnerSize = 32.dp)
+val TealFinanceDisableDialogSavingLayer = SavingLayerStyle(alpha = 0.96f, spinner = SpinnerKind.K1)
 
 /** Saving layer of the delete dialog of the recurring rule list (frame node 49:883). */
-val TealFinanceRecurringDeleteDialogSavingLayer = SavingLayerStyle(alpha = 0.70f, spinnerSize = 24.dp, compactSpinner = true)
+val TealFinanceRecurringDeleteDialogSavingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
 
 /** Loading layer over the list area of the category list (frame node 64:150). */
-val TealFinanceCategoryListLoadingLayer = SavingLayerStyle(alpha = 0.96f, spinnerSize = 32.dp)
+val TealFinanceCategoryListLoadingLayer = SavingLayerStyle(alpha = 0.96f, spinner = SpinnerKind.K1)
 
 /** Loading layer over the list of the recurring rule list (frame node 49:765). */
-val TealFinanceRecurringListLoadingLayer = SavingLayerStyle(alpha = 0.70f, spinnerSize = 24.dp, compactSpinner = true)
+val TealFinanceRecurringListLoadingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
 
 fun tealFinanceDialogSavingScrim(scheme: ColorScheme, style: SavingLayerStyle): Color = scheme.surface.copy(alpha = style.alpha)
 
@@ -87,12 +83,6 @@ const val TEAL_FINANCE_OVERLAY_SCRIM_ALPHA = 0.40f
 
 /** The theme scrim color (black) at [TEAL_FINANCE_OVERLAY_SCRIM_ALPHA]; the same in both themes. */
 fun tealFinanceOverlayScrimColor(scheme: ColorScheme): Color = tealFinanceScrimColor(scheme, TEAL_FINANCE_OVERLAY_SCRIM_ALPHA)
-
-/** Spinner of the account list loading layer (frame node 24:499): 32dp in a white circle. */
-val TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER_SIZE: Dp = 32.dp
-
-/** Saving layer of the delete record dialog: black at [TEAL_FINANCE_OVERLAY_SCRIM_ALPHA], a white circle of 56dp and a 24dp spinner (frame nodes 59:73 to 59:75). */
-val TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER_SIZE: Dp = 24.dp
 
 /** Text 儲存中 of the saving layer of the budget dialog: 14sp (frame node 19:706). */
 fun tealFinanceDialogSavingLabelStyle(typography: Typography): TextStyle = typography.bodyMedium
