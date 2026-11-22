@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
 
 /** A transaction store whose writes fail on request. */
 private class FlakyTransactions(private val inner: TransactionRepository) : TransactionRepository by inner {
-    var failure: Exception? = null
+    var writeFailure: Exception? = null
     var getFailure: Exception? = null
 
     override fun get(id: String): Transaction? {
@@ -42,12 +42,12 @@ private class FlakyTransactions(private val inner: TransactionRepository) : Tran
     }
 
     override fun save(transaction: Transaction) {
-        failure?.let { throw it }
+        writeFailure?.let { throw it }
         inner.save(transaction)
     }
 
     override fun delete(id: String) {
-        failure?.let { throw it }
+        writeFailure?.let { throw it }
         inner.delete(id)
     }
 }
@@ -67,11 +67,11 @@ class RecordFormModelTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val storedTransactions = InMemoryTransactionRepository()
-    private val flaky = FlakyTransactions(storedTransactions)
+    private val flakyTransactions = FlakyTransactions(storedTransactions)
     private val flakyAccounts = FlakyRecordAccounts(accountRepo)
     private val accounts = AccountService(flakyAccounts)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(flaky, accountRepo, categoryRepo)
+    private val transactions = TransactionService(flakyTransactions, accountRepo, categoryRepo)
     private val balances = BalanceService(accountRepo, storedTransactions)
     private val today = CalendarDate(2026, 11, 21)
 
@@ -87,8 +87,8 @@ class RecordFormModelTest {
         return m
     }
 
-    private fun addAccount(name: String, initial: Long = 0, minimum: Long? = null): Account =
-        accounts.create(name, AccountType.CURRENT, initial, minimumBalance = minimum)
+    private fun addAccount(name: String, initialBalance: Long = 0, minimumBalance: Long? = null): Account =
+        accounts.create(name, AccountType.CURRENT, initialBalance, minimumBalance = minimumBalance)
 
     private fun addExpenseCategory(name: String = "餐飲"): Category = categories.add(CategoryType.EXPENSE, name)
 
@@ -221,7 +221,7 @@ class RecordFormModelTest {
         val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
         val m = newModel(record.id)
         m.open()
-        flaky.getFailure = IllegalStateException("disk")
+        flakyTransactions.getFailure = IllegalStateException("disk")
 
         assertEquals(RecordRead.Failed, m.readRecord())
     }
@@ -232,7 +232,7 @@ class RecordFormModelTest {
         val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
         val m = newModel(record.id)
         m.open()
-        flaky.getFailure = CancellationException("left the screen")
+        flakyTransactions.getFailure = CancellationException("left the screen")
 
         assertFailsWith<CancellationException> { m.readRecord() }
     }
@@ -360,7 +360,7 @@ class RecordFormModelTest {
     fun theAddAccountLinkLeavesTheFormToTheAccountForm() {
         val m = opened()
 
-        assertEquals(RecurringLink.ToAddAccount, m.tapAddAccountLink())
+        assertEquals(FormLink.ToAddAccount, m.tapAddAccountLink())
     }
 
     @Test
@@ -386,9 +386,9 @@ class RecordFormModelTest {
         addAccount("活存")
         val m = opened()
 
-        assertEquals(RecurringLink.ToAddCategory(CategoryType.EXPENSE), m.tapAddCategoryLink())
+        assertEquals(FormLink.ToAddCategory(CategoryType.EXPENSE), m.tapAddCategoryLink())
         m.setType(TransactionType.INCOME)
-        assertEquals(RecurringLink.ToAddCategory(CategoryType.INCOME), m.tapAddCategoryLink())
+        assertEquals(FormLink.ToAddCategory(CategoryType.INCOME), m.tapAddCategoryLink())
     }
 
     @Test
@@ -763,7 +763,7 @@ class RecordFormModelTest {
         val generated = transactions.prepareRecurring(
             listOf(TransactionDraft(TransactionType.EXPENSE, today, 300, bank.id, categoryId = food.id)),
         ).single()
-        flaky.save(generated)
+        flakyTransactions.save(generated)
 
         val view = opened(generated.id).view()
 
@@ -788,7 +788,7 @@ class RecordFormModelTest {
         val generated = transactions.prepareRecurring(
             listOf(TransactionDraft(TransactionType.EXPENSE, today, 300, bank.id, categoryId = food.id)),
         ).single()
-        flaky.save(generated)
+        flakyTransactions.save(generated)
         val m = opened(generated.id)
         m.setAmount("400")
         val request = assertNotNull(m.beginSave())
@@ -800,8 +800,8 @@ class RecordFormModelTest {
 
     // Save
 
-    private fun readyToSave(minimum: Long? = null, initial: Long = 0): Triple<RecordFormModel, Account, Category> {
-        val bank = addAccount("活存", initial, minimum)
+    private fun readyToSave(minimumBalance: Long? = null, initialBalance: Long = 0): Triple<RecordFormModel, Account, Category> {
+        val bank = addAccount("活存", initialBalance, minimumBalance)
         val food = addExpenseCategory()
         val m = opened()
         fillExpense(m, bank, food)
@@ -913,7 +913,7 @@ class RecordFormModelTest {
     @Test
     fun aFailedWriteStaysWithTheInputShowsTheBannerAndAllowsATryAgain() {
         val (m, _, _) = readyToSave()
-        flaky.failure = IllegalStateException("disk")
+        flakyTransactions.writeFailure = IllegalStateException("disk")
         val request = assertNotNull(m.beginSave())
 
         val outcome = m.finishSave(m.performSave(request))
@@ -921,7 +921,7 @@ class RecordFormModelTest {
         assertEquals(SaveOutcome.Stay("儲存失敗，請重新操作。"), outcome)
         assertEquals(RecordBanner("儲存失敗，請重新操作。", null), m.view().banner)
         assertEquals("100", m.view().form.amountText)
-        flaky.failure = null
+        flakyTransactions.writeFailure = null
         val retry = assertNotNull(m.beginSave())
         assertEquals(SaveOutcome.Saved("新增成功，紀錄已儲存。"), m.finishSave(m.performSave(retry)))
     }
@@ -929,11 +929,11 @@ class RecordFormModelTest {
     @Test
     fun theSaveBannerClearsWhenTheNextSaveStarts() {
         val (m, _, _) = readyToSave()
-        flaky.failure = IllegalStateException("disk")
+        flakyTransactions.writeFailure = IllegalStateException("disk")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
         assertNotNull(m.view().banner)
 
-        flaky.failure = null
+        flakyTransactions.writeFailure = null
         m.beginSave()
 
         assertNull(m.view().banner)
@@ -942,7 +942,7 @@ class RecordFormModelTest {
     @Test
     fun aCancelledSaveIsNoFailure() {
         val (m, _, _) = readyToSave()
-        flaky.failure = CancellationException("left the screen")
+        flakyTransactions.writeFailure = CancellationException("left the screen")
         val request = assertNotNull(m.beginSave())
 
         assertFailsWith<CancellationException> { m.performSave(request) }
@@ -972,7 +972,7 @@ class RecordFormModelTest {
 
     @Test
     fun aSaveBelowTheMinimumOpensTheDialogWithoutSavingAndKeepsTheInput() {
-        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, _, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         val request = assertNotNull(m.beginSave())
 
@@ -993,7 +993,7 @@ class RecordFormModelTest {
 
     @Test
     fun backToEditingClosesTheDialogKeepsTheInputAndSavesNothing() {
-        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, _, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
@@ -1007,7 +1007,7 @@ class RecordFormModelTest {
 
     @Test
     fun saveAnywayClosesTheDialogMasksTheFormSavesWithoutAskingAgainAndGivesTheNormalMessage() {
-        val (m, bank, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, bank, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
@@ -1022,7 +1022,7 @@ class RecordFormModelTest {
 
     @Test
     fun saveAnywayTwiceStartsOnlyOneSave() {
-        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, _, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
@@ -1039,8 +1039,8 @@ class RecordFormModelTest {
     }
 
     @Test
-    fun saveAnywayStillChecksTheArchivedAccountFirstAndAFailedWriteLeavesTheDialogClosedWithTheBanner() {
-        val (m, bank, _) = readyToSave(minimum = 1_000, initial = 1_200)
+    fun saveAnywayStillChecksTheArchivedAccountFirstAndLeavesTheDialogClosedWithTheBanner() {
+        val (m, bank, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
         accounts.archive(bank.id)
@@ -1055,7 +1055,7 @@ class RecordFormModelTest {
 
     @Test
     fun cancelAndEditsAreIgnoredWhileTheMinimumDialogIsOpen() {
-        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, _, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
@@ -1087,7 +1087,7 @@ class RecordFormModelTest {
 
     @Test
     fun saveKeepsItsOnLookWhileTheMinimumDialogIsOpen() {
-        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        val (m, _, _) = readyToSave(minimumBalance = 1_000, initialBalance = 1_200)
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
@@ -1098,7 +1098,7 @@ class RecordFormModelTest {
     @Test
     fun anEditOfTheFormClearsTheBannerOfTheLastSaveFailure() {
         val (m, _, _) = readyToSave()
-        flaky.failure = IllegalStateException("disk")
+        flakyTransactions.writeFailure = IllegalStateException("disk")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
         assertNotNull(m.view().banner)
 
@@ -1192,7 +1192,7 @@ class RecordFormModelTest {
     fun aFailedDeleteKeepsTheDialogOpenWithTheErrorAndAllowsATryAgain() {
         val (m, record) = editing()
         m.tapDelete()
-        flaky.failure = IllegalStateException("disk")
+        flakyTransactions.writeFailure = IllegalStateException("disk")
         val id = assertNotNull(m.beginDelete())
 
         assertEquals(DeleteOutcome.Failed("刪除失敗，請重新操作。"), m.finishDelete(m.performDelete(id)))
@@ -1200,7 +1200,7 @@ class RecordFormModelTest {
         val dialog = assertNotNull(m.view().deleteDialog)
         assertFalse(dialog.deleting)
         assertEquals("刪除失敗，請重新操作。", dialog.error)
-        flaky.failure = null
+        flakyTransactions.writeFailure = null
         val again = assertNotNull(m.beginDelete())
         assertNull(m.view().deleteDialog!!.error)
         assertEquals(DeleteOutcome.Deleted("刪除成功，紀錄已被刪除。"), m.finishDelete(m.performDelete(again)))
@@ -1211,7 +1211,7 @@ class RecordFormModelTest {
     fun aCancelledDeleteIsNoFailure() {
         val (m, _) = editing()
         m.tapDelete()
-        flaky.failure = CancellationException("left the screen")
+        flakyTransactions.writeFailure = CancellationException("left the screen")
         val id = assertNotNull(m.beginDelete())
 
         assertFailsWith<CancellationException> { m.performDelete(id) }

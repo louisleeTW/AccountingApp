@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
-import com.accountingapp.presentation.RecurringLink
+import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 
@@ -62,11 +62,11 @@ fun AppRoot(app: AppContainer) {
     }
     fun say(text: String, error: Boolean) { message = nextMessage(message, text, error) }
     // The links of the record form and of the recurring rule form leave the form without keeping its input.
-    fun openLink(link: RecurringLink) {
+    fun openLink(link: FormLink) {
         when (link) {
             // The account form returns to the account list after a save or a cancel.
-            RecurringLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
-            is RecurringLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
+            FormLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
+            is FormLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
         }
     }
     fun back(text: String?, error: Boolean) {

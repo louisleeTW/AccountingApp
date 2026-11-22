@@ -223,7 +223,7 @@ class RecurringFormModelTest {
         m.open()
         m.fillExpense()
 
-        assertEquals(OptionsLoad.LOADING, m.state.options)
+        assertEquals(LoadState.LOADING, m.state.options)
         assertTrue(m.optionsLoading)
         assertFalse(m.accountFieldEnabled)
         assertFalse(m.categoryFieldEnabled)
@@ -236,7 +236,7 @@ class RecurringFormModelTest {
         val m = opened()
         m.fillExpense()
 
-        assertEquals(OptionsLoad.READY, m.state.options)
+        assertEquals(LoadState.READY, m.state.options)
         assertFalse(m.optionsLoading)
         assertTrue(m.accountFieldEnabled)
         assertTrue(m.categoryFieldEnabled)
@@ -252,7 +252,7 @@ class RecurringFormModelTest {
 
         m.finishOptionsRead(m.readOptions())
 
-        assertEquals(OptionsLoad.FAILED, m.state.options)
+        assertEquals(LoadState.FAILED, m.state.options)
         assertEquals("查詢失敗，請重新操作。", m.optionsError)
         assertEquals("重試", m.retryLabel)
         assertEquals("300", m.state.form.amountText)
@@ -268,13 +268,13 @@ class RecurringFormModelTest {
         m.finishOptionsRead(m.readOptions())
 
         assertTrue(m.tapRetry())
-        assertEquals(OptionsLoad.LOADING, m.state.options)
+        assertEquals(LoadState.LOADING, m.state.options)
         assertNull(m.optionsError)
 
         flakyAccounts.failReads = false
         m.finishOptionsRead(m.readOptions())
 
-        assertEquals(OptionsLoad.READY, m.state.options)
+        assertEquals(LoadState.READY, m.state.options)
         assertEquals(setOf("現金", "活存"), labels(m.accountOptions).toSet())
         m.fillExpense()
         assertTrue(m.canSave)
@@ -285,7 +285,7 @@ class RecurringFormModelTest {
         val m = opened()
 
         assertFalse(m.tapRetry())
-        assertEquals(OptionsLoad.READY, m.state.options)
+        assertEquals(LoadState.READY, m.state.options)
     }
 
     @Test
@@ -298,7 +298,7 @@ class RecurringFormModelTest {
 
         m.finishOptionsRead(m.readOptions())
 
-        assertEquals(OptionsLoad.FAILED, m.state.options)
+        assertEquals(LoadState.FAILED, m.state.options)
         assertEquals("查詢失敗，請重新操作。", m.optionsError)
     }
 
@@ -630,7 +630,7 @@ class RecurringFormModelTest {
         fx.accounts.archive(fx.cash.id)
         val m = opened()
 
-        assertEquals(RecurringLink.ToAddAccount, m.tapAddAccountLink())
+        assertEquals(FormLink.ToAddAccount, m.tapAddAccountLink())
     }
 
     @Test
@@ -639,11 +639,11 @@ class RecurringFormModelTest {
         fx.categories.disable(fx.salary.id)
         val m = opened()
 
-        assertEquals(RecurringLink.ToAddCategory(CategoryType.EXPENSE), m.tapAddCategoryLink())
+        assertEquals(FormLink.ToAddCategory(CategoryType.EXPENSE), m.tapAddCategoryLink())
 
         m.setType(TransactionType.INCOME)
 
-        assertEquals(RecurringLink.ToAddCategory(CategoryType.INCOME), m.tapAddCategoryLink())
+        assertEquals(FormLink.ToAddCategory(CategoryType.INCOME), m.tapAddCategoryLink())
     }
 
     @Test

@@ -39,7 +39,7 @@ data class RecurringFormCheck(val messages: Map<RecurringField, String>, val mis
 /** One entry of a drop-down list. */
 data class RecurringOption(val id: String, val label: String)
 
-enum class OptionsLoad { LOADING, FAILED, READY }
+enum class LoadState { LOADING, FAILED, READY }
 
 /**
  * What the form shows. [ruleLoading] is true while the rule of an edit is read (the form area shows the loading
@@ -48,7 +48,7 @@ enum class OptionsLoad { LOADING, FAILED, READY }
 data class RecurringFormState(
     val ruleLoading: Boolean,
     val form: RecurringForm,
-    val options: OptionsLoad,
+    val options: LoadState,
     val saving: Boolean,
     val discardDialogOpen: Boolean,
 )
@@ -126,11 +126,11 @@ sealed class RecurringSaveOutcome {
 enum class RecurringCancelResult { Leave, ShowDiscardDialog, Ignored }
 
 /** A link of the form that leaves it without keeping the input. */
-sealed class RecurringLink {
-    data object ToAddAccount : RecurringLink()
+sealed class FormLink {
+    data object ToAddAccount : FormLink()
 
     /** The category list opens with the add category dialog on [type]. */
-    data class ToAddCategory(val type: CategoryType) : RecurringLink()
+    data class ToAddCategory(val type: CategoryType) : FormLink()
 }
 
 /**
@@ -153,7 +153,7 @@ class RecurringFormModel(
     var state: RecurringFormState = RecurringFormState(
         ruleLoading = editId != null,
         form = RecurringForm(),
-        options = OptionsLoad.LOADING,
+        options = LoadState.LOADING,
         saving = false,
         discardDialogOpen = false,
     )
@@ -199,7 +199,7 @@ class RecurringFormModel(
 
     /** Enters the form: an edit shows the loading indicator until [finishRuleRead]; options always load. */
     fun open(): RecurringFormState {
-        state = state.copy(ruleLoading = editId != null, options = OptionsLoad.LOADING)
+        state = state.copy(ruleLoading = editId != null, options = LoadState.LOADING)
         return state
     }
 
@@ -252,20 +252,20 @@ class RecurringFormModel(
         when (read) {
             is RecurringOptionsRead.Loaded -> {
                 snapshot = read
-                state = state.copy(options = OptionsLoad.READY)
+                state = state.copy(options = LoadState.READY)
             }
-            RecurringOptionsRead.Failed -> state = state.copy(options = OptionsLoad.FAILED)
+            RecurringOptionsRead.Failed -> state = state.copy(options = LoadState.FAILED)
         }
     }
 
     /** The error above the form after a failed read of the options, with [retryLabel] as the button. */
-    val optionsError: String? get() = QUERY_FAILED_MESSAGE.takeIf { state.options == OptionsLoad.FAILED }
+    val optionsError: String? get() = QUERY_FAILED_MESSAGE.takeIf { state.options == LoadState.FAILED }
     val retryLabel: String get() = "重試"
 
     /** The click on 重試: the options load again (the caller then reads them). False when there is nothing to retry. */
     fun tapRetry(): Boolean {
-        if (state.options != OptionsLoad.FAILED || state.saving || state.ruleLoading) return false
-        state = state.copy(options = OptionsLoad.LOADING)
+        if (state.options != LoadState.FAILED || state.saving || state.ruleLoading) return false
+        state = state.copy(options = LoadState.LOADING)
         return true
     }
 
@@ -278,13 +278,13 @@ class RecurringFormModel(
     val startDateEnabled: Boolean get() = !startDateLocked
     val startDateDisabledTitle: String? get() = "已產生紀錄，不可更改起始日".takeIf { startDateLocked }
 
-    val optionsLoading: Boolean get() = state.options == OptionsLoad.LOADING
+    val optionsLoading: Boolean get() = state.options == LoadState.LOADING
 
     /** The account drop-downs are on when the options are read, an account can be chosen, and no save runs. */
     val accountFieldEnabled: Boolean get() = optionsReady && noAccountsHint == null && !state.saving
     val categoryFieldEnabled: Boolean get() = optionsReady && noCategoriesHint == null && !state.saving
 
-    private val optionsReady: Boolean get() = state.options == OptionsLoad.READY && !state.ruleLoading
+    private val optionsReady: Boolean get() = state.options == LoadState.READY && !state.ruleLoading
 
     private val ownAccountIds: Set<String> get() = setOfNotNull(original?.accountId, original?.toAccountId)
 
@@ -337,14 +337,14 @@ class RecurringFormModel(
     val addCategoryLinkLabel: String get() = "前往新增分類"
 
     /** The click on 前往新增帳戶: leaves the form, the input is not kept. Null when the link is not shown. */
-    fun tapAddAccountLink(): RecurringLink? =
-        RecurringLink.ToAddAccount.takeIf { noAccountsHint != null && !state.saving }
+    fun tapAddAccountLink(): FormLink? =
+        FormLink.ToAddAccount.takeIf { noAccountsHint != null && !state.saving }
 
     /** The click on 前往新增分類: leaves the form to the category list with the add dialog on the current type. */
-    fun tapAddCategoryLink(): RecurringLink? {
+    fun tapAddCategoryLink(): FormLink? {
         if (noCategoriesHint == null || state.saving) return null
         val type = if (state.form.type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-        return RecurringLink.ToAddCategory(type)
+        return FormLink.ToAddCategory(type)
     }
 
     // Edits of the form

@@ -222,9 +222,9 @@ data class RecordDeleteState(val deleting: Boolean, val error: String?)
 /** What the model holds. A change of any value gives the screen a new [RecordFormView]. */
 data class RecordFormState(
     /** Add: ready at once. Edit: loading until the record is read. */
-    val recordLoad: OptionsLoad,
+    val recordLoad: LoadState,
     val form: TransactionForm,
-    val options: OptionsLoad,
+    val options: LoadState,
     val saving: Boolean,
     val discardDialogOpen: Boolean,
     /** The lines of the open minimum balance dialog, or null when it is closed. */
@@ -287,7 +287,7 @@ data class RecordFormView(
     val discardDialogOpen: Boolean get() = state.discardDialogOpen
 
     /** True while the form fields can be drawn: the record of an edit is read. */
-    val formReady: Boolean get() = state.recordLoad == OptionsLoad.READY
+    val formReady: Boolean get() = state.recordLoad == LoadState.READY
 }
 
 sealed class RecordRead {
@@ -337,9 +337,9 @@ class RecordFormModel(
     private val categoriesService = categories
 
     var state: RecordFormState = RecordFormState(
-        recordLoad = if (editId == null) OptionsLoad.READY else OptionsLoad.LOADING,
+        recordLoad = if (editId == null) LoadState.READY else LoadState.LOADING,
         form = initialForm,
-        options = OptionsLoad.LOADING,
+        options = LoadState.LOADING,
         saving = false,
         discardDialogOpen = false,
         minimumLines = null,
@@ -407,16 +407,16 @@ class RecordFormModel(
     /** Enters the form: an edit shows the loading state until [finishRecordRead]; the options always load. */
     fun open() {
         state = state.copy(
-            recordLoad = if (editId == null) OptionsLoad.READY else OptionsLoad.LOADING,
-            options = OptionsLoad.LOADING,
+            recordLoad = if (editId == null) LoadState.READY else LoadState.LOADING,
+            options = LoadState.LOADING,
         )
     }
 
     /** True while the screen still has to read the record of an edit. */
-    val needsRecordRead: Boolean get() = editId != null && state.recordLoad == OptionsLoad.LOADING
+    val needsRecordRead: Boolean get() = editId != null && state.recordLoad == LoadState.LOADING
 
     /** True while the screen still has to read the options. */
-    val needsOptionsRead: Boolean get() = state.options == OptionsLoad.LOADING
+    val needsOptionsRead: Boolean get() = state.options == LoadState.LOADING
 
     /** Reads the record of an edit. */
     fun readRecord(): RecordRead {
@@ -433,7 +433,7 @@ class RecordFormModel(
     fun finishRecordRead(read: RecordRead): String? = when (read) {
         RecordRead.Gone -> RECORD_GONE_ON_EDIT
         RecordRead.Failed -> {
-            state = state.copy(recordLoad = OptionsLoad.FAILED)
+            state = state.copy(recordLoad = LoadState.FAILED)
             null
         }
         is RecordRead.Found -> {
@@ -443,7 +443,7 @@ class RecordFormModel(
             )
             original = record
             initialForm = form
-            state = state.copy(recordLoad = OptionsLoad.READY, form = form)
+            state = state.copy(recordLoad = LoadState.READY, form = form)
             null
         }
     }
@@ -464,28 +464,28 @@ class RecordFormModel(
         when (read) {
             is RecordOptionsRead.Loaded -> {
                 snapshot = read
-                state = state.copy(options = OptionsLoad.READY)
+                state = state.copy(options = LoadState.READY)
             }
-            RecordOptionsRead.Failed -> state = state.copy(options = OptionsLoad.FAILED)
+            RecordOptionsRead.Failed -> state = state.copy(options = LoadState.FAILED)
         }
     }
 
     /** The click on 重試: what failed loads again (the caller then reads it). False when nothing failed or a save runs. */
     fun tapRetry(): Boolean {
         if (state.saving) return false
-        val recordFailed = state.recordLoad == OptionsLoad.FAILED
-        val optionsFailed = state.options == OptionsLoad.FAILED
+        val recordFailed = state.recordLoad == LoadState.FAILED
+        val optionsFailed = state.options == LoadState.FAILED
         if (!recordFailed && !optionsFailed) return false
         state = state.copy(
-            recordLoad = if (recordFailed) OptionsLoad.LOADING else state.recordLoad,
-            options = if (optionsFailed) OptionsLoad.LOADING else state.options,
+            recordLoad = if (recordFailed) LoadState.LOADING else state.recordLoad,
+            options = if (optionsFailed) LoadState.LOADING else state.options,
         )
         return true
     }
 
     private val banner: RecordBanner?
         get() = when {
-            state.recordLoad == OptionsLoad.FAILED || state.options == OptionsLoad.FAILED -> RecordBanner(QUERY_FAILED_MESSAGE, RETRY_LABEL)
+            state.recordLoad == LoadState.FAILED || state.options == LoadState.FAILED -> RecordBanner(QUERY_FAILED_MESSAGE, RETRY_LABEL)
             else -> state.saveError?.let { RecordBanner(it, null) }
         }
 
@@ -493,7 +493,7 @@ class RecordFormModel(
 
     private val typeEnabled: Boolean get() = editId == null
 
-    private val optionsReady: Boolean get() = state.options == OptionsLoad.READY && state.recordLoad == OptionsLoad.READY
+    private val optionsReady: Boolean get() = state.options == LoadState.READY && state.recordLoad == LoadState.READY
 
     /** The accounts of the edited record that the form still has chosen: after another choice, the original leaves the options. */
     private val keptAccountIds: Set<String>
@@ -533,25 +533,25 @@ class RecordFormModel(
         }
 
     private fun look(dimmed: Boolean): FieldLook = when {
-        state.options == OptionsLoad.LOADING -> FieldLook.Loading
+        state.options == LoadState.LOADING -> FieldLook.Loading
         dimmed -> FieldLook.Dimmed
         else -> FieldLook.Normal
     }
 
     /** The click on 前往新增帳戶: leaves the form, the input is not kept. Null when the link is not shown. */
-    fun tapAddAccountLink(): RecurringLink? = RecurringLink.ToAddAccount.takeIf { noAccountsHint != null }
+    fun tapAddAccountLink(): FormLink? = FormLink.ToAddAccount.takeIf { noAccountsHint != null }
 
     /** The click on 前往新增分類: leaves the form to the category list with the add dialog on the current type. */
-    fun tapAddCategoryLink(): RecurringLink? {
+    fun tapAddCategoryLink(): FormLink? {
         if (noCategoriesHint == null) return null
         val type = if (state.form.type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-        return RecurringLink.ToAddCategory(type)
+        return FormLink.ToAddCategory(type)
     }
 
     // Edits of the form
 
     private val editable: Boolean
-        get() = !state.saving && state.recordLoad == OptionsLoad.READY && !dialogOpen
+        get() = !state.saving && state.recordLoad == LoadState.READY && !dialogOpen
 
     private val dialogOpen: Boolean get() = state.discardDialogOpen || state.minimumLines != null || state.deleteDialog != null
 
@@ -600,7 +600,7 @@ class RecordFormModel(
     /** The click on 取消, `arrow_back`, or the system back key. */
     fun tapCancel(): RecordCancelResult {
         if (state.saving || dialogOpen) return RecordCancelResult.Ignored
-        if (state.recordLoad != OptionsLoad.READY || state.form == initialForm) return RecordCancelResult.Leave
+        if (state.recordLoad != LoadState.READY || state.form == initialForm) return RecordCancelResult.Leave
         state = state.copy(discardDialogOpen = true)
         return RecordCancelResult.ShowDiscardDialog
     }
@@ -695,7 +695,7 @@ class RecordFormModel(
 
     /** The click on 刪除 (an edit only): the delete dialog opens. */
     fun tapDelete(): Boolean {
-        if (editId == null || state.recordLoad != OptionsLoad.READY || state.saving || dialogOpen) return false
+        if (editId == null || state.recordLoad != LoadState.READY || state.saving || dialogOpen) return false
         state = state.copy(deleteDialog = RecordDeleteState(deleting = false, error = null))
         return true
     }

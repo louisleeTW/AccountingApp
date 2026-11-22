@@ -57,7 +57,6 @@ import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.systemToday
-import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.RecurringAction
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
@@ -67,7 +66,7 @@ import com.accountingapp.presentation.RecurringEditResult
 import com.accountingapp.presentation.RecurringField
 import com.accountingapp.presentation.RecurringFormModel
 import com.accountingapp.presentation.RecurringFormView
-import com.accountingapp.presentation.RecurringLink
+import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.RecurringListModel
 import com.accountingapp.presentation.RecurringListState
 import com.accountingapp.presentation.RecurringOption
@@ -390,7 +389,7 @@ fun RecurringFormScreen(
     editId: String?,
     onMessage: (String, Boolean) -> Unit,
     onDone: (String?, Boolean) -> Unit,
-    onLink: (RecurringLink) -> Unit,
+    onLink: (FormLink) -> Unit,
 ) {
     var model by remember { mutableStateOf<RecurringFormModel?>(null) }
     // The model is a plain object that Compose cannot observe. After every change of it the screen takes a new
@@ -496,7 +495,7 @@ fun RecurringFormScreen(
                 if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
             }
             if (v.discardDialogOpen) {
-                DiscardChangesDialog(
+                FormDiscardDialog(
                     title = RecurringFormModel.DISCARD_TITLE,
                     body = RecurringFormModel.DISCARD_BODY,
                     cancelLabel = RecurringFormModel.DISCARD_CANCEL_LABEL,
@@ -506,15 +505,6 @@ fun RecurringFormScreen(
                 )
             }
         }
-    }
-}
-
-/** The bottom row of the form: 取消 (outlined) and 儲存 (filled; off while [saveEnabled] is false). */
-@Composable
-private fun FormButtonRow(onCancel: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-        FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-        Button(enabled = saveEnabled, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
     }
 }
 
@@ -549,7 +539,7 @@ private fun RecurringFormFields(
     modifier: Modifier,
     onChange: () -> Unit,
     onRetry: () -> Unit,
-    onLink: (RecurringLink?) -> Unit,
+    onLink: (FormLink?) -> Unit,
 ) {
     val form = view.form
     fun edit(block: () -> Unit) {
@@ -564,7 +554,7 @@ private fun RecurringFormFields(
         view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
         RadioOptions(
             label = "類型 *",
-            options = listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳"),
+            options = TRANSACTION_TYPE_OPTIONS,
             selected = form.type,
             enabled = view.typeEnabled && !view.saving,
             onSelect = { type -> edit { m.setType(type) } },
@@ -580,7 +570,7 @@ private fun RecurringFormFields(
             shape = fieldShape,
         )
         FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-            RecurringOptionPicker(
+            OptionPickerField(
                 label = view.accountLabel,
                 placeholder = view.accountPlaceholder,
                 selectedId = form.accountId,
@@ -589,12 +579,13 @@ private fun RecurringFormFields(
                 error = view.errors[RecurringField.Account],
                 loading = view.optionsLoading,
                 helper = view.accountHint,
+                helperWarning = true,
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
         if (view.showsToAccount) {
             FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-                RecurringOptionPicker(
+                OptionPickerField(
                     label = "轉入帳戶 *",
                     placeholder = "請選擇轉入帳戶",
                     selectedId = form.toAccountId,
@@ -603,13 +594,14 @@ private fun RecurringFormFields(
                     error = view.errors[RecurringField.ToAccount],
                     loading = view.optionsLoading,
                     helper = view.toAccountHint,
+                    helperWarning = true,
                     onPick = { id -> edit { m.selectToAccount(id) } },
                 )
             }
         }
         if (view.showsCategory) {
             FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
-                RecurringOptionPicker(
+                OptionPickerField(
                     label = "分類 *",
                     placeholder = "請選擇分類",
                     selectedId = form.categoryId,
@@ -618,6 +610,7 @@ private fun RecurringFormFields(
                     error = view.errors[RecurringField.Category],
                     loading = view.optionsLoading,
                     helper = view.categoryHint,
+                    helperWarning = true,
                     onPick = { id -> edit { m.selectCategory(id) } },
                 )
             }
@@ -657,42 +650,6 @@ private fun RecurringFormFields(
         )
     }
 }
-
-/**
- * The account and category fields: they show the arrow or the loading spinner, a warning helper for an archived or
- * disabled item, and the frames' dimmed look when they cannot be used.
- */
-@Composable
-private fun RecurringOptionPicker(
-    label: String,
-    placeholder: String,
-    selectedId: String?,
-    options: List<Pair<String, String>>,
-    enabled: Boolean,
-    error: String?,
-    loading: Boolean,
-    helper: String?,
-    onPick: (String) -> Unit,
-) {
-    PickerField(
-        label = label,
-        placeholder = placeholder,
-        selectedId = selectedId,
-        options = options,
-        enabled = enabled,
-        error = error,
-        showArrow = true,
-        loading = loading,
-        helper = helper,
-        helperWarning = true,
-        disabledAlpha = DISABLED_FIELD_ALPHA,
-        shape = MaterialTheme.shapes.small,
-        onPick = onPick,
-    )
-}
-
-/** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
-private const val DISABLED_FIELD_ALPHA = 0.6f
 
 /** Opacity of the start date field after the rule generated a record (frame 編輯 帳戶已封存). */
 private const val DISABLED_START_DATE_ALPHA = 0.5f

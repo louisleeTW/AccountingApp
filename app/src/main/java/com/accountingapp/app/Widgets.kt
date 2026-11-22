@@ -79,6 +79,7 @@ import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.calendarDateFromPickerMillis
 import com.accountingapp.presentation.formatDate
 import com.accountingapp.presentation.toPickerMillis
@@ -86,7 +87,7 @@ import com.accountingapp.presentation.toPickerMillis
 /**
  * The box of every form field, as the frames draw it: a 12dp corner, the small label inside the box above the value or
  * the placeholder, and the message or hint under the box. The border is 1dp; it is 2dp with focus and with an error.
- * [boxModifier] sits on the box, so a press field puts its click there; [alpha] dims a field that cannot be used.
+ * [modifier] sits on the box, so a press field puts its click there; [alpha] dims a field that cannot be used.
  */
 @Composable
 private fun FieldFrame(
@@ -98,7 +99,7 @@ private fun FieldFrame(
     minHeight: Dp,
     shape: Shape,
     alpha: Float,
-    boxModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     trailing: @Composable (() -> Unit)? = null,
     /** Right-aligned under the box, level with the message (the note field's `0 / 100`). */
     counter: String? = null,
@@ -113,7 +114,7 @@ private fun FieldFrame(
     val message = error ?: helper
     Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(4.dp)) {
         Row(
-            boxModifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
                 .border(if (error != null || focused) 2.dp else 1.dp, borderColor, shape)
@@ -302,7 +303,7 @@ private fun PressField(
         minHeight = FIELD_MIN_HEIGHT,
         shape = shape,
         alpha = if (enabled) 1f else disabledAlpha,
-        boxModifier = Modifier
+        modifier = Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
         trailing = trailing,
@@ -453,6 +454,64 @@ fun PickerField(
     }
 }
 
+/** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
+internal const val DISABLED_FIELD_ALPHA = 0.6f
+
+/**
+ * The account and category fields of the record and recurring rule forms: a [PickerField] with the arrow (or the
+ * loading spinner) and the frames' dimmed look when the field cannot be used.
+ */
+@Composable
+fun OptionPickerField(
+    label: String,
+    placeholder: String,
+    selectedId: String?,
+    options: List<Pair<String, String>>,
+    enabled: Boolean,
+    error: String?,
+    loading: Boolean,
+    helper: String? = null,
+    helperWarning: Boolean = false,
+    sheetTitle: String? = null,
+    onPick: (String) -> Unit,
+) {
+    PickerField(
+        label = label,
+        placeholder = placeholder,
+        selectedId = selectedId,
+        options = options,
+        enabled = enabled,
+        error = error,
+        showArrow = true,
+        loading = loading,
+        helper = helper,
+        helperWarning = helperWarning,
+        disabledAlpha = DISABLED_FIELD_ALPHA,
+        sheetTitle = sheetTitle,
+        onPick = onPick,
+    )
+}
+
+/** The type options of the record and recurring rule forms. */
+internal val TRANSACTION_TYPE_OPTIONS = listOf(
+    TransactionType.EXPENSE to "支出",
+    TransactionType.INCOME to "收入",
+    TransactionType.TRANSFER to "轉帳",
+)
+
+/**
+ * The bottom row of the form pages: 刪除 (outlined in danger; drawn only when [onDelete] is set), 取消 (outlined) and
+ * 儲存 (filled; off while [saveEnabled] is false).
+ */
+@Composable
+fun FormButtonRow(onCancel: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
+        FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
+        Button(enabled = saveEnabled, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
+    }
+}
+
 /** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -559,9 +618,12 @@ fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @
     }
 }
 
-/** The discard changes dialog (size S): the cancel as a text button, the confirm as the primary button. */
+/**
+ * The discard changes dialog of the form pages (size S): the cancel as a text button, the confirm as the primary
+ * button, and the texts as parameters. The stage-1 account page uses [DiscardDialog] (an alert dialog with fixed text).
+ */
 @Composable
-fun DiscardChangesDialog(
+fun FormDiscardDialog(
     title: String,
     body: String,
     cancelLabel: String,

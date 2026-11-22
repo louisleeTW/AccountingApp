@@ -20,7 +20,7 @@ import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.DeleteDialogView
 import com.accountingapp.presentation.FieldLook
 import com.accountingapp.presentation.MinimumDialogView
-import com.accountingapp.presentation.OptionsLoad
+import com.accountingapp.presentation.LoadState
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.RecordCancelResult
 import com.accountingapp.presentation.RecordFormModel
@@ -29,7 +29,7 @@ import com.accountingapp.presentation.RecordOption
 import com.accountingapp.presentation.RecordOptionsRead
 import com.accountingapp.presentation.RecordRead
 import com.accountingapp.presentation.RecordSaveRequest
-import com.accountingapp.presentation.RecurringLink
+import com.accountingapp.presentation.FormLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,7 +89,7 @@ fun TransactionFormScreen(
     app: AppContainer,
     editId: String?,
     onDone: (String?, Boolean) -> Unit,
-    onLink: (RecurringLink) -> Unit,
+    onLink: (FormLink) -> Unit,
 ) {
     var model by remember { mutableStateOf<RecordFormModel?>(null) }
     var view by remember { mutableStateOf<RecordFormView?>(null) }
@@ -113,7 +113,7 @@ fun TransactionFormScreen(
             }
             changed()
         }
-        if (m.needsOptionsRead && m.state.recordLoad == OptionsLoad.READY) {
+        if (m.needsOptionsRead && m.state.recordLoad == LoadState.READY) {
             val read = try {
                 app.db { m.readOptions() }
             } catch (e: Exception) {
@@ -221,7 +221,7 @@ fun TransactionFormScreen(
                         }
                     }
                 }
-                RecordButtonRow(showsDelete = false, canSave = false, onDelete = {}, onCancel = ::cancel, onSave = {})
+                FormButtonRow(onCancel = ::cancel, saveEnabled = false, onSave = {})
             } else {
                 RecordFormFields(
                     m,
@@ -231,12 +231,11 @@ fun TransactionFormScreen(
                     onRetry = { retry(m) },
                     onLink = { link -> link?.let(onLink) },
                 )
-                RecordButtonRow(
-                    showsDelete = v.showsDelete,
-                    canSave = v.canSave,
-                    onDelete = { if (m.tapDelete()) changed() },
+                FormButtonRow(
                     onCancel = ::cancel,
+                    saveEnabled = v.canSave,
                     onSave = ::save,
+                    onDelete = if (v.showsDelete) ({ if (m.tapDelete()) changed() }) else null,
                 )
             }
         }
@@ -244,7 +243,7 @@ fun TransactionFormScreen(
     }
     if (m != null && v != null) {
         if (v.discardDialogOpen) {
-            DiscardChangesDialog(
+            FormDiscardDialog(
                 title = RecordFormModel.DISCARD_TITLE,
                 body = RecordFormModel.DISCARD_BODY,
                 cancelLabel = RecordFormModel.DISCARD_CANCEL_LABEL,
@@ -276,16 +275,6 @@ private fun RecurringMark() {
     }
 }
 
-/** The bottom row: 刪除 (an edit only, outlined in danger), 取消 (outlined) and 儲存 (filled; off while [canSave] is false). */
-@Composable
-private fun RecordButtonRow(showsDelete: Boolean, canSave: Boolean, onDelete: () -> Unit, onCancel: () -> Unit, onSave: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-        if (showsDelete) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
-        FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-        Button(enabled = canSave, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
-    }
-}
-
 /** The fields of the form in the order of the frames. They draw [view]; every edit goes to [m], then [onChange] runs. */
 @Composable
 private fun RecordFormFields(
@@ -294,7 +283,7 @@ private fun RecordFormFields(
     modifier: Modifier,
     onChange: () -> Unit,
     onRetry: () -> Unit,
-    onLink: (RecurringLink?) -> Unit,
+    onLink: (FormLink?) -> Unit,
 ) {
     val form = view.form
     fun edit(block: () -> Unit) {
@@ -308,7 +297,7 @@ private fun RecordFormFields(
         view.banner?.let { banner -> MessageBanner(banner.text, banner.retryLabel, onRetry) }
         RadioOptions(
             label = view.typeLabel,
-            options = listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳"),
+            options = TRANSACTION_TYPE_OPTIONS,
             selected = form.type,
             enabled = view.typeEnabled && !busy,
             onSelect = { type -> edit { m.setType(type) } },
@@ -383,7 +372,7 @@ private fun RecordFormFields(
     }
 }
 
-/** The account and category fields: they show the arrow or the loading spinner and the frames' dimmed look. */
+/** The account and category fields of the record form: [look] sets whether the field is usable or shows the loading spinner. */
 @Composable
 private fun RecordOptionPicker(
     label: String,
@@ -395,23 +384,18 @@ private fun RecordOptionPicker(
     sheetTitle: String,
     onPick: (String) -> Unit,
 ) {
-    PickerField(
+    OptionPickerField(
         label = label,
         placeholder = placeholder,
         selectedId = selectedId,
         options = options,
         enabled = look == FieldLook.Normal,
         error = error,
-        showArrow = true,
         loading = look == FieldLook.Loading,
-        disabledAlpha = DISABLED_FIELD_ALPHA,
         sheetTitle = sheetTitle,
         onPick = onPick,
     )
 }
-
-/** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
-private const val DISABLED_FIELD_ALPHA = 0.6f
 
 /** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
 @Composable
