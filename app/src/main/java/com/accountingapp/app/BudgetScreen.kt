@@ -73,7 +73,7 @@ private fun startState() = BudgetPageState(
 )
 
 @Composable
-fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onDialogChange: (Boolean) -> Unit = {}) {
+fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit) {
     var model by remember { mutableStateOf<BudgetPageModel?>(null) }
     var state by remember { mutableStateOf(startState()) }
     var dialogState by remember { mutableStateOf<BudgetDialogState?>(null) }
@@ -212,7 +212,6 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
         }
     }
 
-    ReportDialogOpen(dialogState != null, onDialogChange)
     dialogState?.let { shown ->
         BudgetDialogView(
             dialogState = shown,

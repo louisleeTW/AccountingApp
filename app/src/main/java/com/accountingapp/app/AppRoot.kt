@@ -170,7 +170,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                         app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                     ) { pendingCategoryAdd = null }
                     Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
-                    Tab.Budget -> BudgetScreen(app, reload, ::say, ::dialogChanged)
+                    Tab.Budget -> BudgetScreen(app, reload, ::say)
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                 is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
