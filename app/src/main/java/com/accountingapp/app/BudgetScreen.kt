@@ -21,6 +21,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import com.accountingapp.app.theme.TealFinanceBudgetLoadingCard
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.presentation.rethrowCancellation
@@ -347,6 +349,7 @@ private fun BudgetDialogView(
             OutlinedButton(
                 enabled = !saving,
                 onClick = onUnlimited,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(MaterialTheme.colorScheme)),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))

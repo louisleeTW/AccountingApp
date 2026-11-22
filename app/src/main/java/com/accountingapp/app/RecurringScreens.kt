@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
+import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.systemToday
@@ -688,6 +690,7 @@ private fun OptionsErrorBanner(text: String, retryLabel: String, onRetry: () -> 
             onClick = onRetry,
             modifier = Modifier.height(36.dp).widthIn(min = 64.dp),
             shape = TealFinancePillShape,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(MaterialTheme.colorScheme)),
             border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) { Text(retryLabel, style = MaterialTheme.typography.labelLarge) }

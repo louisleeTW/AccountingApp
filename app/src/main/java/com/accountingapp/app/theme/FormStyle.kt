@@ -30,6 +30,13 @@ const val TEAL_FINANCE_DISABLED_ROW_ALPHA = 0.5f
 /** Opacity of the disabled type row of the record edit form (frame nodes 36:725, 36:792). */
 const val TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA = 0.6f
 
+/**
+ * Label of an outlined button (取消 of a form, 不設限, 重試, and 刪除 with [danger]): the accent colour, as every frame draws
+ * it (for example 19:377 不設限 and 49:1555 重試, text #00796b). The default of Material 3 1.4.0 is `onSurfaceVariant`
+ * (`OutlinedButtonTokens.LabelTextColor`), the muted colour, so every outlined button passes this colour.
+ */
+fun tealFinanceOutlinedButtonLabelColor(scheme: ColorScheme, danger: Boolean = false): Color = if (danger) scheme.error else scheme.primary
+
 /** Circle, dot and label of a disabled type radio of the account edit form: the `muted` color (frame nodes 24:982 to 24:984). */
 fun tealFinanceDisabledRadioColor(scheme: ColorScheme): Color = tealFinanceSecondaryTextColor(scheme)
 

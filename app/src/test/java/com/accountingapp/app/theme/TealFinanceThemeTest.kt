@@ -561,4 +561,27 @@ class TealFinanceThemeTest {
         assertEquals(16.dp, TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING)
         assertEquals(40.dp, TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT)
     }
+
+    // Outlined buttons (QA round 4, part D)
+
+    @Test
+    fun theLabelOfAnOutlinedButtonIsTheAccentColorInEachThemeAndNotTheMutedColorOfMaterial() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.primary, tealFinanceOutlinedButtonLabelColor(scheme))
+            assertTrue(tealFinanceOutlinedButtonLabelColor(scheme) != scheme.onSurfaceVariant)
+        }
+        assertEquals(Color(0xFF00796B), tealFinanceOutlinedButtonLabelColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF4FD8C4), tealFinanceOutlinedButtonLabelColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun theLabelOfADangerOutlinedButtonIsTheDangerColorInEachTheme() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.error, tealFinanceOutlinedButtonLabelColor(scheme, danger = true))
+        }
+    }
 }

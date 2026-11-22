@@ -100,6 +100,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
 import com.accountingapp.app.theme.TealFinanceSheetShape
 import com.accountingapp.app.theme.tealFinanceDialogButtonColors
+import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceOverlayScrimColor
 import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.app.theme.tealFinanceSheetHandleColor
@@ -690,12 +691,11 @@ fun FormOutlinedButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val tone = if (danger) scheme.error else scheme.primary
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = tone),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(scheme, danger)),
         border = BorderStroke(1.dp, if (danger) scheme.error else tealFinanceFieldOutlineColor(scheme)),
         content = content,
     )
