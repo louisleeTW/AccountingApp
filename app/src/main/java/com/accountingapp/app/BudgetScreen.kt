@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -129,7 +130,7 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
 
     // A new reload key after the first composition is a catch-up that generated records (or a tap on the tab): the used
     // amounts are read again. An open dialog keeps its input (the model refuses), and a running action is not disturbed.
-    var seenReloadKey by remember { mutableStateOf(reloadKey) }
+    var seenReloadKey by remember { mutableIntStateOf(reloadKey) }
     LaunchedEffect(reloadKey) {
         if (reloadKey == seenReloadKey) return@LaunchedEffect
         seenReloadKey = reloadKey
