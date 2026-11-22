@@ -805,4 +805,91 @@ class TealFinanceThemeTest {
     fun theSectionLabelOfTheHomePageIs17High() {
         assertEquals(17.dp, TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT)
     }
+
+    // Layout values of the recurring rule list, the recurring rule form and their dialogs (QA round 4, part E3).
+
+    @Test
+    fun theNoteFieldOfTheRecurringRuleFormIsAOneLineFieldOf60WhileTheRecordFormKeepsItsNoteBoxOf96() {
+        assertEquals(60.dp, tealFinanceTextFieldMinHeight(singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE))
+        assertEquals(96.dp, tealFinanceTextFieldMinHeight(singleLine = false))
+        assertEquals(tealFinanceFieldBoxHeight(hasError = false), tealFinanceTextFieldMinHeight(singleLine = true))
+    }
+
+    @Test
+    fun aRuleCardOfTheRecurringListIs178HighAndAddsOnlyTheExtraNoteLines() {
+        assertEquals(178.dp, tealFinanceRuleCardHeight(noteLines = 1, hasReasons = false))
+        assertEquals(193.dp, tealFinanceRuleCardHeight(noteLines = 2, hasReasons = true))
+        assertEquals(13.dp, TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL)
+        assertEquals(27.dp, TEAL_FINANCE_RULE_TITLE_ROW)
+        assertEquals(21.dp, TEAL_FINANCE_RULE_VALUE_ROW)
+        assertEquals(4.dp, TEAL_FINANCE_RULE_ROW_GAP)
+    }
+
+    @Test
+    fun theTitleRowOfARuleCardIs27HighWithTheTypeAt24AndTheAmountAt27() {
+        assertEquals(TEAL_FINANCE_RULE_TITLE_ROW, maxOf(TEAL_FINANCE_RULE_TYPE_LINE, TEAL_FINANCE_RULE_AMOUNT_LINE, TEAL_FINANCE_RULE_CHIP_LINE + TEAL_FINANCE_RULE_CHIP_PADDING_VERTICAL * 2))
+        assertEquals(24.dp, TEAL_FINANCE_RULE_TYPE_LINE)
+        assertEquals(TealFinanceTypography.titleSmall.lineHeight, TEAL_FINANCE_RULE_TYPE_LINE.value.sp)
+        assertEquals(27.dp, TEAL_FINANCE_RULE_AMOUNT_LINE)
+        assertEquals(TealFinanceTypography.titleMedium.lineHeight, TEAL_FINANCE_RULE_AMOUNT_LINE.value.sp)
+    }
+
+    @Test
+    fun theStatusChipOfARuleCardIs54By24() {
+        // Three characters of 12sp are 36 wide; the line is 18 high.
+        assertEquals(54.dp, 36.dp + TEAL_FINANCE_RULE_CHIP_PADDING_HORIZONTAL * 2)
+        assertEquals(24.dp, TEAL_FINANCE_RULE_CHIP_LINE + TEAL_FINANCE_RULE_CHIP_PADDING_VERTICAL * 2)
+        assertEquals(TealFinanceTypography.labelMedium.lineHeight, TEAL_FINANCE_RULE_CHIP_LINE.value.sp)
+    }
+
+    @Test
+    fun everyValueRowOfARuleCardIs21HighForAnyTextAndTheLabelLineIs18() {
+        assertEquals(TealFinanceTypography.bodyMedium.lineHeight, TEAL_FINANCE_RULE_VALUE_ROW.value.sp)
+        assertEquals(TealFinanceTypography.bodySmall.lineHeight, TEAL_FINANCE_RULE_LABEL_LINE.value.sp)
+        assertEquals(18.dp, TEAL_FINANCE_RULE_LABEL_LINE)
+        assertEquals(21.dp, tealFinanceRuleNoteLine(hasReasons = false))
+    }
+
+    @Test
+    fun theReasonLinesOfARuleCardAre12spWithLines18HighAndThePlaceholderIs14spWithALine21High() {
+        assertEquals(18.dp, tealFinanceRuleNoteLine(hasReasons = true))
+        assertEquals(TealFinanceTypography.bodySmall, tealFinanceRuleNoteTextStyle(TealFinanceTypography, hasReasons = true))
+        assertEquals(TealFinanceTypography.bodyMedium, tealFinanceRuleNoteTextStyle(TealFinanceTypography, hasReasons = false))
+        assertEquals(36.dp, tealFinanceRuleNoteRowHeight(noteLines = 2, hasReasons = true))
+        assertEquals(21.dp, tealFinanceRuleNoteRowHeight(noteLines = 1, hasReasons = true))
+        assertEquals(21.dp, tealFinanceRuleNoteRowHeight(noteLines = 1, hasReasons = false))
+    }
+
+    @Test
+    fun theButtonsOfTheRecurringDialogsAre60By40AndTheOtherDialogsKeepTheirOwnWidths() {
+        val recurring = TEAL_FINANCE_RECURRING_DIALOG_BUTTONS
+        // Two characters of 14sp are 28 wide.
+        assertEquals(60.dp, recurring.cancelWidth(textWidth = 28.dp))
+        assertEquals(60.dp, recurring.confirmWidth(textWidth = 28.dp))
+        assertEquals(16.dp, recurring.cancelPadding)
+        assertEquals(16.dp, recurring.confirmPadding)
+        // Their own frame, as before: 取消 52 and 確認 76.
+        val standard = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
+        assertEquals(52.dp, standard.cancelWidth(textWidth = 28.dp))
+        assertEquals(76.dp, standard.confirmWidth(textWidth = 28.dp))
+        // The right edge of the row and the gap: 取消 starts at 136 and 確認 at 204 of the 264 wide row (frames 40:697, 40:699).
+        val row = 264.dp
+        assertEquals(204.dp, row - recurring.confirmWidth(28.dp))
+        assertEquals(136.dp, row - recurring.confirmWidth(28.dp) - TEAL_FINANCE_DIALOG_BUTTON_GAP - recurring.cancelWidth(28.dp))
+    }
+
+    @Test
+    fun theRecurringDeleteDialogIs198HighWithATwoLineBodyAndTheDiscardDialogIs174High() {
+        assertEquals(198.dp, tealFinanceDialogHeight(bodyLines = 2))
+        assertEquals(174.dp, tealFinanceDialogHeight(bodyLines = 1))
+        assertEquals(16.dp, TEAL_FINANCE_DIALOG_GAP)
+        assertEquals(24.dp, TEAL_FINANCE_DIALOG_PADDING)
+    }
+
+    @Test
+    fun theEmptyMessageCardOfTheRecurringListIs71HighWithTheTextLine25BelowTheTopAndTheOtherCardsKeepTheirPadding() {
+        assertEquals(25.dp, TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL)
+        assertEquals(71.dp, TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_RULE_VALUE_ROW)
+        assertEquals(32.dp, TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL)
+    }
 }

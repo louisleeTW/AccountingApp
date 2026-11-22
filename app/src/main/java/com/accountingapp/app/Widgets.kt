@@ -86,7 +86,6 @@ import androidx.compose.ui.text.TextStyle
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.SavingLayerStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_TITLE_LINE
@@ -95,7 +94,11 @@ import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_VALUE_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_PADDING
+import com.accountingapp.app.theme.DialogButtonSize
+import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceTextFieldMinHeight
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.tealFinanceFieldTextInset
 import com.accountingapp.app.theme.DialogKind
@@ -274,7 +277,7 @@ fun FormTextField(
                 helper = helper,
                 helperWarning = false,
                 focused = focused,
-                minHeight = if (singleLine) FIELD_MIN_HEIGHT else MULTILINE_FIELD_MIN_HEIGHT,
+                minHeight = tealFinanceTextFieldMinHeight(singleLine),
                 shape = shape,
                 alpha = 1f,
                 counter = counter,
@@ -293,7 +296,6 @@ fun FormTextField(
 }
 
 private val FIELD_MIN_HEIGHT = 60.dp
-private val MULTILINE_FIELD_MIN_HEIGHT = 96.dp
 
 /**
  * Draws [display] for an empty value, in [color] when it is given (a placeholder). The cursor stays at the start, and
@@ -798,14 +800,16 @@ fun FormDiscardDialog(
     confirmLabel: String,
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
+    /** Widths of the two buttons; the frame of each form gives its own. */
+    buttons: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
 ) {
     DialogFrame(
         title = title,
         saving = false,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton(cancelLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onCancel)
-            DialogConfirmButton(confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm)
+            DialogCancelButton(cancelLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onCancel, buttons)
+            DialogConfirmButton(confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, buttons)
         },
     ) {
         Text(body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
@@ -1038,24 +1042,38 @@ fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
  * the dialog gives the colours of that state ([busyButtonStyle]).
  */
 @Composable
-fun DialogCancelButton(label: String, look: DialogButtonLook, kind: DialogKind, onClick: () -> Unit) {
+fun DialogCancelButton(
+    label: String,
+    look: DialogButtonLook,
+    kind: DialogKind,
+    onClick: () -> Unit,
+    size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+) {
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     TextButton(
         onClick = { if (look.takesTap) onClick() },
-        // 52 wide (frame 24:710); the Material default minimum width is 58.
-        modifier = Modifier.alpha(colors.alpha).widthIn(min = TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH),
+        // 52 wide in the account dialogs (frame 24:710), 60 in the recurring rule dialogs (frame 40:697); the Material default minimum width is 58.
+        modifier = Modifier.alpha(colors.alpha).widthIn(min = size.cancelMinWidth),
         colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
+        contentPadding = PaddingValues(horizontal = size.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
     ) { Text(label) }
 }
 
 /** 確認 of a dialog; see [DialogCancelButton]. */
 @Composable
-fun DialogConfirmButton(label: String, look: DialogButtonLook, kind: DialogKind, onClick: () -> Unit) {
+fun DialogConfirmButton(
+    label: String,
+    look: DialogButtonLook,
+    kind: DialogKind,
+    onClick: () -> Unit,
+    size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+) {
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     Button(
         onClick = { if (look.takesTap) onClick() },
-        modifier = Modifier.alpha(colors.alpha),
+        modifier = Modifier.alpha(colors.alpha).widthIn(min = size.confirmMinWidth),
         colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
+        contentPadding = PaddingValues(horizontal = size.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
     ) { Text(label) }
 }
 
@@ -1064,9 +1082,15 @@ fun SecondaryText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
 }
 
-/** A card that holds a loading indicator or a message in place of a list. */
+/**
+ * A card that holds a loading indicator or a message in place of a list. [verticalPadding] is the space above and below the
+ * content (the border included); each list frame gives its own.
+ */
 @Composable
-fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
+fun TableMessageCard(
+    verticalPadding: Dp = TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -1074,7 +1098,7 @@ fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(vertical = 32.dp),
+            Modifier.fillMaxWidth().padding(vertical = verticalPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             content = content,

@@ -151,3 +151,85 @@ fun tealFinanceDialogBodyTextStyle(typography: Typography): TextStyle =
 
 /** Section label 帳戶 of the home page: 17 high (the frame line box of automatic height). */
 val TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT: Dp = 17.dp
+
+// Recurring rule list, recurring rule form and their dialogs (QA round 4, part E3).
+
+/** The note field of the recurring rule form is a one line field of 60 like the other fields (frames 40:1272, 40:1326, 49:1613); the record form draws 96 (frame 52:263). */
+const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = true
+
+/** The multi line text box of the record form note (frame 52:263). */
+val TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT: Dp = 96.dp
+
+/** Minimum height of a text field box: 60 for a one line field, 96 for the multi line note box of the record form. */
+fun tealFinanceTextFieldMinHeight(singleLine: Boolean): Dp =
+    if (singleLine) tealFinanceFieldBoxHeight(hasError = false) else TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT
+
+// Rule card (frames 39:14, 40:53): content at x 17, y 13 (the 1 dp border and 12), rows 4 apart.
+
+val TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL: Dp = 13.dp
+val TEAL_FINANCE_RULE_ROW_GAP: Dp = 4.dp
+
+/** Title row 27 (frame 40:55): type text line 24 (40:56), amount line 27 (40:57), chip 24 (40:58), the type and the chip centred in it. */
+val TEAL_FINANCE_RULE_TITLE_ROW: Dp = 27.dp
+val TEAL_FINANCE_RULE_TYPE_LINE: Dp = 24.dp
+val TEAL_FINANCE_RULE_AMOUNT_LINE: Dp = 27.dp
+
+/** Status chip 54 x 24 (frame 40:58): the text line 18 (36 wide) at x 9, y 3, the 1 dp border drawn inside. */
+val TEAL_FINANCE_RULE_CHIP_LINE: Dp = 18.dp
+val TEAL_FINANCE_RULE_CHIP_PADDING_HORIZONTAL: Dp = 9.dp
+val TEAL_FINANCE_RULE_CHIP_PADDING_VERTICAL: Dp = 3.dp
+
+/** Value row 21 high for any text (frames 40:60, 40:63, 40:66, 40:69); the label line is 18 high, at the top of the row (40:61). */
+val TEAL_FINANCE_RULE_VALUE_ROW: Dp = 21.dp
+val TEAL_FINANCE_RULE_LABEL_LINE: Dp = 18.dp
+
+/** Reason lines of the 說明 row are 12 with lines of 18 (frame 40:74: 36 for two lines); the placeholder - is 14 with a line of 21. */
+val TEAL_FINANCE_RULE_REASON_LINE: Dp = 18.dp
+
+fun tealFinanceRuleNoteLine(hasReasons: Boolean): Dp = if (hasReasons) TEAL_FINANCE_RULE_REASON_LINE else TEAL_FINANCE_RULE_VALUE_ROW
+
+fun tealFinanceRuleNoteTextStyle(typography: Typography, hasReasons: Boolean): TextStyle =
+    if (hasReasons) typography.bodySmall else typography.bodyMedium
+
+/** Height of the 說明 row: the lines, and at least the value row of 21. */
+fun tealFinanceRuleNoteRowHeight(noteLines: Int, hasReasons: Boolean): Dp =
+    maxOf(TEAL_FINANCE_RULE_VALUE_ROW, tealFinanceRuleNoteLine(hasReasons) * noteLines)
+
+/** Height of a rule card: 178 with one note line (the placeholder), 193 with two reason lines (frames 39:14, 40:53). */
+fun tealFinanceRuleCardHeight(noteLines: Int, hasReasons: Boolean): Dp =
+    TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_RULE_TITLE_ROW + TEAL_FINANCE_RULE_ROW_GAP +
+        (TEAL_FINANCE_RULE_VALUE_ROW + TEAL_FINANCE_RULE_ROW_GAP) * 4 + tealFinanceRuleNoteRowHeight(noteLines, hasReasons)
+
+// Dialog buttons. The frames of the account dialogs draw 取消 52 and 確認 76; the frames of the recurring rule dialogs (40:697, 40:699,
+// 49:2051, 49:2053) draw both 60 x 40 with horizontal padding 16.
+
+/** Minimum width and horizontal padding of the two buttons of a dialog. */
+class DialogButtonSize(val cancelMinWidth: Dp, val cancelPadding: Dp, val confirmMinWidth: Dp, val confirmPadding: Dp) {
+    /** Width of 取消 for a label of [textWidth]. */
+    fun cancelWidth(textWidth: Dp): Dp = maxOf(cancelMinWidth, textWidth + cancelPadding * 2)
+
+    /** Width of 確認 for a label of [textWidth]. */
+    fun confirmWidth(textWidth: Dp): Dp = maxOf(confirmMinWidth, textWidth + confirmPadding * 2)
+}
+
+/** Material paddings of a text button (12) and a button (24) and the 取消 width of the account dialogs: the dialogs without a frame value of their own. */
+val TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS = DialogButtonSize(
+    cancelMinWidth = TEAL_FINANCE_DIALOG_CANCEL_MIN_WIDTH,
+    cancelPadding = 12.dp,
+    confirmMinWidth = 0.dp,
+    confirmPadding = 24.dp,
+)
+
+/** Both buttons of the recurring rule dialogs: 60 wide, padding 16 (frames 40:697, 40:699, 49:2051, 49:2053). */
+val TEAL_FINANCE_RECURRING_DIALOG_BUTTONS = DialogButtonSize(
+    cancelMinWidth = 60.dp,
+    cancelPadding = 16.dp,
+    confirmMinWidth = 60.dp,
+    confirmPadding = 16.dp,
+)
+
+/** Empty message card of the recurring list: 71 high, the text line 21 at 25 below the card top (frame 40:27); 24 and the 1 dp border. */
+val TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL: Dp = 25.dp
+
+/** Vertical padding of the message card of the other lists (32, no frame value read). */
+val TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL: Dp = 32.dp

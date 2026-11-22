@@ -43,8 +43,28 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.DisabledSaveStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_AMOUNT_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_CHIP_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_CHIP_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_CHIP_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_ROW_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TITLE_ROW
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TYPE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RULE_VALUE_ROW
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import com.accountingapp.app.theme.tealFinanceRuleNoteLine
+import com.accountingapp.app.theme.tealFinanceRuleNoteTextStyle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.TextStyle
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
@@ -267,7 +287,17 @@ private fun RuleList(
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         when {
             state.loading -> item { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
-            emptyText != null -> item { TableMessageCard { Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) } }
+            emptyText != null -> item {
+                // 71 high, the text line 21 at 25 below the card top (frame 40:27).
+                TableMessageCard(TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL) {
+                    Text(
+                        emptyText,
+                        Modifier.lineBox(TEAL_FINANCE_RULE_VALUE_ROW),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                    )
+                }
+            }
             else -> items(state.rows, key = { it.id }) { row ->
                 RuleCard(
                     row = row,
@@ -285,7 +315,10 @@ private fun RuleList(
     }
 }
 
-/** One rule: type, amount and state as the title, the details as rows, the action icons on the right. */
+/**
+ * One rule: type, amount and state as the title, the details as rows, the action icons on the right. The card is 178 high
+ * (193 with two reason lines): padding 13, title row 27, rows of 21 and 4 apart (frame nodes 39:14, 40:53, 40:55 to 40:74).
+ */
 @Composable
 private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
@@ -295,12 +328,16 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Text(row.typeText, style = MaterialTheme.typography.titleSmall)
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL, bottom = TEAL_FINANCE_RULE_CARD_PADDING_VERTICAL),
+            Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_RULE_ROW_GAP)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_RULE_TITLE_ROW), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    Text(row.typeText, Modifier.lineBox(TEAL_FINANCE_RULE_TYPE_LINE), style = MaterialTheme.typography.titleSmall)
                     Text(
                         row.amountText,
+                        Modifier.lineBox(TEAL_FINANCE_RULE_AMOUNT_LINE),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = tealFinanceAmountColor(row.type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
@@ -313,8 +350,14 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
                 DetailRow("起始日") { DetailText(row.startDateText) }
                 DetailRow("說明") {
                     Column(Modifier.fillMaxWidth()) {
+                        // Reason lines are 12 with lines of 18 (frame 40:74); the placeholder - is 14 with a line of 21.
                         row.reasonLines.forEach {
-                            DetailText(it, color = if (row.hasReasons) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.onSurface)
+                            DetailText(
+                                it,
+                                color = if (row.hasReasons) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.onSurface,
+                                style = tealFinanceRuleNoteTextStyle(MaterialTheme.typography, row.hasReasons),
+                                line = tealFinanceRuleNoteLine(row.hasReasons),
+                            )
                         }
                     }
                 }
@@ -350,7 +393,15 @@ private fun StateTag(text: String, color: Color) {
         color = Color.Transparent,
         border = BorderStroke(1.dp, color),
     ) {
-        Text(text, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelMedium, color = color)
+        // 54 x 24: the text line 18 with 9 and 3 around it (frame 40:58).
+        Text(
+            text,
+            Modifier
+                .padding(horizontal = TEAL_FINANCE_RULE_CHIP_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_RULE_CHIP_PADDING_VERTICAL)
+                .lineBox(TEAL_FINANCE_RULE_CHIP_LINE),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+        )
     }
 }
 
@@ -359,19 +410,27 @@ private fun DetailRow(label: String, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(
             label,
-            Modifier.width(48.dp),
+            Modifier.width(48.dp).lineBox(TEAL_FINANCE_RULE_LABEL_LINE),
             style = MaterialTheme.typography.bodySmall,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
-        Box(Modifier.weight(1f)) { value() }
+        // Every value row is 21 high for any text (frames 40:60 to 40:72).
+        Box(Modifier.weight(1f).heightIn(min = TEAL_FINANCE_RULE_VALUE_ROW)) { value() }
     }
 }
 
 @Composable
-private fun DetailText(text: String, singleLine: Boolean = false, color: Color = MaterialTheme.colorScheme.onSurface) {
+private fun DetailText(
+    text: String,
+    singleLine: Boolean = false,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    line: Dp = TEAL_FINANCE_RULE_VALUE_ROW,
+) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        Modifier.lineBox(line),
+        style = style,
         color = color,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
         overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
@@ -391,11 +450,12 @@ private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit
         savingLayer = LayerKind.RecurringDeleteDialog,
         onDismiss = onCancel,
         actions = {
-            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecurringRule, onCancel)
-            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecurringRule, onConfirm)
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecurringRule, onCancel, TEAL_FINANCE_RECURRING_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecurringRule, onConfirm, TEAL_FINANCE_RECURRING_DIALOG_BUTTONS)
         },
     ) {
-        Text(dialog.body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        // Every body line is 24 high, so the dialog is 198 high with two lines (frames 40:693, 40:695).
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         dialog.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }
 }
@@ -526,6 +586,7 @@ fun RecurringFormScreen(
                     confirmLabel = RecurringFormModel.DISCARD_CONFIRM_LABEL,
                     onCancel = { m.cancelDiscard(); changed() },
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
+                    buttons = TEAL_FINANCE_RECURRING_DIALOG_BUTTONS,
                 )
             }
         }
@@ -651,7 +712,8 @@ private fun RecurringFormFields(
             label = "備註",
             placeholder = "選填備註",
             error = view.errors[RecurringField.Note],
-            singleLine = false,
+            // One line like the other fields, 60 high (frames 40:1272, 49:1613); a long note scrolls sideways.
+            singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE,
             shape = fieldShape,
         )
     }
