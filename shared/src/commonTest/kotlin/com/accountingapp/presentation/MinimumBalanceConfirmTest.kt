@@ -93,12 +93,13 @@ class MinimumBalanceConfirmTest {
     }
 
     @Test
-    fun loweringAnExpenseAmountRaisesTheBalanceSoItShowsNoDialog() {
+    fun loweringAnExpenseAmountRaisesTheBalanceSoItShowsNoDialogEvenWhenTheAccountStaysBelowTheMinimum() {
         val bank = accounts.create("活存", AccountType.CURRENT, 2_000, minimumBalance = 1_000)
         transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 1_500, accountId = bank.id, categoryId = food.id))
         val id = transactionRepo.getAll().single().id
 
-        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), model.save(expense(bank.id, "1000"), id))
+        // The balance goes from 500 to 800: it rises and is still below the minimum of 1,000.
+        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), model.save(expense(bank.id, "1200"), id))
     }
 
     @Test
@@ -199,13 +200,24 @@ class MinimumBalanceConfirmTest {
     }
 
     @Test
-    fun theArchivedAccountAndDisabledCategoryChecksComeBeforeTheDialog() {
+    fun theArchivedAccountCheckComesBeforeTheDialog() {
         val bank = accounts.create("活存", AccountType.CURRENT, 1_200, minimumBalance = 1_000)
         accounts.archive(bank.id)
 
         val outcome = model.save(expense(bank.id, "400"), null)
 
         assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(活存)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+    }
+
+    @Test
+    fun theDisabledCategoryCheckComesBeforeTheDialog() {
+        val bank = accounts.create("活存", AccountType.CURRENT, 1_200, minimumBalance = 1_000)
+        categories.disable(food.id)
+
+        val outcome = model.save(expense(bank.id, "400"), null)
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，分類(餐飲)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertTrue(transactionRepo.getAll().isEmpty())
     }
 
     @Test

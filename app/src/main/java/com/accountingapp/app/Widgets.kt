@@ -3,6 +3,8 @@ package com.accountingapp.app
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
@@ -330,6 +332,8 @@ fun DateField(
     disabledTitle: String? = null,
     disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
     shape: Shape = MaterialTheme.shapes.small,
+    /** The picker opens in a bottom sheet (the narrow layout of the record form) instead of a centred dialog. */
+    asSheet: Boolean = false,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -354,16 +358,34 @@ fun DateField(
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onChange(calendarDateFromPickerMillis(it)) }
-                    picking = false
-                }) { Text("確認") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
-        ) { DatePicker(state = state) }
+        val confirm = {
+            state.selectedDateMillis?.let { onChange(calendarDateFromPickerMillis(it)) }
+            picking = false
+        }
+        if (asSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { picking = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    DatePicker(state = state)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(onClick = { picking = false }) { Text("取消") }
+                        TextButton(onClick = confirm) { Text("確認") }
+                    }
+                }
+            }
+        } else {
+            DatePickerDialog(
+                onDismissRequest = { picking = false },
+                confirmButton = { TextButton(onClick = confirm) { Text("確認") } },
+                dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
+            ) { DatePicker(state = state) }
+        }
     }
 }
 

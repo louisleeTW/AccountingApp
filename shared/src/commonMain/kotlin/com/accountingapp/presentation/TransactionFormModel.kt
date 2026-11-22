@@ -13,8 +13,17 @@ import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
+import com.accountingapp.domain.transaction.toTransaction
 
 enum class FormField { Account, ToAccount, Category }
+
+/** The accounts a form lists: the active ones and those in [keep], by name ascending (收支紀錄.md 可選的帳戶與分類). */
+private fun List<Account>.selectableAccounts(keep: Set<String>): List<Account> =
+    filter { !it.archived || it.id in keep }.sortedBy { it.name.lowercase() }
+
+/** The categories a form lists: the enabled ones and [keep], in creation order, not grouped (收支紀錄.md 可選的帳戶與分類). */
+private fun List<Category>.selectableCategories(keep: String?): List<Category> =
+    filter { it.enabled || it.id == keep }.sortedBy { it.createdOrder }
 
 /** What the user typed and picked in the record form. [accountId] is the source account of a transfer. */
 data class TransactionForm(
@@ -74,7 +83,7 @@ class TransactionFormModel(
 ) {
     /** Active accounts, plus the accounts in [keep] (an edited record may keep its archived account). */
     fun accountOptions(keep: Set<String> = emptySet()): List<Account> =
-        accounts.list(includeArchived = true).filter { !it.archived || it.id in keep }
+        accounts.list(includeArchived = true).selectableAccounts(keep)
 
     fun toAccountOptions(form: TransactionForm, keep: Set<String> = emptySet()): List<Account> =
         accountOptions(keep).filter { it.id != form.accountId }
@@ -85,7 +94,7 @@ class TransactionFormModel(
             TransactionType.INCOME -> CategoryType.INCOME
             TransactionType.TRANSFER -> return emptyList()
         }
-        return categories.list(categoryType).filter { it.enabled || it.id == keep }
+        return categories.list(categoryType).selectableCategories(keep)
     }
 
     fun switchType(form: TransactionForm, type: TransactionType) =
@@ -156,18 +165,7 @@ class TransactionFormModel(
     }
 
     private fun minimumBalanceLines(draft: TransactionDraft, original: Transaction?, editingId: String?): List<MinimumBalanceLine> {
-        val transfer = draft.type == TransactionType.TRANSFER
-        val replacement = Transaction(
-            id = editingId.orEmpty(),
-            type = draft.type,
-            date = draft.date,
-            amount = draft.amount,
-            accountId = requireNotNull(draft.accountId),
-            toAccountId = draft.toAccountId.takeIf { transfer },
-            categoryId = draft.categoryId.takeIf { !transfer },
-            note = draft.note,
-            createdOrder = original?.createdOrder ?: 0,
-        )
+        val replacement = draft.toTransaction(id = editingId.orEmpty(), createdOrder = original?.createdOrder ?: 0)
         return balances.minimumBalanceBreaches(original, replacement).map {
             MinimumBalanceLine(
                 accountName = it.account.name,
@@ -501,7 +499,7 @@ class RecordFormModel(
 
     /** The active accounts, and the archived accounts that the edited record already uses. Sorted by name. */
     private val accountOptions: List<RecordOption>
-        get() = snapshot?.accounts.orEmpty().filter { !it.archived || it.id in ownAccountIds }.map { RecordOption(it.id, it.name) }
+        get() = snapshot?.accounts.orEmpty().selectableAccounts(ownAccountIds).map { RecordOption(it.id, it.name) }
 
     private val toAccountOptions: List<RecordOption> get() = accountOptions.filter { it.id != state.form.accountId }
 
@@ -513,7 +511,7 @@ class RecordFormModel(
                 TransactionType.INCOME -> snapshot?.incomeCategories
                 TransactionType.TRANSFER -> null
             }.orEmpty()
-            return all.filter { it.enabled || it.id == original?.categoryId }.map { RecordOption(it.id, it.name) }
+            return all.selectableCategories(original?.categoryId).map { RecordOption(it.id, it.name) }
         }
 
     /** Shown under the account fields when no account can be chosen: none is active (a transfer needs two). */

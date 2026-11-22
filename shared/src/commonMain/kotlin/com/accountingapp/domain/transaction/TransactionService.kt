@@ -92,20 +92,21 @@ class TransactionService(
         if (!category.enabled && categoryId != originalCategoryId) fail(DomainError.CategoryDisabled)
     }
 
-    private fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false) = Transaction(
-        id = id,
-        type = type,
-        date = date,
-        amount = amount,
-        accountId = requireNotNull(accountId),
-        toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER },
-        categoryId = categoryId.takeIf { type != TransactionType.TRANSFER },
-        note = note,
-        createdOrder = createdOrder,
-        recurring = recurring,
-    )
-
     companion object {
         const val MAX_NOTE_LENGTH = 100
     }
 }
+
+/** The record that a draft makes: the target account only for a transfer, the category only for the other types. */
+internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false) = Transaction(
+    id = id,
+    type = type,
+    date = date,
+    amount = amount,
+    accountId = requireNotNull(accountId),
+    toAccountId = toAccountId.takeIf { type == TransactionType.TRANSFER },
+    categoryId = categoryId.takeIf { type != TransactionType.TRANSFER },
+    note = note,
+    createdOrder = createdOrder,
+    recurring = recurring,
+)

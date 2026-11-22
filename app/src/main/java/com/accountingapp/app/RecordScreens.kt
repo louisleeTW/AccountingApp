@@ -113,7 +113,7 @@ fun TransactionFormScreen(
             }
             changed()
         }
-        if (m.needsOptionsRead && !m.needsRecordRead && m.state.recordLoad == OptionsLoad.READY) {
+        if (m.needsOptionsRead && m.state.recordLoad == OptionsLoad.READY) {
             val read = try {
                 app.db { m.readOptions() }
             } catch (e: Exception) {
@@ -122,6 +122,14 @@ fun TransactionFormScreen(
             }
             m.finishOptionsRead(read)
             changed()
+        }
+    }
+
+    /** The click on 重試: what failed is read again. */
+    fun retry(m: RecordFormModel) {
+        if (m.tapRetry()) {
+            changed()
+            scope.launch { load(m) }
         }
     }
 
@@ -205,12 +213,7 @@ fun TransactionFormScreen(
                 Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp)) {
                     val banner = v?.banner
                     if (banner != null && m != null) {
-                        MessageBanner(banner.text, banner.retryLabel) {
-                            if (m.tapRetry()) {
-                                changed()
-                                scope.launch { load(m) }
-                            }
-                        }
+                        MessageBanner(banner.text, banner.retryLabel) { retry(m) }
                     } else {
                         TableMessageCard {
                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -225,12 +228,7 @@ fun TransactionFormScreen(
                     v,
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     onChange = ::changed,
-                    onRetry = {
-                        if (m.tapRetry()) {
-                            changed()
-                            scope.launch { load(m) }
-                        }
-                    },
+                    onRetry = { retry(m) },
                     onLink = { link -> link?.let(onLink) },
                 )
                 RecordButtonRow(
@@ -322,6 +320,7 @@ private fun RecordFormFields(
             onChange = { date -> date?.let { edit { m.setDate(it) } } },
             clearable = false,
             showIcon = true,
+            asSheet = true,
         )
         FormTextField(
             value = form.amountText,
