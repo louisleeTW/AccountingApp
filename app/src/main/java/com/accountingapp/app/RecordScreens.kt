@@ -52,8 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import com.accountingapp.presentation.HomeAccount
 import com.accountingapp.presentation.HomeBody
-import com.accountingapp.presentation.acceptsHomeRefresh
-import com.accountingapp.presentation.homeView
+import com.accountingapp.presentation.HomePageModel
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -77,7 +76,6 @@ import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.DeleteOutcome
 import com.accountingapp.presentation.HomeModel
-import com.accountingapp.presentation.HomeState
 import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.MonthlyViewModel
@@ -473,7 +471,7 @@ private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, o
  * The home page, drawn like the `stage-2 ` frames of 首頁總覽: top bar with the 週期紀錄 button, total assets card,
  * 新增紀錄 button, and the account area. Everything that decides what the account area shows comes from [homeView]
  * (`:shared`); the Compose state that holds each value is listed here:
- * - [state] (last loaded [HomeState], an immutable value), [loading], [loadFailed]: the read of the accounts;
+ * - [page] (an immutable [HomePageState] that [HomePageModel] returns: last loaded content, loading, load failure);
  * - [holdLoading] (a parameter, from `CatchUpState.holdsHome` in `AppRoot`): the catch-up of the app start runs;
  * - [reloadKey] (from `AppRoot`): a navigation to home, or a catch-up that generated records, reads again.
  * All of them are read in the body, so a change of any one redraws the page.
@@ -488,36 +486,32 @@ fun HomeScreen(
     onAddRecord: () -> Unit,
     onOpenRecurring: () -> Unit,
 ) {
-    var state by remember { mutableStateOf<HomeState?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var loadFailed by remember { mutableStateOf(false) }
+    val pageModel = remember { HomePageModel() }
+    var page by remember { mutableStateOf(pageModel.state) }
     var pulled by remember { mutableStateOf(false) }
     var refreshKey by remember { mutableIntStateOf(0) }
 
     // While the catch-up of the app start runs the page does not read: the balances would be those before the catch-up.
     // When it ends, holdLoading changes, and this effect reads once (together with a reload key change, if any).
+    // What a load keeps and which message it gives is decided by [HomePageModel]; this block only stores the result.
     LaunchedEffect(reloadKey, holdLoading, refreshKey) {
         if (holdLoading) return@LaunchedEffect
-        loading = true
-        try {
-            state = app.db { HomeModel(AccountListModel(it.accounts, it.balances)).load() }
-            loadFailed = false
-        } catch (e: Exception) {
-            rethrowCancellation(e)
-            loadFailed = true
-            onMessage(QUERY_FAILED_MESSAGE, true)
+        page = pageModel.beginLoad()
+        val end = app.db { services ->
+            pageModel.load { HomeModel(AccountListModel(services.accounts, services.balances)).load() }
         }
-        loading = false
+        page = end.page
+        end.message?.let { onMessage(it.message, true) }
         pulled = false
     }
 
-    val view = homeView(state, loading, loadFailed, holdLoading)
+    val view = page.view(holdLoading)
     Column(Modifier.fillMaxSize()) {
         PageTopBar("首頁", endContent = { RecurringButton(onOpenRecurring) })
         PullToRefreshBox(
-            isRefreshing = pulled && loading,
+            isRefreshing = pulled && page.loading,
             onRefresh = {
-                if (acceptsHomeRefresh(loading, holdLoading)) {
+                if (page.acceptsRefresh(holdLoading)) {
                     pulled = true
                     refreshKey++
                 }

@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,7 +84,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun RecurringListScreen(
     app: AppContainer,
+    reloadKey: Int,
     onMessage: (String, Boolean) -> Unit,
+    onDialogChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
@@ -129,6 +132,25 @@ fun RecurringListScreen(
             model = m
             state = m.open()
             load(m)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            failed()
+        }
+    }
+
+    // A new reload key after the first composition is a catch-up that generated records: the rows are read again. The
+    // model refuses while the delete dialog is open, an action runs, or a read waits ([RecurringListModel.reloadAfterCatchUp]).
+    var seenReloadKey by remember { mutableIntStateOf(reloadKey) }
+    LaunchedEffect(reloadKey) {
+        if (reloadKey == seenReloadKey) return@LaunchedEffect
+        seenReloadKey = reloadKey
+        val m = model ?: return@LaunchedEffect
+        try {
+            val loading = app.db { m.reloadAfterCatchUp() }
+            if (loading != null) {
+                state = loading
+                load(m)
+            }
         } catch (e: Exception) {
             rethrowCancellation(e)
             failed()
@@ -218,6 +240,7 @@ fun RecurringListScreen(
         }
     }
 
+    ReportDialogOpen(state.deleteDialog != null, onDialogChange)
     state.deleteDialog?.let { dialog ->
         DeleteRuleDialog(
             dialog = dialog,

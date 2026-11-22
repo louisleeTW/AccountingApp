@@ -75,7 +75,14 @@ import kotlinx.coroutines.launch
 
 /** Account list. Layout of the `stage-2 ` frames of account management: top bar, page actions, account cards, archive dialog. */
 @Composable
-fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onAdd: () -> Unit, onEdit: (String) -> Unit) {
+fun AccountListScreen(
+    app: AppContainer,
+    reloadKey: Int,
+    onMessage: (String, Boolean) -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (String) -> Unit,
+    onDialogChange: (Boolean) -> Unit = {},
+) {
     var showArchived by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<AccountListState?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -177,6 +184,7 @@ fun AccountListScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boo
         if (busy && archiving == null) BusyScrim()
     }
 
+    ReportDialogOpen(archiving != null, onDialogChange)
     archiving?.let { row ->
         ArchiveDialog(
             accountName = row.name,

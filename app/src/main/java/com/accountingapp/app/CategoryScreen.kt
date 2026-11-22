@@ -72,7 +72,9 @@ private sealed class CategoryDialog {
 @Composable
 fun CategoryScreen(
     app: AppContainer,
+    reloadKey: Int,
     onMessage: (String, Boolean) -> Unit,
+    onDialogChange: (Boolean) -> Unit,
     /** When set, the add category dialog opens at once on this type (the link 前往新增分類 of the recurring rule form). */
     initialAddType: CategoryType? = null,
     onInitialAddShown: () -> Unit = {},
@@ -91,7 +93,7 @@ fun CategoryScreen(
         if (initialAddType != null) onInitialAddShown()
     }
 
-    LaunchedEffect(type, key) {
+    LaunchedEffect(type, key, reloadKey) {
         loading = true
         try {
             rows = app.db { CategoryListModel(it.categories).load(type) }
@@ -162,6 +164,7 @@ fun CategoryScreen(
         }
     }
 
+    ReportDialogOpen(dialog != null, onDialogChange)
     when (val d = dialog) {
         is CategoryDialog.Add -> NameDialog(
             title = "新增分類",

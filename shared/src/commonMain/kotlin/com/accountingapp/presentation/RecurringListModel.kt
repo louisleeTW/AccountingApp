@@ -171,6 +171,18 @@ class RecurringListModel(
     }
 
     /**
+     * A catch-up generated records: the rows show data that the run may have changed, so the list reads again (call
+     * [load]) and keeps its rows meanwhile. Returns null and starts nothing while the delete dialog is open (it keeps
+     * its input), an action runs, or a read already waits (it reads after the catch-up).
+     */
+    fun reloadAfterCatchUp(): RecurringListState? {
+        if (!acceptsTaps) return null
+        pendingLoad = true
+        pendingMessage = null
+        return state
+    }
+
+    /**
      * The click on `edit`: the form opens when the rule exists, else the list reloads with the error. The result is
      * [RecurringEditResult.Ignored] when the page does not take a tap ([acceptsTaps]).
      */

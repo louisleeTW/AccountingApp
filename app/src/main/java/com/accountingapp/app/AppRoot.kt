@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.presentation.CatchUpReloadHold
 import com.accountingapp.presentation.FormLink
+import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 
@@ -48,6 +50,21 @@ private sealed class Page {
     data class RecurringForm(val editId: String?) : Page()
 }
 
+/** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
+private fun Page.kind(): PageKind = when (this) {
+    is Page.Main -> when (tab) {
+        Tab.Home -> PageKind.Home
+        Tab.Accounts -> PageKind.AccountList
+        Tab.Categories -> PageKind.CategoryList
+        Tab.Month -> PageKind.MonthList
+        Tab.Budget -> PageKind.Budget
+    }
+    is Page.AccountForm -> PageKind.AccountForm
+    is Page.RecordForm -> PageKind.RecordForm
+    Page.RecurringList -> PageKind.RecurringList
+    is Page.RecurringForm -> PageKind.RecurringForm
+}
+
 /**
  * [starts] counts the starts of the activity (`onStart`: the app opens, or returns to the foreground). Each new value asks
  * the [AppContainer.catchUp] coordinator for a catch-up run of the recurring records.
@@ -58,6 +75,9 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     var returnTab by remember { mutableStateOf(Tab.Home) }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
+    // Whether a dialog of the page that is open is open (reported by the page), and the reload that it holds back.
+    var dialogOpen by remember { mutableStateOf(false) }
+    val reloadHold = remember { CatchUpReloadHold() }
     // Set by the link 前往新增分類 of the recurring rule form: the category list opens with the add dialog on this type.
     var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -75,13 +95,19 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     LaunchedEffect(starts) {
         if (starts > 0) app.startCatchUp()
     }
-    // The end of a run: its message on the page that is open, and a reload of the list and overview pages. A run that
-    // ends while no activity exists waits here for the next one. This effect lives as long as this composition.
+    // The end of a run: `catchUpEffect` of `:shared` decides the message and the reload for the page that is open. A run
+    // that ends while no activity exists waits here for the next one. This effect lives as long as this composition.
     LaunchedEffect(Unit) {
         app.catchUp.outcomes.collect { outcome ->
-            outcome.message?.let { say(it, outcome.isError) }
-            if (outcome.reload) reload++
+            val effect = reloadHold.onOutcome(page.kind(), dialogOpen, outcome)
+            effect.message?.let { say(it, effect.isError) }
+            if (effect.reload) reload++
         }
+    }
+    // A dialog that held a reload back closes: the page reads now.
+    fun dialogChanged(open: Boolean) {
+        dialogOpen = open
+        if (reloadHold.onDialogChanged(open)) reload++
     }
     // The links of the record form and of the recurring rule form leave the form without keeping its input.
     fun openLink(link: FormLink) {
@@ -138,15 +164,18 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                         app, reload, ::say,
                         onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
                         onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
+                        onDialogChange = ::dialogChanged,
                     )
-                    Tab.Categories -> CategoryScreen(app, ::say, pendingCategoryAdd) { pendingCategoryAdd = null }
+                    Tab.Categories -> CategoryScreen(
+                        app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
+                    ) { pendingCategoryAdd = null }
                     Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
-                    Tab.Budget -> BudgetScreen(app, reload, ::say)
+                    Tab.Budget -> BudgetScreen(app, reload, ::say, ::dialogChanged)
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                 is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
                 is Page.RecurringList -> RecurringListScreen(
-                    app, ::say,
+                    app, reload, ::say, ::dialogChanged,
                     onBack = { page = Page.Main(Tab.Home); reload++ },
                     onAdd = { page = Page.RecurringForm(null) },
                     onEdit = { page = Page.RecurringForm(it) },

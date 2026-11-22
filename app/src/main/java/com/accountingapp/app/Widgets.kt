@@ -56,6 +56,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -883,4 +885,15 @@ fun AccountNameRow(
         }
         trailing()
     }
+}
+
+/**
+ * Tells the app root whether a dialog of this page is open, so that a catch-up does not reload the page behind it
+ * ([com.accountingapp.presentation.CatchUpReloadHold]). A page that leaves the screen reports its dialog as closed.
+ */
+@Composable
+fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
+    val latest by rememberUpdatedState(onChange)
+    LaunchedEffect(open) { latest(open) }
+    DisposableEffect(Unit) { onDispose { latest(false) } }
 }
