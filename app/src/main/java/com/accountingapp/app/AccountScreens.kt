@@ -53,13 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.presentation.AccountListTable
 import com.accountingapp.presentation.accountListTable
@@ -264,7 +262,7 @@ private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Un
         onDismissRequest = { if (!busy) onCancel() },
         properties = DialogProperties(dismissOnBackPress = !busy, dismissOnClickOutside = !busy, usePlatformDefaultWidth = false),
     ) {
-        (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0.4f)
+        DialogDim()
         Box(
             Modifier
                 .padding(horizontal = 24.dp)
