@@ -468,18 +468,88 @@ class RecordFormModelTest {
 
     @Test
     fun theKeptArchivedAccountAndDisabledCategoryStayInTheirPlaceInTheOrderOfTheSpecification() {
-        val kept = addAccount("A帳戶")
-        addAccount("B帳戶")
-        val first = addExpenseCategory("甲")
-        addExpenseCategory("乙")
-        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, kept.id, categoryId = first.id))
+        addAccount("A帳戶")
+        val kept = addAccount("B帳戶")
+        addAccount("C帳戶")
+        addExpenseCategory("甲")
+        val keptCategory = addExpenseCategory("乙")
+        addExpenseCategory("丙")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, kept.id, categoryId = keptCategory.id))
         accounts.archive(kept.id)
-        categories.disable(first.id)
+        categories.disable(keptCategory.id)
 
         val view = opened(record.id).view()
 
-        assertEquals(listOf("A帳戶", "B帳戶"), view.accountOptions.map { it.label })
-        assertEquals(listOf("甲", "乙"), view.categoryOptions.map { it.label })
+        assertEquals(listOf("A帳戶", "B帳戶", "C帳戶"), view.accountOptions.map { it.label })
+        assertEquals(listOf("甲", "乙", "丙"), view.categoryOptions.map { it.label })
+    }
+
+    @Test
+    fun theArchivedAccountOfAnEditLeavesTheOptionsWhenAnotherAccountIsChosen() {
+        val bank = addAccount("活存")
+        val other = addAccount("現金")
+        val food = addExpenseCategory()
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = food.id))
+        accounts.archive(bank.id)
+        val m = opened(record.id)
+        assertEquals(listOf("活存", "現金"), m.view().accountOptions.map { it.label })
+
+        m.selectAccount(other.id)
+
+        assertEquals(listOf("現金"), m.view().accountOptions.map { it.label })
+        assertEquals(other.id, m.view().form.accountId)
+    }
+
+    @Test
+    fun theArchivedSourceOfATransferEditLeavesBothListsWhenAnotherSourceIsChosen() {
+        val from = addAccount("A帳戶")
+        val to = addAccount("B帳戶")
+        val other = addAccount("C帳戶")
+        val record = transactions.add(TransactionDraft(TransactionType.TRANSFER, today, 5, from.id, to.id))
+        accounts.archive(from.id)
+        accounts.archive(to.id)
+        val m = opened(record.id)
+        assertEquals(listOf("A帳戶", "B帳戶", "C帳戶"), m.view().accountOptions.map { it.label })
+
+        m.selectAccount(other.id)
+
+        assertEquals(listOf("B帳戶", "C帳戶"), m.view().accountOptions.map { it.label })
+        assertEquals(listOf("B帳戶"), m.view().toAccountOptions.map { it.label })
+        assertEquals(to.id, m.view().form.toAccountId)
+    }
+
+    @Test
+    fun theArchivedTargetOfATransferEditLeavesBothListsWhenAnotherTargetIsChosen() {
+        val from = addAccount("A帳戶")
+        val to = addAccount("B帳戶")
+        val other = addAccount("C帳戶")
+        val record = transactions.add(TransactionDraft(TransactionType.TRANSFER, today, 5, from.id, to.id))
+        accounts.archive(from.id)
+        accounts.archive(to.id)
+        val m = opened(record.id)
+        assertEquals(listOf("B帳戶", "C帳戶"), m.view().toAccountOptions.map { it.label })
+
+        m.selectToAccount(other.id)
+
+        assertEquals(listOf("A帳戶", "C帳戶"), m.view().accountOptions.map { it.label })
+        assertEquals(listOf("C帳戶"), m.view().toAccountOptions.map { it.label })
+        assertEquals(from.id, m.view().form.accountId)
+    }
+
+    @Test
+    fun theDisabledCategoryOfAnEditLeavesTheOptionsWhenAnotherCategoryIsChosen() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory("餐飲")
+        val other = addExpenseCategory("交通")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = food.id))
+        categories.disable(food.id)
+        val m = opened(record.id)
+        assertEquals(listOf("餐飲", "交通"), m.view().categoryOptions.map { it.label })
+
+        m.selectCategory(other.id)
+
+        assertEquals(listOf("交通"), m.view().categoryOptions.map { it.label })
+        assertEquals(other.id, m.view().form.categoryId)
     }
 
     @Test

@@ -495,15 +495,17 @@ class RecordFormModel(
 
     private val optionsReady: Boolean get() = state.options == OptionsLoad.READY && state.recordLoad == OptionsLoad.READY
 
-    private val ownAccountIds: Set<String> get() = setOfNotNull(original?.accountId, original?.toAccountId)
+    /** The accounts of the edited record that the form still has chosen: after another choice, the original leaves the options. */
+    private val keptAccountIds: Set<String>
+        get() = setOfNotNull(original?.accountId, original?.toAccountId) intersect setOfNotNull(state.form.accountId, state.form.toAccountId)
 
-    /** The active accounts, and the archived accounts that the edited record already uses. Sorted by name. */
+    /** The active accounts, and the archived accounts that the edited record uses and the form still has chosen. Sorted by name. */
     private val accountOptions: List<RecordOption>
-        get() = snapshot?.accounts.orEmpty().selectableAccounts(ownAccountIds).map { RecordOption(it.id, it.name) }
+        get() = snapshot?.accounts.orEmpty().selectableAccounts(keptAccountIds).map { RecordOption(it.id, it.name) }
 
     private val toAccountOptions: List<RecordOption> get() = accountOptions.filter { it.id != state.form.accountId }
 
-    /** The enabled categories of the type in creation order, and the disabled category that the edited record uses. */
+    /** The enabled categories of the type in creation order, and the disabled category that the edited record uses and the form still has chosen. */
     private val categoryOptions: List<RecordOption>
         get() {
             val all = when (state.form.type) {
@@ -511,7 +513,8 @@ class RecordFormModel(
                 TransactionType.INCOME -> snapshot?.incomeCategories
                 TransactionType.TRANSFER -> null
             }.orEmpty()
-            return all.selectableCategories(original?.categoryId).map { RecordOption(it.id, it.name) }
+            val keep = original?.categoryId?.takeIf { it == state.form.categoryId }
+            return all.selectableCategories(keep).map { RecordOption(it.id, it.name) }
         }
 
     /** Shown under the account fields when no account can be chosen: none is active (a transfer needs two). */
