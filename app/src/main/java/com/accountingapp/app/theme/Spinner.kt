@@ -58,7 +58,7 @@ val TEAL_FINANCE_SPINNER_CAP: StrokeCap = StrokeCap.Butt
 val TEAL_FINANCE_SPINNER_GAP: Dp = 0.dp
 
 /** Spinner in the white circle of the saving mask of the account form (frame node 24:1053). */
-val TEAL_FINANCE_BUSY_SPINNER = SpinnerKind.K1
+val TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER = SpinnerKind.K1
 
 /** Spinner in the white circle of the saving mask of the record form (frame node 36:565). */
 val TEAL_FINANCE_RECORD_BUSY_SPINNER = SpinnerKind.K3

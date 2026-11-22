@@ -108,7 +108,7 @@ import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
 import com.accountingapp.app.theme.tealFinanceSheetScrimColor
 import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.app.theme.DisabledSaveStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING
@@ -1078,7 +1078,7 @@ fun PageTopBar(
 
 /** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
 @Composable
-fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinner: SpinnerKind = TEAL_FINANCE_BUSY_SPINNER) {
+fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinner: SpinnerKind = TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER) {
     Box(
         Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,

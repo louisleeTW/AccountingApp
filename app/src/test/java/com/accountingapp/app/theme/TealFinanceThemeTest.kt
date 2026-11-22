@@ -221,7 +221,7 @@ class TealFinanceThemeTest {
 
     @Test
     fun theSpinnerOfTheSavingMaskIs32dpAndTheRecordFormMaskDraws24dp() {
-        assertEquals(32.dp, TEAL_FINANCE_BUSY_SPINNER.box)
+        assertEquals(32.dp, TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER.box)
         assertEquals(24.dp, TEAL_FINANCE_RECORD_BUSY_SPINNER.box)
     }
 

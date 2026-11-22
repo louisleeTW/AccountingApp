@@ -56,7 +56,7 @@ class SpinnerStyleTest {
 
     @Test
     fun theWhiteCircleSpinnersUseTheKindOfTheirFrames() {
-        assertEquals(SpinnerKind.K1, TEAL_FINANCE_BUSY_SPINNER)
+        assertEquals(SpinnerKind.K1, TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER)
         assertEquals(SpinnerKind.K1, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)
         assertEquals(SpinnerKind.K3, TEAL_FINANCE_RECORD_BUSY_SPINNER)
         assertEquals(SpinnerKind.K3, TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER)
