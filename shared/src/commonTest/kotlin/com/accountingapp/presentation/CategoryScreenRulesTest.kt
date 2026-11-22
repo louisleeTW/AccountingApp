@@ -83,4 +83,25 @@ class CategoryScreenRulesTest {
     fun renameToAnotherNameIsSavable() {
         assertTrue(canSaveCategoryName("美食", error = null, saving = false, currentName = "餐飲"))
     }
+
+    @Test
+    fun saveOfTheNameDialogIsDisabledWhenTheNameCannotBeSaved() {
+        assertEquals(SaveButtonLook.DISABLED, categorySaveButtonLook("   ", error = null, saving = false, currentName = null))
+        assertEquals(SaveButtonLook.DISABLED, categorySaveButtonLook("交通", error = "此名稱已存在。", saving = false, currentName = null))
+        assertEquals(SaveButtonLook.DISABLED, categorySaveButtonLook("餐飲", error = null, saving = false, currentName = "餐飲"))
+    }
+
+    @Test
+    fun saveOfTheNameDialogIsOnForASavableName() {
+        assertEquals(SaveButtonLook.ENABLED, categorySaveButtonLook("交通", error = null, saving = false, currentName = null))
+    }
+
+    @Test
+    fun saveOfTheNameDialogKeepsItsNormalColoursButTakesNoTapWhileSaving() {
+        val look = categorySaveButtonLook("交通", error = null, saving = true, currentName = null)
+
+        assertEquals(SaveButtonLook.SAVING, look)
+        assertFalse(look.takesTap)
+        assertFalse(look.drawnDisabled)
+    }
 }

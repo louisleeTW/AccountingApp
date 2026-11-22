@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TealFinanceBudgetDialogSavingLayer
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -343,6 +344,7 @@ private fun BudgetDialogView(
         title = dialogState.dialog.title,
         saving = saving,
         savingLabel = "儲存中",
+        savingLayer = TealFinanceBudgetDialogSavingLayer,
         onDismiss = onCancel,
         actions = {
             OutlinedButton(
@@ -352,7 +354,7 @@ private fun BudgetDialogView(
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
             TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
-            Button(enabled = dialogState.canSave, onClick = onSave) { Text("儲存") }
+            SaveButton(dialogState.saveButton, onSave)
         },
     ) {
         Text(dialogState.dialog.subjectText, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
@@ -364,6 +366,7 @@ private fun BudgetDialogView(
             error = dialogState.error,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             emptyDisplay = dialogState.emptyDisplay,
+            accentLabelWhenFocused = true,
         )
         SecondaryText(dialogState.dialog.scopeNote)
     }

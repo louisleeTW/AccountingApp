@@ -738,6 +738,24 @@ class RecordFormModelTest {
     }
 
     @Test
+    fun saveKeepsItsNormalColoursUnderTheSavingMaskAndTakesNoTap() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = opened()
+        assertEquals(SaveButtonLook.DISABLED, m.view().saveButton)
+        fillExpense(m, bank, food)
+        assertEquals(SaveButtonLook.ENABLED, m.view().saveButton)
+        m.beginSave()
+
+        val during = m.view().saveButton
+
+        assertEquals(SaveButtonLook.SAVING, during)
+        assertFalse(during.drawnDisabled)
+        assertFalse(during.takesTap)
+        assertNull(m.beginSave())
+    }
+
+    @Test
     fun cancelEditsAndSaveAreIgnoredWhileTheDiscardDialogIsOpen() {
         val (m, _, _) = readyToSave()
         m.setNote("x")

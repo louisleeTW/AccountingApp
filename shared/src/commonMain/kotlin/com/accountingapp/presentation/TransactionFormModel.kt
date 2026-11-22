@@ -288,6 +288,9 @@ data class RecordFormView(
 
     /** True while the form fields can be drawn: the record of an edit is read. */
     val formReady: Boolean get() = state.recordLoad == LoadState.READY
+
+    /** 儲存 keeps its normal colours under the saving mask, and takes no tap. */
+    val saveButton: SaveButtonLook get() = saveButtonLook(canSave, saving)
 }
 
 sealed class RecordRead {

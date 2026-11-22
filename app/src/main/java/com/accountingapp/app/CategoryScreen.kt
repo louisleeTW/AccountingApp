@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TealFinanceCategoryDialogSavingLayer
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
@@ -56,7 +57,7 @@ import com.accountingapp.presentation.CategoryListModel
 import com.accountingapp.presentation.CategoryRow
 import com.accountingapp.presentation.CategoryTableState
 import com.accountingapp.presentation.NameOutcome
-import com.accountingapp.presentation.canSaveCategoryName
+import com.accountingapp.presentation.categorySaveButtonLook
 import com.accountingapp.presentation.categoryActions
 import com.accountingapp.presentation.categoryStatusLabel
 import com.accountingapp.presentation.categoryTableState
@@ -361,11 +362,12 @@ private fun NameDialog(
     DialogFrame(
         title = title,
         saving = saving,
+        savingLayer = TealFinanceCategoryDialogSavingLayer,
         onDismiss = onCancel,
         actions = {
             TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
-            Button(
-                enabled = canSaveCategoryName(name, error, saving, currentName = initialName.takeIf { !chooseType }),
+            SaveButton(
+                look = categorySaveButtonLook(name, error, saving, currentName = initialName.takeIf { !chooseType }),
                 onClick = {
                     saving = true
                     scope.launch {
@@ -383,7 +385,7 @@ private fun NameDialog(
                         }
                     }
                 },
-            ) { Text("儲存") }
+            )
         },
     ) {
         if (chooseType) {
@@ -403,6 +405,6 @@ private fun NameDialog(
                 }
             }
         }
-        FormTextField(name, { name = it; fieldError = null }, "名稱 *", "請輸入分類名稱", error)
+        FormTextField(name, { name = it; fieldError = null }, "名稱 *", "請輸入分類名稱", error, accentLabelWhenFocused = true)
     }
 }

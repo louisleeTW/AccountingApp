@@ -12,7 +12,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.tealFinanceAccountFormScrimColor
+import com.accountingapp.app.theme.tealFinanceDisabledRadioColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +55,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -68,6 +73,7 @@ import com.accountingapp.presentation.AccountSaveOutcome
 import com.accountingapp.presentation.ActionGate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
+import com.accountingapp.presentation.accountSaveButtonLook
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.rethrowCancellation
 import com.accountingapp.presentation.validate
@@ -370,8 +376,8 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                     }
                     Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
                         FormOutlinedButton(onClick = ::cancel, modifier = Modifier.weight(1f)) { Text("取消") }
-                        Button(
-                            enabled = validation.canSave && nameError == null && !saving,
+                        SaveButton(
+                            look = accountSaveButtonLook(validation, nameError, saving),
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 saving = true
@@ -394,10 +400,10 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                                     }
                                 }
                             },
-                        ) { Text("儲存") }
+                        )
                     }
                 }
-                if (saving) BusyScrim()
+                if (saving) BusyScrim(tealFinanceAccountFormScrimColor(MaterialTheme.colorScheme))
             }
         }
     }
@@ -425,11 +431,21 @@ internal fun LoadingCard(margin: Dp = 16.dp) {
 /** Type radio buttons in one row. Disabled in the edit form: the type cannot change after the account exists. */
 @Composable
 private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect: (AccountType) -> Unit) {
-    val labelColor = if (enabled) MaterialTheme.colorScheme.onSurface else tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val scheme = MaterialTheme.colorScheme
+    val labelColor = if (enabled) scheme.onSurface else tealFinanceSecondaryTextColor(scheme)
+    // Frames 24:980 and 24:1022: the radio row is one group at 0.5 with circle, dot and labels in the muted colour.
+    val optionColor = if (enabled) scheme.onSurface else tealFinanceDisabledRadioColor(scheme)
+    val radioColors = RadioButtonDefaults.colors(
+        disabledSelectedColor = tealFinanceDisabledRadioColor(scheme),
+        disabledUnselectedColor = tealFinanceDisabledRadioColor(scheme),
+    )
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text("類型 *", style = MaterialTheme.typography.labelLarge, color = labelColor)
         Row(
-            Modifier.fillMaxWidth().semantics { if (!enabled) stateDescription = "建立後不可更改類型" },
+            Modifier
+                .fillMaxWidth()
+                .alpha(if (enabled) 1f else TEAL_FINANCE_DISABLED_ROW_ALPHA)
+                .semantics { if (!enabled) stateDescription = "建立後不可更改類型" },
             Arrangement.spacedBy(24.dp),
             Alignment.CenterVertically,
         ) {
@@ -439,8 +455,8 @@ private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect
                     Arrangement.spacedBy(8.dp),
                     Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected == type, enabled = enabled, onClick = null)
-                    Text(label, style = MaterialTheme.typography.bodyLarge, color = labelColor)
+                    RadioButton(selected = selected == type, enabled = enabled, onClick = null, colors = radioColors)
+                    Text(label, style = MaterialTheme.typography.bodyLarge, color = optionColor)
                 }
             }
         }

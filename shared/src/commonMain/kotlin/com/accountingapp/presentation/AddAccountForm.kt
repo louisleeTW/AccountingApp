@@ -61,6 +61,13 @@ fun AddAccountForm.validate(): AddAccountValidation {
     return AddAccountValidation(nameError, balanceError, rateError, minimumBalanceError, canSave)
 }
 
+/**
+ * The look of 儲存 in the account form: on when the form is valid and no name message is shown ([nameError] is the
+ * message of a duplicate name found at save time), normal colours but no tap while the save runs.
+ */
+fun accountSaveButtonLook(validation: AddAccountValidation, nameError: String?, saving: Boolean): SaveButtonLook =
+    saveButtonLook(validation.canSave && nameError == null, saving)
+
 internal sealed class ParsedBalance {
     data class Value(val amount: Long) : ParsedBalance()
     data class Error(val error: AddAccountError) : ParsedBalance()

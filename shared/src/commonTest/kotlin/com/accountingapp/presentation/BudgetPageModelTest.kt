@@ -952,6 +952,24 @@ class BudgetPageModelTest {
     }
 
     @Test
+    fun theDialogDrawsSaveInNormalColoursButTakesNoTapWhileTheSaveRuns() {
+        val example = calculationExample()
+        model.load()
+        model.tapAccount(example.cash.id)
+        val blank = assertNotNull(model.editAmount(""))
+        val typed = assertNotNull(model.editAmount("6000"))
+
+        assertTrue(model.beginSave())
+        val during = assertNotNull(model.dialogState)
+
+        assertEquals(SaveButtonLook.DISABLED, blank.saveButton)
+        assertEquals(SaveButtonLook.ENABLED, typed.saveButton)
+        assertEquals(SaveButtonLook.SAVING, during.saveButton)
+        assertFalse(during.saveButton.takesTap)
+        assertFalse(during.saveButton.drawnDisabled)
+    }
+
+    @Test
     fun theDialogStateIsSavingFromTheNoLimitClickUntilTheWriteEnds() {
         val example = calculationExample()
         val dialog = openCategoryDialog(example.food.id)

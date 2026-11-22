@@ -76,8 +76,22 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.text.TextStyle
+import com.accountingapp.app.theme.DialogSavingLayerStyle
+import com.accountingapp.app.theme.DisabledSaveStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_BUSY_SPINNER_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_DIM_AMOUNT
+import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.tealFinanceDialogSavingLabelStyle
+import com.accountingapp.app.theme.tealFinanceDialogSavingScrim
+import com.accountingapp.app.theme.tealFinanceDisabledSaveColors
+import com.accountingapp.app.theme.tealFinanceFieldIconColor
+import com.accountingapp.app.theme.tealFinanceFieldLabelColor
+import com.accountingapp.app.theme.tealFinanceHintLinkStyle
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceHintTextColor
@@ -86,6 +100,7 @@ import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.calendarDateFromPickerMillis
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.formatDate
 import com.accountingapp.presentation.toPickerMillis
 
@@ -108,6 +123,8 @@ private fun FieldFrame(
     trailing: @Composable (() -> Unit)? = null,
     /** Right-aligned under the box, level with the message (the note field's `0 / 100`). */
     counter: String? = null,
+    /** The label takes the accent colour while the field has focus (the dialog frames draw it so). */
+    accentLabelWhenFocused: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -131,7 +148,7 @@ private fun FieldFrame(
                 Text(
                     label,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (error != null) scheme.error else tealFinanceSecondaryTextColor(scheme),
+                    color = tealFinanceFieldLabelColor(scheme, hasError = error != null, focused = focused, accentWhenFocused = accentLabelWhenFocused),
                 )
                 content()
             }
@@ -174,6 +191,8 @@ fun FormTextField(
     shape: Shape = MaterialTheme.shapes.small,
     /** Right-aligned text under the box, such as the note's `0 / 100`. */
     counter: String? = null,
+    /** The label takes the accent colour while the field has focus (the field of a dialog). */
+    accentLabelWhenFocused: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -203,6 +222,7 @@ fun FormTextField(
                 shape = shape,
                 alpha = 1f,
                 counter = counter,
+                accentLabelWhenFocused = accentLabelWhenFocused,
             ) {
                 Box {
                     if (value.isEmpty() && emptyDisplay == null) {
@@ -360,7 +380,7 @@ fun DateField(
             {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (parts.clear) TextButton(onClick = { onChange(null) }, enabled = enabled) { Text("清除") }
-                    if (parts.icon) Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp))
+                    if (parts.icon) Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme))
                 }
             }
         },
@@ -438,7 +458,7 @@ fun PickerField(
                     { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                 }
                 showArrow -> {
-                    { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp)) }
+                    { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme)) }
                 }
                 else -> null
             },
@@ -512,15 +532,41 @@ internal val TRANSACTION_TYPE_OPTIONS = listOf(
 
 /**
  * The bottom row of the form pages: 刪除 (outlined in danger; drawn only when [onDelete] is set), 取消 (outlined) and
- * 儲存 (filled; off while [saveEnabled] is false).
+ * 儲存 (filled; drawn by [saveLook], with the disabled colours of [disabledSave]).
  */
 @Composable
-fun FormButtonRow(onCancel: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit, onDelete: (() -> Unit)? = null) {
+fun FormButtonRow(
+    onCancel: () -> Unit,
+    saveLook: SaveButtonLook,
+    onSave: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    disabledSave: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+) {
     Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
         if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
         FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
-        Button(enabled = saveEnabled, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
+        SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
     }
+}
+
+/**
+ * 儲存 of a form or a dialog. [look] decides the drawing and the tap: while a save runs ([SaveButtonLook.SAVING]) it keeps
+ * its normal colours and takes no tap. [disabledStyle] picks the colours of the disabled look.
+ */
+@Composable
+fun SaveButton(
+    look: SaveButtonLook,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    disabledStyle: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+) {
+    val disabled = tealFinanceDisabledSaveColors(MaterialTheme.colorScheme, disabledStyle)
+    Button(
+        enabled = !look.drawnDisabled,
+        onClick = { if (look.takesTap) onClick() },
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = disabled.container, disabledContentColor = disabled.content),
+    ) { Text("儲存") }
 }
 
 /** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
@@ -609,9 +655,12 @@ fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Uni
     }
 }
 
-/** A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set. */
+/**
+ * A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set.
+ * The link is 12sp Regular, or 14sp Medium when [emphasizedLink] is set (the record form frames).
+ */
 @Composable
-fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @Composable () -> Unit) {
+fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, emphasizedLink: Boolean = false, field: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
         field()
         if (hint != null) {
@@ -620,7 +669,7 @@ fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @
                 Text(
                     linkLabel,
                     Modifier.clickable(role = Role.Button, onClick = onLink),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = tealFinanceHintLinkStyle(MaterialTheme.typography, emphasizedLink),
                     color = MaterialTheme.colorScheme.primary,
                     textDecoration = TextDecoration.Underline,
                 )
@@ -657,7 +706,7 @@ fun FormDiscardDialog(
 
 /**
  * A labelled row of radio buttons ("類型 *" in the recurring rule frames). When [enabled] is false the whole group is
- * drawn at half strength, [disabledTitle] is its spoken description, and a tap does nothing.
+ * drawn at [disabledAlpha], [disabledTitle] is its spoken description, and a tap does nothing.
  */
 @Composable
 fun <T> RadioOptions(
@@ -667,6 +716,7 @@ fun <T> RadioOptions(
     enabled: Boolean,
     onSelect: (T) -> Unit,
     disabledTitle: String? = null,
+    disabledAlpha: Float = TEAL_FINANCE_DISABLED_ROW_ALPHA,
 ) {
     // The group is dimmed once by the alpha below: the buttons keep their normal colours when disabled.
     val scheme = MaterialTheme.colorScheme
@@ -675,7 +725,7 @@ fun <T> RadioOptions(
         disabledUnselectedColor = scheme.onSurfaceVariant,
     )
     Column(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f),
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else disabledAlpha),
         Arrangement.spacedBy(8.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -700,26 +750,42 @@ fun <T> RadioOptions(
 
 /**
  * Covers its parent with a dimmed layer ([scrim]) and a spinner, with [label] under it when given; blocks all taps below.
- * [compact] draws the small spinner (24dp, 2dp stroke) of the saving frames instead of the default one.
+ * [compact] draws the small spinner (24dp, 2dp stroke) of the saving frames instead of the default one; [spinnerSize]
+ * draws a spinner of that size instead of the default one.
  */
 @Composable
 fun LoadingOverlay(
     label: String? = null,
     scrim: Color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
     compact: Boolean = false,
+    spinnerSize: Dp? = null,
+    labelStyle: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     Box(
         Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (compact) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else CircularProgressIndicator()
-            label?.let { SecondaryText(it) }
+            when {
+                compact -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                spinnerSize != null -> CircularProgressIndicator(Modifier.size(spinnerSize))
+                else -> CircularProgressIndicator()
+            }
+            label?.let { Text(it, style = labelStyle, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) }
         }
     }
 }
 
-/** Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. */
+/** Dims the page behind the dialog that calls it, by [TEAL_FINANCE_DIALOG_DIM_AMOUNT]. Call it inside the content of a dialog. */
+@Composable
+internal fun DialogDim() {
+    (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+}
+
+/**
+ * Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. [savingLayer] gives the surface
+ * colour, the alpha and the spinner size of a frame; without it the layer is the background colour at 0.6.
+ */
 @Composable
 fun DialogFrame(
     title: String,
@@ -728,11 +794,13 @@ fun DialogFrame(
     savingLabel: String? = null,
     /** Draws the saving layer as a dimmed dialog with a spinner in a white circle (the delete dialog frames). */
     circleSpinner: Boolean = false,
+    savingLayer: DialogSavingLayerStyle? = null,
     onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        DialogDim()
         Surface(
             Modifier.padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
@@ -746,7 +814,16 @@ fun DialogFrame(
                 }
                 if (saving) {
                     Box(Modifier.matchParentSize()) {
-                        if (circleSpinner) BusyScrim(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) else LoadingOverlay(savingLabel)
+                        when {
+                            savingLayer != null -> LoadingOverlay(
+                                savingLabel,
+                                scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, savingLayer),
+                                spinnerSize = savingLayer.spinnerSize,
+                                labelStyle = tealFinanceDialogSavingLabelStyle(MaterialTheme.typography),
+                            )
+                            circleSpinner -> BusyScrim(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                            else -> LoadingOverlay(savingLabel)
+                        }
                     }
                 }
             }
@@ -768,6 +845,7 @@ fun ConfirmDialog(
         title = { Text(title) },
         textContentColor = tealFinanceDialogBodyColor(MaterialTheme.colorScheme),
         text = {
+            DialogDim()
             Box {
                 Text(text, style = MaterialTheme.typography.bodyMedium)
                 if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -847,9 +925,9 @@ fun PageTopBar(
     }
 }
 
-/** Dimmed layer over a page while a write runs, with a spinner in a white circle. Blocks all taps below. */
+/** Dimmed layer over a page while a write runs, with a spinner of [spinnerSize] in a white circle. Blocks all taps below. */
 @Composable
-fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme)) {
+fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinnerSize: Dp = TEAL_FINANCE_BUSY_SPINNER_SIZE) {
     Box(
         Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
@@ -857,7 +935,7 @@ fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme)) {
         Box(
             Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
             contentAlignment = Alignment.Center,
-        ) { CircularProgressIndicator(Modifier.size(32.dp)) }
+        ) { CircularProgressIndicator(Modifier.size(spinnerSize)) }
     }
 }
 

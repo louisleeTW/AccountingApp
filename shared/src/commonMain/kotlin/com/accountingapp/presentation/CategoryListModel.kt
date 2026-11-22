@@ -99,3 +99,7 @@ fun categoryTableState(
 /** Save of the add and rename dialogs. `currentName` is the name before a rename, and null for an add. */
 fun canSaveCategoryName(name: String, error: String?, saving: Boolean, currentName: String?): Boolean =
     name.trim().isNotEmpty() && error == null && !saving && name.trim() != currentName
+
+/** The look of 儲存 in the add and rename dialogs: normal colours but no tap while the save runs. */
+fun categorySaveButtonLook(name: String, error: String?, saving: Boolean, currentName: String?): SaveButtonLook =
+    saveButtonLook(canSaveCategoryName(name, error, saving = false, currentName = currentName), saving)

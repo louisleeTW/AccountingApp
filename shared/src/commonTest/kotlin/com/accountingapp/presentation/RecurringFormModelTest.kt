@@ -1456,6 +1456,27 @@ class RecurringFormModelTest {
     }
 
     @Test
+    fun theViewDrawsSaveDisabledWhileTheFormCannotBeSaved() {
+        val m = opened()
+
+        assertEquals(SaveButtonLook.DISABLED, m.view().saveButton)
+    }
+
+    @Test
+    fun theViewDrawsSaveInNormalColoursButTakesNoTapWhileTheSaveRuns() {
+        val m = opened()
+        m.fillExpense()
+        assertEquals(SaveButtonLook.ENABLED, m.view().saveButton)
+
+        assertNotNull(m.beginSave())
+        val during = m.view()
+
+        assertEquals(SaveButtonLook.SAVING, during.saveButton)
+        assertFalse(during.canSave)
+        assertNull(m.beginSave())
+    }
+
+    @Test
     fun theViewOfTheEditFormLeavesTheLoadingStateAfterTheOptionsAreRead() {
         val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow))
         val m = model(rule.id)

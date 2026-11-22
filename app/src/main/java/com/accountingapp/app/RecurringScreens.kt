@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.DisabledSaveStyle
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
@@ -74,6 +75,7 @@ import com.accountingapp.presentation.RecurringOption
 import com.accountingapp.presentation.RecurringOptionsRead
 import com.accountingapp.presentation.RecurringRowItem
 import com.accountingapp.presentation.RecurringSaveOutcome
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 
@@ -490,7 +492,7 @@ fun RecurringFormScreen(
             // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(16.dp)) { FormLoadingCard() }
-                FormButtonRow(onCancel = ::cancel, saveEnabled = false, onSave = {})
+                FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {}, disabledSave = DisabledSaveStyle.MUTED)
             }
         } else {
             Box(Modifier.fillMaxSize()) {
@@ -508,7 +510,7 @@ fun RecurringFormScreen(
                         },
                         onLink = { link -> link?.let(onLink) },
                     )
-                    FormButtonRow(onCancel = ::cancel, saveEnabled = v.canSave, onSave = ::save)
+                    FormButtonRow(onCancel = ::cancel, saveLook = v.saveButton, onSave = ::save, disabledSave = DisabledSaveStyle.MUTED)
                 }
                 if (v.saving) LoadingOverlay(scrim = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), compact = true) // frame 儲存中
             }

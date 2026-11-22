@@ -92,6 +92,9 @@ data class BudgetDialogState(
 
     /** 儲存 is on only when the amount is valid and no save runs. */
     val canSave: Boolean get() = !saving && canSaveBudget(text)
+
+    /** 儲存 keeps its normal colours while the save runs, and takes no tap. */
+    val saveButton: SaveButtonLook get() = saveButtonLook(canSaveBudget(text), saving)
 }
 
 sealed class BudgetTapResult {

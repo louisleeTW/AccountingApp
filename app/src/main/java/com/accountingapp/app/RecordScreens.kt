@@ -14,6 +14,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.systemToday
@@ -29,6 +31,7 @@ import com.accountingapp.presentation.RecordOption
 import com.accountingapp.presentation.RecordOptionsRead
 import com.accountingapp.presentation.RecordRead
 import com.accountingapp.presentation.RecordSaveRequest
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.FormLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -232,7 +235,7 @@ fun TransactionFormScreen(
                         }
                     }
                 }
-                FormButtonRow(onCancel = ::cancel, saveEnabled = false, onSave = {})
+                FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
             } else {
                 RecordFormFields(
                     m,
@@ -244,13 +247,13 @@ fun TransactionFormScreen(
                 )
                 FormButtonRow(
                     onCancel = ::cancel,
-                    saveEnabled = v.canSave,
+                    saveLook = v.saveButton,
                     onSave = ::save,
                     onDelete = if (v.showsDelete) ({ if (m.tapDelete()) changed() }) else null,
                 )
             }
         }
-        if (v?.saving == true) BusyScrim() // frame 儲存中: the whole screen, the top bar too
+        if (v?.saving == true) BusyScrim(spinnerSize = TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE) // frame 儲存中: the whole screen, the top bar too, spinner 24dp (36:565)
     }
     if (m != null && v != null) {
         if (v.discardDialogOpen) {
@@ -313,6 +316,7 @@ private fun RecordFormFields(
             enabled = view.typeEnabled && !busy,
             onSelect = { type -> edit { m.setType(type) } },
             disabledTitle = view.typeDisabledTitle,
+            disabledAlpha = TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA,
         )
         DateField(
             label = view.dateLabel,
@@ -331,7 +335,7 @@ private fun RecordFormFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             valueTransformation = ThousandsSeparatorTransformation,
         )
-        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true) {
             RecordOptionPicker(
                 label = view.accountLabel,
                 placeholder = view.accountPlaceholder,
@@ -344,7 +348,7 @@ private fun RecordFormFields(
             )
         }
         if (view.showsToAccount) {
-            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true) {
                 RecordOptionPicker(
                     label = view.toAccountLabel,
                     placeholder = view.toAccountPlaceholder,
@@ -358,7 +362,7 @@ private fun RecordFormFields(
             }
         }
         if (view.showsCategory) {
-            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
+            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true) {
                 RecordOptionPicker(
                     label = view.categoryLabel,
                     placeholder = view.categoryPlaceholder,

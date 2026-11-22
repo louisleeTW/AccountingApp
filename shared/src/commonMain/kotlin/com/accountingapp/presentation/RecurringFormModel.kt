@@ -90,6 +90,9 @@ data class RecurringFormView(
     val form: RecurringForm get() = state.form
     val saving: Boolean get() = state.saving
     val discardDialogOpen: Boolean get() = state.discardDialogOpen
+
+    /** 儲存 keeps its normal colours while the save runs, and takes no tap. */
+    val saveButton: SaveButtonLook get() = saveButtonLook(canSave, saving)
 }
 
 sealed class RecurringRuleRead {

@@ -196,4 +196,122 @@ class TealFinanceThemeTest {
             pairs.forEach { (container, content) -> assertEquals(content, scheme.contentColorFor(container)) }
         }
     }
+
+    // Form and dialog drawing values of the stage-2 frames (QA round 3)
+
+    @Test
+    fun calendarIconAndDropdownArrowUseTheMutedColorOfEachTheme() {
+        assertEquals(Color(0xFF5B6B67), tealFinanceFieldIconColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF9DB0AB), tealFinanceFieldIconColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun theAccountFormScrimIsBlackAt040AndTheRecordFormScrimStaysAt032() {
+        assertEquals(0.40f, TEAL_FINANCE_ACCOUNT_SCRIM_ALPHA)
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceAccountFormScrimColor(scheme))
+            assertEquals(Color.Black.copy(alpha = 0.32f), tealFinanceScrimColor(scheme))
+        }
+    }
+
+    @Test
+    fun theSpinnerOfTheSavingMaskIs32dpAndTheRecordFormMaskDraws24dp() {
+        assertEquals(32.dp, TEAL_FINANCE_BUSY_SPINNER_SIZE)
+        assertEquals(24.dp, TEAL_FINANCE_RECORD_BUSY_SPINNER_SIZE)
+    }
+
+    @Test
+    fun theDisabledTypeRowIsHalfStrongInTheAccountAndRecurringFormsAndSixTenthsInTheRecordForm() {
+        assertEquals(0.5f, TEAL_FINANCE_DISABLED_ROW_ALPHA)
+        assertEquals(0.6f, TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA)
+    }
+
+    @Test
+    fun theDisabledRadioOfTheAccountEditFormIsMutedForCircleAndLabelInEachTheme() {
+        assertEquals(Color(0xFF5B6B67), tealFinanceDisabledRadioColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF9DB0AB), tealFinanceDisabledRadioColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun theDisabledSaveOfTheAccountRecordBudgetAndCategoryFormsIsTextColorAt012WithTextAt038() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            val colors = tealFinanceDisabledSaveColors(scheme, DisabledSaveStyle.STANDARD)
+
+            assertEquals(scheme.onSurface.copy(alpha = 0.12f), colors.container)
+            assertEquals(scheme.onSurface.copy(alpha = 0.38f), colors.content)
+        }
+        assertEquals(Color(0xFF17201E).copy(alpha = 0.12f), tealFinanceDisabledSaveColors(tealFinanceColorScheme(dark = false), DisabledSaveStyle.STANDARD).container)
+    }
+
+    @Test
+    fun theDisabledSaveOfTheRecurringRuleFormIsTheBorderFillWithSolidMutedText() {
+        val light = tealFinanceDisabledSaveColors(tealFinanceColorScheme(dark = false), DisabledSaveStyle.MUTED)
+        val dark = tealFinanceDisabledSaveColors(tealFinanceColorScheme(dark = true), DisabledSaveStyle.MUTED)
+
+        assertEquals(Color(0xFFD5E3DF), light.container)
+        assertEquals(Color(0xFF5B6B67), light.content)
+        assertEquals(Color(0xFF2C3A37), dark.container)
+        assertEquals(Color(0xFF9DB0AB), dark.content)
+    }
+
+    @Test
+    fun theSavingLayerOfTheBudgetDialogIsSurfaceAt094WithA32dpSpinner() {
+        val style = TealFinanceBudgetDialogSavingLayer
+
+        assertEquals(0.94f, style.alpha)
+        assertEquals(32.dp, style.spinnerSize)
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+            assertEquals(scheme.surface.copy(alpha = 0.94f), tealFinanceDialogSavingScrim(scheme, style))
+        }
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.94f), tealFinanceDialogSavingScrim(tealFinanceColorScheme(dark = false), style))
+    }
+
+    @Test
+    fun theSavingTextOfTheBudgetDialogIs14sp() {
+        assertEquals(14.sp, tealFinanceDialogSavingLabelStyle(TealFinanceTypography).fontSize)
+    }
+
+    @Test
+    fun theSavingLayerOfTheCategoryDialogsIsSurfaceAt096WithA32dpSpinner() {
+        val style = TealFinanceCategoryDialogSavingLayer
+
+        assertEquals(0.96f, style.alpha)
+        assertEquals(32.dp, style.spinnerSize)
+        assertEquals(Color(0xFFFFFFFF).copy(alpha = 0.96f), tealFinanceDialogSavingScrim(tealFinanceColorScheme(dark = false), style))
+    }
+
+    @Test
+    fun everyDialogDimsThePageBehindItBy040() {
+        assertEquals(0.40f, TEAL_FINANCE_DIALOG_DIM_AMOUNT)
+    }
+
+    @Test
+    fun theLinkOfTheRecordFormHintIs14spMediumAndTheRecurringFormLinkIs12spRegular() {
+        val record = tealFinanceHintLinkStyle(TealFinanceTypography, emphasized = true)
+        val recurring = tealFinanceHintLinkStyle(TealFinanceTypography, emphasized = false)
+
+        assertEquals(14.sp, record.fontSize)
+        assertEquals(FontWeight.Medium, record.fontWeight)
+        assertEquals(12.sp, recurring.fontSize)
+        assertEquals(FontWeight.Normal, recurring.fontWeight)
+    }
+
+    @Test
+    fun theLabelOfAFieldIsMutedAndTheFocusedLabelOfADialogFieldIsTheAccentColor() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+
+            assertEquals(scheme.onSurfaceVariant, tealFinanceFieldLabelColor(scheme, hasError = false, focused = false, accentWhenFocused = true))
+            assertEquals(scheme.primary, tealFinanceFieldLabelColor(scheme, hasError = false, focused = true, accentWhenFocused = true))
+            assertEquals(scheme.onSurfaceVariant, tealFinanceFieldLabelColor(scheme, hasError = false, focused = true, accentWhenFocused = false))
+            assertEquals(scheme.error, tealFinanceFieldLabelColor(scheme, hasError = true, focused = true, accentWhenFocused = true))
+            assertEquals(scheme.error, tealFinanceFieldLabelColor(scheme, hasError = true, focused = false, accentWhenFocused = false))
+        }
+        assertEquals(Color(0xFF00796B), tealFinanceFieldLabelColor(tealFinanceColorScheme(dark = false), hasError = false, focused = true, accentWhenFocused = true))
+    }
 }
