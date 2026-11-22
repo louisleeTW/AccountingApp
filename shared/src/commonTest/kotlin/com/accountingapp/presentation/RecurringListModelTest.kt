@@ -674,7 +674,7 @@ class RecurringListModelTest {
     }
 
     @Test
-    fun aWriteFailureOnConfirmKeepsTheDialogOpenWithoutTheMaskAndShowsTheMessage() {
+    fun aWriteFailureOnConfirmKeepsTheDialogOpenWithoutTheMaskAndShowsTheErrorInTheDialogOnly() {
         fx.today = CalendarDate(2027, 1, 1)
         val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
         opened()
@@ -688,6 +688,7 @@ class RecurringListModelTest {
         assertFalse(dialog.saving)
         assertEquals("刪除失敗，請重新操作。", dialog.error)
         assertNull(state.message)
+        assertNull(model.state.message)
         assertFalse(model.needsLoad)
         assertNotNull(fx.recurring.get(rule.id))
     }
@@ -736,21 +737,6 @@ class RecurringListModelTest {
         model.tapDelete(rule.id)
 
         assertNull(assertNotNull(model.state.deleteDialog).error)
-    }
-
-    @Test
-    fun aDeleteFailureShowsNoPageMessageSoItShowsOnceInTheDialogOnly() {
-        fx.today = CalendarDate(2027, 1, 1)
-        val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, jan5))
-        opened()
-        model.tapDelete(rule.id)
-        flaky.failWrites = true
-        model.beginDelete()
-
-        val state = model.confirmDelete()
-
-        assertNull(state.message)
-        assertNull(model.state.message)
     }
 
     @Test
