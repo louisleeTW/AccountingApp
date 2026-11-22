@@ -101,6 +101,12 @@ object TealFinanceIcons {
         "M0.833333,17.9167H19.1667L10,2.08333L0.833333,17.9167ZM10.8333,15.4167H9.16667V13.75H10.8333V15.4167ZM10.8333,12.0833H9.16667V8.75H10.8333V12.0833Z",
     )
 
+    /** The Material `repeat` icon of the recurring mark. */
+    val Repeat: ImageVector = icon("repeat", 24f, "M7,7h10v3l4,-4 -4,-4v3H5v6h2V7zM17,17H7v-3l-4,4 4,4v-3h12v-6h-2v4z")
+
+    /** The Material `check` icon of the chosen option in a bottom sheet. */
+    val Check: ImageVector = icon("check", 24f, "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z")
+
     val Add: ImageVector = icon("add", 18f, "M14.25,9.75H9.75V14.25H8.25V9.75H3.75V8.25H8.25V3.75H9.75V8.25H14.25V9.75Z")
 
     /** The Material `pause` action icon of an active recurring rule. */

@@ -497,6 +497,10 @@ fun RecurringFormScreen(
             }
             if (v.discardDialogOpen) {
                 DiscardChangesDialog(
+                    title = RecurringFormModel.DISCARD_TITLE,
+                    body = RecurringFormModel.DISCARD_BODY,
+                    cancelLabel = RecurringFormModel.DISCARD_CANCEL_LABEL,
+                    confirmLabel = RecurringFormModel.DISCARD_CONFIRM_LABEL,
                     onCancel = { m.cancelDiscard(); changed() },
                     onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
                 )
@@ -509,11 +513,7 @@ fun RecurringFormScreen(
 @Composable
 private fun FormButtonRow(onCancel: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-        OutlinedButton(
-            onClick = onCancel,
-            modifier = Modifier.weight(1f),
-            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
-        ) { Text("取消") }
+        FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
         Button(enabled = saveEnabled, onClick = onSave, modifier = Modifier.weight(1f)) { Text("儲存") }
     }
 }
@@ -578,7 +578,6 @@ private fun RecurringFormFields(
             error = view.errors[RecurringField.Amount],
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             shape = fieldShape,
-            alwaysShowPlaceholder = true,
         )
         FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
             RecurringOptionPicker(
@@ -632,7 +631,6 @@ private fun RecurringFormFields(
             error = view.errors[RecurringField.Period],
             showArrow = true,
             shape = fieldShape,
-            alwaysShowPlaceholder = true,
             onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
         )
         DateField(
@@ -647,7 +645,6 @@ private fun RecurringFormFields(
             disabledTitle = view.startDateDisabledTitle,
             disabledAlpha = DISABLED_START_DATE_ALPHA,
             shape = fieldShape,
-            alwaysShowPlaceholder = true,
         )
         FormTextField(
             value = form.note,
@@ -657,7 +654,6 @@ private fun RecurringFormFields(
             error = view.errors[RecurringField.Note],
             singleLine = false,
             shape = fieldShape,
-            alwaysShowPlaceholder = true,
         )
     }
 }
@@ -691,7 +687,6 @@ private fun RecurringOptionPicker(
         helperWarning = true,
         disabledAlpha = DISABLED_FIELD_ALPHA,
         shape = MaterialTheme.shapes.small,
-        alwaysShowPlaceholder = true,
         onPick = onPick,
     )
 }
@@ -729,41 +724,5 @@ private fun OptionsErrorBanner(text: String, retryLabel: String, onRetry: () -> 
             border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) { Text(retryLabel, style = MaterialTheme.typography.labelLarge) }
-    }
-}
-
-/** A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set. */
-@Composable
-private fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        field()
-        if (hint != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(
-                    linkLabel,
-                    Modifier.clickable(role = Role.Button, onClick = onLink),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    textDecoration = TextDecoration.Underline,
-                )
-            }
-        }
-    }
-}
-
-/** The discard changes dialog (size S): 取消 as a text button, 確認 as the primary button (frame 捨棄變更 Dialog). */
-@Composable
-private fun DiscardChangesDialog(onCancel: () -> Unit, onConfirm: () -> Unit) {
-    DialogFrame(
-        title = RecurringFormModel.DISCARD_TITLE,
-        saving = false,
-        onDismiss = onCancel,
-        actions = {
-            TextButton(onClick = onCancel) { Text(RecurringFormModel.DISCARD_CANCEL_LABEL) }
-            Button(onClick = onConfirm) { Text(RecurringFormModel.DISCARD_CONFIRM_LABEL) }
-        },
-    ) {
-        Text(RecurringFormModel.DISCARD_BODY, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
 }

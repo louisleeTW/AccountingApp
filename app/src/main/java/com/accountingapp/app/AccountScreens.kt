@@ -1,6 +1,5 @@
 package com.accountingapp.app
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -379,11 +377,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                         )
                     }
                     Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(
-                            onClick = ::cancel,
-                            modifier = Modifier.weight(1f),
-                            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
-                        ) { Text("取消") }
+                        FormOutlinedButton(onClick = ::cancel, modifier = Modifier.weight(1f)) { Text("取消") }
                         Button(
                             enabled = validation.canSave && nameError == null && !saving,
                             modifier = Modifier.weight(1f),

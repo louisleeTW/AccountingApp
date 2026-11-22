@@ -21,12 +21,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.presentation.RecurringLink
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
+
+private val RECORD_FORM_SNACKBAR_OFFSET = 88.dp
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     Home("首頁", TealFinanceIcons.Home),
@@ -58,6 +61,14 @@ fun AppRoot(app: AppContainer) {
         message?.let { snackbar.showSnackbar(it.text) }
     }
     fun say(text: String, error: Boolean) { message = nextMessage(message, text, error) }
+    // The links of the record form and of the recurring rule form leave the form without keeping its input.
+    fun openLink(link: RecurringLink) {
+        when (link) {
+            // The account form returns to the account list after a save or a cancel.
+            RecurringLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
+            is RecurringLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
+        }
+    }
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
@@ -69,7 +80,8 @@ fun AppRoot(app: AppContainer) {
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        // The record form keeps its button row at the bottom; the frame draws the message above it.
+        snackbarHost = { SnackbarHost(snackbar, Modifier.padding(bottom = if (current is Page.RecordForm) RECORD_FORM_SNACKBAR_OFFSET else 0.dp)) },
         bottomBar = {
             if (current is Page.Main) {
                 NavigationBar {
@@ -110,7 +122,7 @@ fun AppRoot(app: AppContainer) {
                     Tab.Budget -> BudgetScreen(app, ::say)
                 }
                 is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
-                is Page.RecordForm -> TransactionFormScreen(app, current.editId, ::say, ::back)
+                is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
                 is Page.RecurringList -> RecurringListScreen(
                     app, ::say,
                     onBack = { page = Page.Main(Tab.Home); reload++ },
@@ -123,13 +135,7 @@ fun AppRoot(app: AppContainer) {
                         text?.let { say(it, error) }
                         page = Page.RecurringList
                     },
-                    onLink = { link ->
-                        when (link) {
-                            // The account form returns to the account list after a save or a cancel.
-                            RecurringLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
-                            is RecurringLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
-                        }
-                    },
+                    onLink = ::openLink,
                 )
             }
         }

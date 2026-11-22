@@ -1,0 +1,1005 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.budget.BudgetService
+import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.budget.InMemoryBudgetRepository
+import com.accountingapp.domain.category.Category
+import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.Transaction
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionRepository
+import com.accountingapp.domain.transaction.TransactionService
+import com.accountingapp.domain.transaction.TransactionType
+import kotlinx.coroutines.CancellationException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** A transaction store whose writes fail on request. */
+private class FlakyTransactions(private val inner: TransactionRepository) : TransactionRepository by inner {
+    var failure: Exception? = null
+
+    override fun save(transaction: Transaction) {
+        failure?.let { throw it }
+        inner.save(transaction)
+    }
+
+    override fun delete(id: String) {
+        failure?.let { throw it }
+        inner.delete(id)
+    }
+}
+
+/** The screen logic of the stage-2 record form: entry states, fields, links, the dialogs, and the save and delete flows. */
+class RecordFormModelTest {
+    private val accountRepo = InMemoryAccountRepository()
+    private val categoryRepo = InMemoryCategoryRepository()
+    private val storedTransactions = InMemoryTransactionRepository()
+    private val flaky = FlakyTransactions(storedTransactions)
+    private val accounts = AccountService(accountRepo)
+    private val categories = CategoryService(categoryRepo)
+    private val transactions = TransactionService(flaky, accountRepo, categoryRepo)
+    private val balances = BalanceService(accountRepo, storedTransactions)
+    private val today = CalendarDate(2026, 11, 21)
+
+    private fun newModel(editId: String? = null) =
+        RecordFormModel(transactions, accounts, categories, balances, { today }, editId)
+
+    /** Opens the form and applies both reads, as the screen does. */
+    private fun opened(editId: String? = null): RecordFormModel {
+        val m = newModel(editId)
+        m.open()
+        if (editId != null) assertNull(m.finishRecordRead(m.readRecord()))
+        m.finishOptionsRead(m.readOptions())
+        return m
+    }
+
+    private fun addAccount(name: String, initial: Long = 0, minimum: Long? = null): Account =
+        accounts.create(name, AccountType.CURRENT, initial, minimumBalance = minimum)
+
+    private fun addExpenseCategory(name: String = "餐飲"): Category = categories.add(CategoryType.EXPENSE, name)
+
+    private fun fillExpense(m: RecordFormModel, account: Account, category: Category, amount: String = "100") {
+        m.setAmount(amount)
+        m.selectAccount(account.id)
+        m.selectCategory(category.id)
+    }
+
+    // Entry
+
+    @Test
+    fun theAddFormIsAnEmptyExpenseDatedTodayWithTheAddTitleAndNoDeleteButton() {
+        val view = opened().view()
+
+        assertEquals("新增收支紀錄", view.title)
+        assertEquals(TransactionType.EXPENSE, view.form.type)
+        assertEquals(today, view.form.date)
+        assertEquals("", view.form.amountText)
+        assertFalse(view.showsDelete)
+        assertFalse(view.recurringMark)
+        assertTrue(view.typeEnabled)
+        assertNull(view.typeDisabledTitle)
+    }
+
+    @Test
+    fun theLabelsAndPlaceholdersAreThoseOfTheSpecification() {
+        val view = opened().view()
+
+        assertEquals("類型 *", view.typeLabel)
+        assertEquals("日期 *", view.dateLabel)
+        assertEquals("金額 *", view.amountLabel)
+        assertEquals("請輸入金額", view.amountPlaceholder)
+        assertEquals("帳戶 *", view.accountLabel)
+        assertEquals("請選擇帳戶", view.accountPlaceholder)
+        assertEquals("分類 *", view.categoryLabel)
+        assertEquals("請選擇分類", view.categoryPlaceholder)
+        assertEquals("備註", view.noteLabel)
+        assertEquals("選填備註", view.notePlaceholder)
+    }
+
+    @Test
+    fun theTransferFormLabelsTheFromAndToAccounts() {
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+
+        val view = m.view()
+
+        assertEquals("轉出帳戶 *", view.accountLabel)
+        assertEquals("請選擇轉出帳戶", view.accountPlaceholder)
+        assertEquals("轉入帳戶 *", view.toAccountLabel)
+        assertEquals("請選擇轉入帳戶", view.toAccountPlaceholder)
+        assertTrue(view.showsToAccount)
+        assertFalse(view.showsCategory)
+    }
+
+    @Test
+    fun anEditOpensWithTheValuesOfTheRecordTheEditTitleTheDeleteButtonAndTheTypeOff() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 10, 24), 500, bank.id, categoryId = food.id, note = "午餐"))
+
+        val view = opened(record.id).view()
+
+        assertEquals("編輯收支紀錄", view.title)
+        assertEquals("500", view.form.amountText)
+        assertEquals(CalendarDate(2026, 10, 24), view.form.date)
+        assertEquals(bank.id, view.form.accountId)
+        assertEquals("午餐", view.form.note)
+        assertTrue(view.showsDelete)
+        assertFalse(view.typeEnabled)
+        assertEquals("建立後不可更改類型", view.typeDisabledTitle)
+    }
+
+    @Test
+    fun theTypeCannotBeChangedInAnEdit() {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
+        val m = opened(record.id)
+
+        m.setType(TransactionType.INCOME)
+
+        assertEquals(TransactionType.EXPENSE, m.view().form.type)
+    }
+
+    @Test
+    fun aRecordThatIsGoneOnEntryGoesBackWithTheEditFailedError() {
+        val m = newModel("nope")
+        m.open()
+
+        assertEquals("編輯失敗，此紀錄已不存在。", m.finishRecordRead(m.readRecord()))
+    }
+
+    @Test
+    fun aFailedReadOfTheRecordShowsTheQueryFailedBannerWithRetryAndRetryReadsAgain() {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
+        val m = newModel(record.id)
+        m.open()
+        assertNull(m.finishRecordRead(RecordRead.Failed))
+
+        val failed = m.view()
+        assertEquals(RecordBanner("查詢失敗，請重新操作。", "重試"), failed.banner)
+        assertFalse(failed.canSave)
+
+        assertTrue(m.tapRetry())
+        assertTrue(m.needsRecordRead)
+        assertNull(m.finishRecordRead(m.readRecord()))
+        m.finishOptionsRead(m.readOptions())
+        assertNull(m.view().banner)
+        assertEquals("5", m.view().form.amountText)
+    }
+
+    @Test
+    fun whileTheOptionsLoadTheAccountAndCategoryFieldsLoadAndSaveIsOff() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = newModel()
+        m.open()
+        fillExpense(m, bank, food)
+
+        val view = m.view()
+
+        assertEquals(FieldLook.Loading, view.accountLook)
+        assertEquals(FieldLook.Loading, view.categoryLook)
+        assertFalse(view.canSave)
+        assertNull(view.banner)
+        assertNull(view.noAccountsHint)
+        assertEquals(emptyList(), view.accountOptions)
+    }
+
+    @Test
+    fun aFailedReadOfTheOptionsKeepsTheFormShowsTheBannerWithRetryAndSaveOff() {
+        val m = newModel()
+        m.open()
+        m.setAmount("100")
+        m.finishOptionsRead(RecordOptionsRead.Failed)
+
+        val view = m.view()
+
+        assertEquals(RecordBanner("查詢失敗，請重新操作。", "重試"), view.banner)
+        assertFalse(view.canSave)
+        assertEquals("100", view.form.amountText)
+        assertEquals(FieldLook.Normal, view.accountLook)
+    }
+
+    @Test
+    fun retryReadsTheOptionsAgainAndTheFormWorksAfterTheyLoad() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = newModel()
+        m.open()
+        m.finishOptionsRead(RecordOptionsRead.Failed)
+
+        assertTrue(m.tapRetry())
+        assertEquals(FieldLook.Loading, m.view().accountLook)
+        assertTrue(m.needsOptionsRead)
+        m.finishOptionsRead(m.readOptions())
+        fillExpense(m, bank, food)
+
+        assertNull(m.view().banner)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun retryDoesNothingWhenNothingFailed() {
+        val m = opened()
+
+        assertFalse(m.tapRetry())
+    }
+
+    @Test
+    fun withoutAnyActiveAccountTheAccountFieldIsOffWithTheHintTheLinkAndSaveOff() {
+        addExpenseCategory()
+        val view = opened().view()
+
+        assertEquals("尚無可用帳戶，請先新增帳戶。", view.noAccountsHint)
+        assertEquals("前往新增帳戶", view.addAccountLinkLabel)
+        assertEquals(FieldLook.Dimmed, view.accountLook)
+        assertFalse(view.canSave)
+    }
+
+    @Test
+    fun aTransferWithFewerThanTwoActiveAccountsShowsTheNoAccountHintToo() {
+        addAccount("活存")
+        val m = opened()
+        assertNull(m.view().noAccountsHint)
+
+        m.setType(TransactionType.TRANSFER)
+
+        assertEquals("尚無可用帳戶，請先新增帳戶。", m.view().noAccountsHint)
+        assertFalse(m.view().canSave)
+    }
+
+    @Test
+    fun anArchivedAccountDoesNotCountAsAvailable() {
+        addAccount("活存").also { accounts.archive(it.id) }
+        addExpenseCategory()
+
+        assertNotNull(opened().view().noAccountsHint)
+    }
+
+    @Test
+    fun theAddAccountLinkLeavesTheFormToTheAccountForm() {
+        val m = opened()
+
+        assertEquals(RecurringLink.ToAddAccount, m.tapAddAccountLink())
+    }
+
+    @Test
+    fun theAddAccountLinkDoesNothingWhenItIsNotShown() {
+        addAccount("活存")
+        addExpenseCategory()
+
+        assertNull(opened().tapAddAccountLink())
+    }
+
+    @Test
+    fun withoutAnEnabledCategoryOfTheTypeTheCategoryFieldIsOffWithTheHintTheLinkAndSaveOff() {
+        addAccount("活存")
+        val view = opened().view()
+
+        assertEquals("尚無可用分類，請先新增分類。", view.noCategoriesHint)
+        assertEquals("前往新增分類", view.addCategoryLinkLabel)
+        assertEquals(FieldLook.Dimmed, view.categoryLook)
+        assertFalse(view.canSave)
+    }
+
+    @Test
+    fun theAddCategoryLinkOpensTheCategoryListOnTheCurrentType() {
+        addAccount("活存")
+        val m = opened()
+
+        assertEquals(RecurringLink.ToAddCategory(CategoryType.EXPENSE), m.tapAddCategoryLink())
+        m.setType(TransactionType.INCOME)
+        assertEquals(RecurringLink.ToAddCategory(CategoryType.INCOME), m.tapAddCategoryLink())
+    }
+
+    @Test
+    fun aDisabledCategoryDoesNotCountAndTheOtherTypeDoesNotHelp() {
+        addAccount("活存")
+        addExpenseCategory().also { categories.disable(it.id) }
+        categories.add(CategoryType.INCOME, "薪資")
+
+        assertNotNull(opened().view().noCategoriesHint)
+    }
+
+    @Test
+    fun theTransferTypeShowsNoCategoryHintAndNoCategoryLink() {
+        addAccount("活存")
+        addAccount("現金")
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+
+        assertNull(m.view().noCategoriesHint)
+        assertNull(m.tapAddCategoryLink())
+    }
+
+    // Options
+
+    @Test
+    fun accountOptionsAreSortedByNameAndOnlyActiveAccountsAreListed() {
+        addAccount("B帳戶")
+        addAccount("A帳戶")
+        addAccount("C帳戶").also { accounts.archive(it.id) }
+        addExpenseCategory()
+
+        assertEquals(listOf("A帳戶", "B帳戶"), opened().view().accountOptions.map { it.label })
+    }
+
+    @Test
+    fun categoryOptionsFollowTheTypeInCreationOrder() {
+        addAccount("活存")
+        addExpenseCategory("乙")
+        addExpenseCategory("甲")
+        categories.add(CategoryType.INCOME, "薪資")
+        val m = opened()
+
+        assertEquals(listOf("乙", "甲"), m.view().categoryOptions.map { it.label })
+        m.setType(TransactionType.INCOME)
+        assertEquals(listOf("薪資"), m.view().categoryOptions.map { it.label })
+    }
+
+    @Test
+    fun aTransferTargetListExcludesTheChosenSource() {
+        val a = addAccount("A帳戶")
+        addAccount("B帳戶")
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+        m.selectAccount(a.id)
+
+        assertEquals(listOf("B帳戶"), m.view().toAccountOptions.map { it.label })
+    }
+
+    @Test
+    fun anEditKeepsTheArchivedAccountAndDisabledCategoryThatTheRecordUses() {
+        val bank = addAccount("活存")
+        val other = addAccount("現金")
+        val food = addExpenseCategory()
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = food.id))
+        accounts.archive(bank.id)
+        categories.disable(food.id)
+
+        val m = opened(record.id)
+
+        assertEquals(setOf(bank.id, other.id), m.view().accountOptions.map { it.id }.toSet())
+        assertEquals(listOf(food.id), m.view().categoryOptions.map { it.id })
+        assertNull(m.view().noAccountsHint)
+        assertNull(m.view().noCategoriesHint)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun aChoiceThatIsNotInTheOptionsIsIgnored() {
+        addAccount("活存")
+        addExpenseCategory()
+        val m = opened()
+
+        m.selectAccount("nope")
+        m.selectCategory("nope")
+
+        assertNull(m.view().form.accountId)
+        assertNull(m.view().form.categoryId)
+    }
+
+    // Fields and validation
+
+    @Test
+    fun switchingTheTypeKeepsDateAmountAndNoteAndClearsTheChoices() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = opened()
+        fillExpense(m, bank, food, "50")
+        m.setNote("x")
+
+        m.setType(TransactionType.INCOME)
+
+        val form = m.view().form
+        assertEquals(TransactionType.INCOME, form.type)
+        assertEquals("50", form.amountText)
+        assertEquals("x", form.note)
+        assertNull(form.accountId)
+        assertNull(form.categoryId)
+    }
+
+    @Test
+    fun theAmountMessagesFollowTheSpecAndAnEmptyAmountShowsNoMessage() {
+        val m = opened()
+
+        assertNull(m.view().amountError)
+        m.setAmount("0")
+        assertEquals("金額須為大於 0 的整數。", m.view().amountError)
+        m.setAmount("1.5")
+        assertEquals("金額須為大於 0 的整數。", m.view().amountError)
+        m.setAmount("1000000000")
+        assertEquals("金額不可超過 999,999,999。", m.view().amountError)
+        m.setAmount("1,250")
+        assertNull(m.view().amountError)
+    }
+
+    @Test
+    fun theNoteShowsItsCountAndTheLimitMessageOverOneHundredCharacters() {
+        val m = opened()
+        m.setNote("午餐")
+        assertEquals("2 / 100", m.view().noteCounter)
+        assertNull(m.view().noteError)
+
+        m.setNote("字".repeat(101))
+
+        assertEquals("101 / 100", m.view().noteCounter)
+        assertEquals("備註不可超過 100 字。", m.view().noteError)
+        assertFalse(m.view().canSave)
+    }
+
+    @Test
+    fun theToAccountMessageShowsAfterTheSourceChoiceClearedTheTarget() {
+        val a = addAccount("A帳戶")
+        val b = addAccount("B帳戶")
+        val m = opened()
+        m.setType(TransactionType.TRANSFER)
+        m.selectAccount(a.id)
+        m.selectToAccount(b.id)
+        assertNull(m.view().toAccountError)
+
+        m.selectAccount(b.id)
+
+        assertNull(m.view().form.toAccountId)
+        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        m.selectToAccount(a.id)
+        assertNull(m.view().toAccountError)
+    }
+
+    @Test
+    fun anEmptyRequiredFieldShowsNoMessageButKeepsSaveOff() {
+        addAccount("活存")
+        addExpenseCategory()
+        val view = opened().view()
+
+        assertNull(view.toAccountError)
+        assertFalse(view.canSave)
+    }
+
+    @Test
+    fun aFilledFormCanBeSaved() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = opened()
+
+        fillExpense(m, bank, food)
+
+        assertTrue(m.view().canSave)
+    }
+
+    // Cancel
+
+    @Test
+    fun cancelOfAnUnchangedFormLeaves() {
+        assertEquals(RecordCancelResult.Leave, opened().tapCancel())
+    }
+
+    @Test
+    fun cancelOfAChangedFormShowsTheDiscardDialogAndTheDialogButtonsAct() {
+        val m = opened()
+        m.setNote("x")
+
+        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertTrue(m.view().discardDialogOpen)
+        m.cancelDiscard()
+        assertFalse(m.view().discardDialogOpen)
+        assertEquals("x", m.view().form.note)
+        m.tapCancel()
+        assertTrue(m.confirmDiscard())
+        assertFalse(m.view().discardDialogOpen)
+    }
+
+    @Test
+    fun theDiscardDialogTextsAreThoseOfTheSpecification() {
+        assertEquals("捨棄變更", RecordFormModel.DISCARD_TITLE)
+        assertEquals("尚有未儲存的變更，是否確認離開？", RecordFormModel.DISCARD_BODY)
+        assertEquals("取消", RecordFormModel.DISCARD_CANCEL_LABEL)
+        assertEquals("確認", RecordFormModel.DISCARD_CONFIRM_LABEL)
+    }
+
+    @Test
+    fun changingAFieldBackToTheOriginalValueIsNotAChange() {
+        val m = opened()
+        m.setNote("x")
+        m.setNote("")
+
+        assertEquals(RecordCancelResult.Leave, m.tapCancel())
+    }
+
+    @Test
+    fun cancelDuringASaveAndWhileADialogIsOpenIsIgnored() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val m = opened()
+        fillExpense(m, bank, food)
+        m.beginSave()
+
+        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+    }
+
+    @Test
+    fun confirmingTheDiscardDialogIsIgnoredWhenItIsNotOpen() {
+        assertFalse(opened().confirmDiscard())
+    }
+
+    // Recurring mark
+
+    @Test
+    fun aRecordThatARuleGeneratedShowsTheRecurringMarkAndStaysEditableAndDeletable() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val generated = transactions.prepareRecurring(
+            listOf(TransactionDraft(TransactionType.EXPENSE, today, 300, bank.id, categoryId = food.id)),
+        ).single()
+        flaky.save(generated)
+
+        val view = opened(generated.id).view()
+
+        assertTrue(view.recurringMark)
+        assertEquals("週期", RecordFormModel.RECURRING_MARK_LABEL)
+        assertTrue(view.showsDelete)
+        assertEquals("300", view.form.amountText)
+    }
+
+    @Test
+    fun aRecordThatTheUserAddedShowsNoRecurringMark() {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
+
+        assertFalse(opened(record.id).view().recurringMark)
+    }
+
+    @Test
+    fun theRecurringMarkStaysAfterTheGeneratedRecordIsEdited() {
+        val bank = addAccount("活存")
+        val food = addExpenseCategory()
+        val generated = transactions.prepareRecurring(
+            listOf(TransactionDraft(TransactionType.EXPENSE, today, 300, bank.id, categoryId = food.id)),
+        ).single()
+        flaky.save(generated)
+        val m = opened(generated.id)
+        m.setAmount("400")
+        val request = assertNotNull(m.beginSave())
+        assertIs<SaveOutcome.Saved>(m.finishSave(m.performSave(request)))
+
+        assertTrue(opened(generated.id).view().recurringMark)
+        assertEquals(400, storedTransactions.get(generated.id)!!.amount)
+    }
+
+    // Save
+
+    private fun readyToSave(minimum: Long? = null, initial: Long = 0): Triple<RecordFormModel, Account, Category> {
+        val bank = addAccount("活存", initial, minimum)
+        val food = addExpenseCategory()
+        val m = opened()
+        fillExpense(m, bank, food)
+        return Triple(m, bank, food)
+    }
+
+    @Test
+    fun saveStartsOnlyWhenTheFormCanBeSavedAndTheMaskCoversTheFormMeanwhile() {
+        val m = opened()
+        assertNull(m.beginSave())
+
+        val (ready, _, _) = readyToSave()
+
+        assertNotNull(ready.beginSave())
+        assertTrue(ready.view().saving)
+        // Save keeps its on look under the mask, as the frame 儲存中 draws it, and starts nothing again.
+        assertTrue(ready.view().canSave)
+        assertNull(ready.beginSave())
+    }
+
+    @Test
+    fun aSecondTapDuringTheSaveStartsNothing() {
+        val (m, _, _) = readyToSave()
+        assertNotNull(m.beginSave())
+
+        assertNull(m.beginSave())
+    }
+
+    @Test
+    fun aTapAfterASuccessfulSaveStartsNothingWhileTheScreenLeaves() {
+        val (m, _, _) = readyToSave()
+        val request = assertNotNull(m.beginSave())
+
+        assertEquals(SaveOutcome.Saved("新增成功，紀錄已儲存。"), m.finishSave(m.performSave(request)))
+
+        assertNull(m.beginSave())
+        assertEquals(1, storedTransactions.getAll().size)
+    }
+
+    @Test
+    fun anEditedRecordGivesTheEditSuccessMessage() {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
+        val m = opened(record.id)
+        m.setAmount("7")
+        val request = assertNotNull(m.beginSave())
+
+        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), m.finishSave(m.performSave(request)))
+        assertEquals(7, storedTransactions.get(record.id)!!.amount)
+    }
+
+    @Test
+    fun aRecordThatIsGoneAtSaveTimeGoesBackWithTheSaveFailedError() {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 5, bank.id, categoryId = addExpenseCategory().id))
+        val m = opened(record.id)
+        m.setAmount("7")
+        transactions.delete(record.id)
+        val request = assertNotNull(m.beginSave())
+
+        assertEquals(SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。"), m.finishSave(m.performSave(request)))
+        assertNull(m.beginSave())
+    }
+
+    @Test
+    fun anAccountArchivedSinceTheChoiceClearsTheFieldAndShowsTheBannerWithTheInputKept() {
+        val (m, bank, food) = readyToSave()
+        accounts.archive(bank.id)
+        val request = assertNotNull(m.beginSave())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(活存)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        val view = m.view()
+        assertEquals(RecordBanner("儲存失敗，帳戶(活存)已封存，請重新選擇。", null), view.banner)
+        assertNull(view.form.accountId)
+        assertEquals(food.id, view.form.categoryId)
+        assertEquals("100", view.form.amountText)
+        assertFalse(view.saving)
+        assertTrue(storedTransactions.getAll().isEmpty())
+    }
+
+    @Test
+    fun aCategoryDisabledSinceTheChoiceClearsTheFieldAndShowsTheBanner() {
+        val (m, bank, food) = readyToSave()
+        categories.disable(food.id)
+        val request = assertNotNull(m.beginSave())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，分類(餐飲)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertNull(m.view().form.categoryId)
+        assertEquals(bank.id, m.view().form.accountId)
+        assertEquals("儲存失敗，分類(餐飲)已停用，請重新選擇。", m.view().banner?.text)
+    }
+
+    @Test
+    fun aFailedWriteStaysWithTheInputShowsTheBannerAndAllowsATryAgain() {
+        val (m, _, _) = readyToSave()
+        flaky.failure = IllegalStateException("disk")
+        val request = assertNotNull(m.beginSave())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，請重新操作。"), outcome)
+        assertEquals(RecordBanner("儲存失敗，請重新操作。", null), m.view().banner)
+        assertEquals("100", m.view().form.amountText)
+        flaky.failure = null
+        val retry = assertNotNull(m.beginSave())
+        assertEquals(SaveOutcome.Saved("新增成功，紀錄已儲存。"), m.finishSave(m.performSave(retry)))
+    }
+
+    @Test
+    fun theSaveBannerClearsWhenTheNextSaveStarts() {
+        val (m, _, _) = readyToSave()
+        flaky.failure = IllegalStateException("disk")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+        assertNotNull(m.view().banner)
+
+        flaky.failure = null
+        m.beginSave()
+
+        assertNull(m.view().banner)
+    }
+
+    @Test
+    fun aCancelledSaveIsNoFailure() {
+        val (m, _, _) = readyToSave()
+        flaky.failure = CancellationException("left the screen")
+        val request = assertNotNull(m.beginSave())
+
+        assertFailsWith<CancellationException> { m.performSave(request) }
+    }
+
+    @Test
+    fun theScreenFailureOutcomeIsTheSaveFailedMessage() {
+        assertEquals(SaveOutcome.Stay("儲存失敗，請重新操作。"), opened().saveFailedOutcome())
+    }
+
+    @Test
+    fun savingIsNeverBlockedByABudgetAndShowsNoBudgetWarning() {
+        val bank = addAccount("活存", 100_000)
+        val food = addExpenseCategory()
+        val budgets = BudgetService(InMemoryBudgetRepository(), accounts, categories, storedTransactions)
+        budgets.setAmount(BudgetTarget.account(bank.id), YearMonth(2026, 11), 100)
+        budgets.setAmount(BudgetTarget.category(food.id), YearMonth(2026, 11), 100)
+        val m = opened()
+        fillExpense(m, bank, food, "50,000")
+
+        val outcome = m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(SaveOutcome.Saved("新增成功，紀錄已儲存。"), outcome)
+    }
+
+    // Minimum balance dialog
+
+    @Test
+    fun aSaveBelowTheMinimumOpensTheDialogWithoutSavingAndKeepsTheInput() {
+        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        val request = assertNotNull(m.beginSave())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertIs<SaveOutcome.ConfirmMinimum>(outcome)
+        val view = m.view()
+        assertFalse(view.saving)
+        val dialog = assertNotNull(view.minimumDialog)
+        assertEquals("餘額低於存款下限", dialog.title)
+        assertEquals("儲存後，下列帳戶的餘額將低於存款下限，是否仍要儲存？", dialog.body)
+        assertEquals(listOf("活存：儲存後餘額 NT$ 800，存款下限 NT$ 1,000"), dialog.lines.map { it.text })
+        assertEquals("返回修改", dialog.backLabel)
+        assertEquals("仍要儲存", dialog.confirmLabel)
+        assertEquals("400", view.form.amountText)
+        assertTrue(storedTransactions.getAll().isEmpty())
+    }
+
+    @Test
+    fun backToEditingClosesTheDialogKeepsTheInputAndSavesNothing() {
+        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        m.tapKeepEditing()
+
+        assertNull(m.view().minimumDialog)
+        assertEquals("400", m.view().form.amountText)
+        assertTrue(storedTransactions.getAll().isEmpty())
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun saveAnywayClosesTheDialogMasksTheFormSavesWithoutAskingAgainAndGivesTheNormalMessage() {
+        val (m, bank, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        val request = assertNotNull(m.tapSaveAnyway())
+
+        assertNull(m.view().minimumDialog)
+        assertTrue(m.view().saving)
+        assertEquals(SaveOutcome.Saved("新增成功，紀錄已儲存。"), m.finishSave(m.performSave(request)))
+        assertEquals(800, balances.balanceOf(bank.id))
+        assertNull(m.view().minimumDialog)
+    }
+
+    @Test
+    fun saveAnywayTwiceStartsOnlyOneSave() {
+        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertNotNull(m.tapSaveAnyway())
+
+        assertNull(m.tapSaveAnyway())
+    }
+
+    @Test
+    fun saveAnywayWithoutAnOpenDialogStartsNothing() {
+        val (m, _, _) = readyToSave()
+
+        assertNull(m.tapSaveAnyway())
+    }
+
+    @Test
+    fun saveAnywayStillChecksTheArchivedAccountFirstAndAFailedWriteLeavesTheDialogClosedWithTheBanner() {
+        val (m, bank, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+        accounts.archive(bank.id)
+        val request = assertNotNull(m.tapSaveAnyway())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(活存)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        assertNull(m.view().minimumDialog)
+        assertNotNull(m.view().banner)
+    }
+
+    @Test
+    fun cancelAndEditsAreIgnoredWhileTheMinimumDialogIsOpen() {
+        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        m.setAmount("1")
+        assertEquals("400", m.view().form.amountText)
+        assertNull(m.beginSave())
+    }
+
+    @Test
+    fun theDialogListsSeveralAccountsSortedByNameWithTheirOwnLines() {
+        val second = addAccount("B帳戶", 2_000, 2_100)
+        val first = addAccount("A帳戶", 0, 100)
+        val third = addAccount("C帳戶", 1_000)
+        val record = transactions.add(TransactionDraft(TransactionType.TRANSFER, today, 500, third.id, second.id))
+        val m = opened(record.id)
+        m.selectAccount(first.id)
+        m.selectToAccount(third.id)
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertEquals(
+            listOf(
+                "A帳戶：儲存後餘額 -NT$ 500，存款下限 NT$ 100",
+                "B帳戶：儲存後餘額 NT$ 2,000，存款下限 NT$ 2,100",
+            ),
+            m.view().minimumDialog!!.lines.map { it.text },
+        )
+    }
+
+    @Test
+    fun saveKeepsItsOnLookWhileTheMinimumDialogIsOpen() {
+        val (m, _, _) = readyToSave(minimum = 1_000, initial = 1_200)
+        m.setAmount("400")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+
+        assertNotNull(m.view().minimumDialog)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun anEditOfTheFormClearsTheBannerOfTheLastSaveFailure() {
+        val (m, _, _) = readyToSave()
+        flaky.failure = IllegalStateException("disk")
+        m.finishSave(m.performSave(assertNotNull(m.beginSave())))
+        assertNotNull(m.view().banner)
+
+        m.setNote("x")
+
+        assertNull(m.view().banner)
+    }
+
+    @Test
+    fun theFormCannotBeEditedWhileASaveRuns() {
+        val (m, _, _) = readyToSave()
+        assertNotNull(m.beginSave())
+
+        m.setAmount("1")
+        m.setType(TransactionType.INCOME)
+
+        assertEquals("100", m.view().form.amountText)
+        assertEquals(TransactionType.EXPENSE, m.view().form.type)
+    }
+
+    // Delete
+
+    private fun editing(): Pair<RecordFormModel, Transaction> {
+        val bank = addAccount("活存")
+        val record = transactions.add(TransactionDraft(TransactionType.EXPENSE, today, 500, bank.id, categoryId = addExpenseCategory().id))
+        return opened(record.id) to record
+    }
+
+    @Test
+    fun theDeleteButtonOpensTheDialogOnlyInAnEdit() {
+        assertFalse(opened().tapDelete())
+        val (m, _) = editing()
+
+        assertTrue(m.tapDelete())
+
+        val dialog = assertNotNull(m.view().deleteDialog)
+        assertEquals("刪除", dialog.title)
+        assertEquals("是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。", dialog.body)
+        assertEquals("取消", dialog.cancelLabel)
+        assertEquals("確認", dialog.confirmLabel)
+        assertFalse(dialog.deleting)
+        assertNull(dialog.error)
+    }
+
+    @Test
+    fun cancelInTheDeleteDialogClosesItAndLeavesTheRecord() {
+        val (m, record) = editing()
+        m.tapDelete()
+
+        assertTrue(m.cancelDelete())
+
+        assertNull(m.view().deleteDialog)
+        assertNotNull(storedTransactions.get(record.id))
+    }
+
+    @Test
+    fun confirmingTheDeleteMasksTheDialogAndBlocksCancelAndASecondConfirm() {
+        val (m, record) = editing()
+        m.tapDelete()
+
+        assertEquals(record.id, m.beginDelete())
+
+        assertTrue(m.view().deleteDialog!!.deleting)
+        assertFalse(m.cancelDelete())
+        assertNull(m.beginDelete())
+    }
+
+    @Test
+    fun anExistingRecordIsDeletedWithTheSuccessMessage() {
+        val (m, record) = editing()
+        m.tapDelete()
+        val id = assertNotNull(m.beginDelete())
+
+        assertEquals(DeleteOutcome.Deleted("刪除成功，紀錄已被刪除。"), m.finishDelete(m.performDelete(id)))
+
+        assertNull(storedTransactions.get(record.id))
+        assertNull(m.beginDelete())
+    }
+
+    @Test
+    fun aRecordThatIsGoneGoesBackWithTheDeleteFailedError() {
+        val (m, record) = editing()
+        m.tapDelete()
+        val id = assertNotNull(m.beginDelete())
+        transactions.delete(record.id)
+
+        assertEquals(DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。"), m.finishDelete(m.performDelete(id)))
+    }
+
+    @Test
+    fun aFailedDeleteKeepsTheDialogOpenWithTheErrorAndAllowsATryAgain() {
+        val (m, record) = editing()
+        m.tapDelete()
+        flaky.failure = IllegalStateException("disk")
+        val id = assertNotNull(m.beginDelete())
+
+        assertEquals(DeleteOutcome.Failed("刪除失敗，請重新操作。"), m.finishDelete(m.performDelete(id)))
+
+        val dialog = assertNotNull(m.view().deleteDialog)
+        assertFalse(dialog.deleting)
+        assertEquals("刪除失敗，請重新操作。", dialog.error)
+        flaky.failure = null
+        val again = assertNotNull(m.beginDelete())
+        assertNull(m.view().deleteDialog!!.error)
+        assertEquals(DeleteOutcome.Deleted("刪除成功，紀錄已被刪除。"), m.finishDelete(m.performDelete(again)))
+        assertNull(storedTransactions.get(record.id))
+    }
+
+    @Test
+    fun aCancelledDeleteIsNoFailure() {
+        val (m, _) = editing()
+        m.tapDelete()
+        flaky.failure = CancellationException("left the screen")
+        val id = assertNotNull(m.beginDelete())
+
+        assertFailsWith<CancellationException> { m.performDelete(id) }
+    }
+
+    @Test
+    fun theScreenFailureOutcomeOfADeleteIsTheDeleteFailedMessage() {
+        assertEquals(DeleteOutcome.Failed("刪除失敗，請重新操作。"), opened().deleteFailedOutcome())
+    }
+
+    @Test
+    fun cancelOfTheFormIsIgnoredWhileTheDeleteDialogIsOpen() {
+        val (m, _) = editing()
+        m.tapDelete()
+
+        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+    }
+}

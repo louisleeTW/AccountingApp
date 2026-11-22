@@ -1,5 +1,17 @@
 package com.accountingapp.app
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -12,7 +24,6 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.ui.semantics.Role
 import com.accountingapp.app.theme.TealFinanceIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +48,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +81,72 @@ import com.accountingapp.presentation.calendarDateFromPickerMillis
 import com.accountingapp.presentation.formatDate
 import com.accountingapp.presentation.toPickerMillis
 
+/**
+ * The box of every form field, as the frames draw it: a 12dp corner, the small label inside the box above the value or
+ * the placeholder, and the message or hint under the box. The border is 1dp; it is 2dp with focus and with an error.
+ * [boxModifier] sits on the box, so a press field puts its click there; [alpha] dims a field that cannot be used.
+ */
+@Composable
+private fun FieldFrame(
+    label: String,
+    error: String?,
+    helper: String?,
+    helperWarning: Boolean,
+    focused: Boolean,
+    minHeight: Dp,
+    shape: Shape,
+    alpha: Float,
+    boxModifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+    /** Right-aligned under the box, level with the message (the note field's `0 / 100`). */
+    counter: String? = null,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = when {
+        error != null -> scheme.error
+        focused -> scheme.primary
+        else -> tealFinanceFieldOutlineColor(scheme)
+    }
+    val message = error ?: helper
+    Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(4.dp)) {
+        Row(
+            boxModifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .border(if (error != null || focused) 2.dp else 1.dp, borderColor, shape)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (error != null) scheme.error else tealFinanceSecondaryTextColor(scheme),
+                )
+                content()
+            }
+            trailing?.invoke()
+        }
+        if (message != null || counter != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+                Text(
+                    message.orEmpty(),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        error != null -> scheme.error
+                        helperWarning -> MaterialTheme.extraColors.warning
+                        else -> tealFinanceSecondaryTextColor(scheme)
+                    },
+                )
+                counter?.let { SecondaryText(it) }
+            }
+        }
+    }
+}
+
 @Composable
 fun FormTextField(
     value: String,
@@ -86,38 +160,59 @@ fun FormTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     /** Shown in place of an empty value, with or without focus. It is a display only: it is never the field text. */
     emptyDisplay: String? = null,
-    /** Corner shape of the field; the recurring rule frames use the small (12dp) corner. */
-    shape: Shape = MaterialTheme.shapes.medium,
-    /**
-     * Opt-in look of the recurring rule frames: the label stays small at the top and an empty field shows [placeholder],
-     * with and without focus. Off by default, so the fields of the other pages look as before.
-     */
-    alwaysShowPlaceholder: Boolean = false,
+    /** How the typed value is drawn (the amount fields draw thousands separators). The field text stays as typed. */
+    valueTransformation: VisualTransformation? = null,
+    /** Corner shape of the field box. */
+    shape: Shape = MaterialTheme.shapes.small,
+    /** Right-aligned text under the box, such as the note's `0 / 100`. */
+    counter: String? = null,
 ) {
-    val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
-    OutlinedTextField(
+    val scheme = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
         visualTransformation = when {
-            alwaysShowPlaceholder -> EmptyValueDisplay(placeholder, placeholderColor)
             emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+            valueTransformation != null -> valueTransformation
             else -> VisualTransformation.None
         },
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        isError = error != null,
-        supportingText = (error ?: helper)?.let { { Text(it) } },
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
-        shape = shape,
-        colors = fieldColors(),
+        interactionSource = interactions,
         modifier = Modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            FieldFrame(
+                label = label,
+                error = error,
+                helper = helper,
+                helperWarning = false,
+                focused = focused,
+                minHeight = if (singleLine) FIELD_MIN_HEIGHT else MULTILINE_FIELD_MIN_HEIGHT,
+                shape = shape,
+                alpha = 1f,
+                counter = counter,
+            ) {
+                Box {
+                    if (value.isEmpty() && emptyDisplay == null) {
+                        Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
+                    }
+                    inner()
+                }
+            }
+        },
     )
 }
 
+private val FIELD_MIN_HEIGHT = 60.dp
+private val MULTILINE_FIELD_MIN_HEIGHT = 96.dp
+
 /**
  * Draws [display] for an empty value, in [color] when it is given (a placeholder). The cursor stays at the start, and
- * typing replaces the display. As the drawn text is not empty, the label of the field stays small at the top.
+ * typing replaces the display.
  */
 internal class EmptyValueDisplay(
     private val display: String,
@@ -138,21 +233,42 @@ internal class EmptyValueDisplay(
     }
 }
 
-@Composable
-private fun fieldColors(dimWhenDisabled: Boolean = false): TextFieldColors {
-    val scheme = MaterialTheme.colorScheme
-    val outline = tealFinanceFieldOutlineColor(scheme)
-    if (!dimWhenDisabled) return OutlinedTextFieldDefaults.colors(unfocusedBorderColor = outline)
-    // The recurring rule frames dim a disabled field as a whole (opacity), so its parts keep their normal colours.
-    return OutlinedTextFieldDefaults.colors(
-        unfocusedBorderColor = outline,
-        disabledTextColor = scheme.onSurface,
-        disabledBorderColor = outline,
-        disabledLabelColor = scheme.onSurfaceVariant,
-        disabledPlaceholderColor = scheme.onSurfaceVariant,
-        disabledTrailingIconColor = scheme.onSurfaceVariant,
-        disabledSupportingTextColor = scheme.onSurfaceVariant,
-    )
+/**
+ * Draws a whole number with a comma every three digits (`1250` as `1,250`). A text that is not only digits (a sign,
+ * a point, a letter) is drawn as it is, so the message of the field still matches what the user sees.
+ * The field text stays as typed; only the drawing and the cursor positions change.
+ */
+internal object ThousandsSeparatorTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
+        val n = digits.length
+        // A comma goes before the digit at index i (1 until n) when the digits after it, counting it, are a multiple of three.
+        fun commaBefore(i: Int) = i in 1 until n && (n - i) % 3 == 0
+        val shown = buildString {
+            digits.forEachIndexed { i, c ->
+                if (commaBefore(i)) append(',')
+                append(c)
+            }
+        }
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = offset + (1..offset).count { commaBefore(it) }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                var original = 0
+                var position = 0
+                while (original < n && position < offset) {
+                    if (commaBefore(original)) position++
+                    if (position < offset) {
+                        position++
+                        original++
+                    }
+                }
+                return original
+            }
+        }
+        return TransformedText(AnnotatedString(shown), mapping)
+    }
 }
 
 /** Read-only field that opens a picker when pressed. */
@@ -170,40 +286,34 @@ private fun PressField(
     helperWarning: Boolean = false,
     /** Spoken description of a disabled field, for the Title of the specification. */
     disabledTitle: String? = null,
-    /** When set, a disabled field is drawn at this opacity with its normal colours (the recurring rule frames). */
-    disabledAlpha: Float? = null,
-    shape: Shape = MaterialTheme.shapes.medium,
-    /** See [FormTextField]: the small label at the top and the placeholder of an empty field, with and without focus. */
-    alwaysShowPlaceholder: Boolean = false,
+    /** A disabled field is drawn at this opacity. */
+    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
+    shape: Shape = MaterialTheme.shapes.small,
 ) {
-    val interactions = remember { MutableInteractionSource() }
-    val placeholderColor = MaterialTheme.colorScheme.onSurfaceVariant
-    LaunchedEffect(interactions) {
-        interactions.interactions.collect { if (it is PressInteraction.Release) onClick() }
-    }
-    OutlinedTextField(
-        value = value,
-        onValueChange = {},
-        readOnly = true,
-        enabled = enabled,
-        visualTransformation = if (alwaysShowPlaceholder) EmptyValueDisplay(placeholder, placeholderColor) else VisualTransformation.None,
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        isError = error != null,
-        supportingText = (error ?: helper)?.let { text ->
-            { Text(text, color = if (error == null && helperWarning) MaterialTheme.extraColors.warning else Color.Unspecified) }
-        },
-        trailingIcon = trailing,
-        singleLine = true,
+    val scheme = MaterialTheme.colorScheme
+    FieldFrame(
+        label = label,
+        error = error,
+        helper = helper,
+        helperWarning = helperWarning,
+        focused = false,
+        minHeight = FIELD_MIN_HEIGHT,
         shape = shape,
-        colors = fieldColors(dimWhenDisabled = disabledAlpha != null),
-        interactionSource = interactions,
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (!enabled && disabledAlpha != null) disabledAlpha else 1f)
+        alpha = if (enabled) 1f else disabledAlpha,
+        boxModifier = Modifier
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
-    )
+        trailing = trailing,
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
+        } else {
+            Text(value, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+        }
+    }
 }
+
+private const val DEFAULT_DISABLED_ALPHA = 0.5f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -215,12 +325,11 @@ fun DateField(
     placeholder: String = "yyyy/MM/dd",
     error: String? = null,
     enabled: Boolean = true,
-    /** Draws the `calendar_today` icon at the end, as the recurring rule frames do. */
+    /** Draws the `calendar_today` icon at the end, as the frames do. */
     showIcon: Boolean = false,
     disabledTitle: String? = null,
-    disabledAlpha: Float? = null,
-    shape: Shape = MaterialTheme.shapes.medium,
-    alwaysShowPlaceholder: Boolean = false,
+    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
+    shape: Shape = MaterialTheme.shapes.small,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -242,7 +351,6 @@ fun DateField(
         disabledTitle = disabledTitle,
         disabledAlpha = disabledAlpha,
         shape = shape,
-        alwaysShowPlaceholder = alwaysShowPlaceholder,
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
@@ -259,7 +367,10 @@ fun DateField(
     }
 }
 
-/** Dropdown of (id, text) options. */
+/**
+ * A pick field over (id, text) options. It opens a drop-down menu, or a bottom sheet titled [sheetTitle] when that is
+ * set (the narrow layout of the specification). It opens nothing while there is no option.
+ */
 @Composable
 fun PickerField(
     label: String,
@@ -268,15 +379,15 @@ fun PickerField(
     options: List<Pair<String, String>>,
     enabled: Boolean,
     error: String?,
-    /** Draws the `arrow_drop_down` icon at the end, as the recurring rule frames do. */
+    /** Draws the `arrow_drop_down` icon at the end. */
     showArrow: Boolean = false,
     /** Draws a spinner at the end in place of the arrow while the options load. */
     loading: Boolean = false,
     helper: String? = null,
     helperWarning: Boolean = false,
-    disabledAlpha: Float? = null,
-    shape: Shape = MaterialTheme.shapes.medium,
-    alwaysShowPlaceholder: Boolean = false,
+    disabledAlpha: Float = DEFAULT_DISABLED_ALPHA,
+    shape: Shape = MaterialTheme.shapes.small,
+    sheetTitle: String? = null,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -287,10 +398,10 @@ fun PickerField(
             placeholder = placeholder,
             error = error,
             enabled = enabled,
-            onClick = { open = true },
+            onClick = { if (options.isNotEmpty()) open = true },
             trailing = when {
                 loading -> {
-                    { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) }
+                    { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
                 }
                 showArrow -> {
                     { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp)) }
@@ -301,16 +412,151 @@ fun PickerField(
             helperWarning = helperWarning,
             disabledAlpha = disabledAlpha,
             shape = shape,
-            alwaysShowPlaceholder = alwaysShowPlaceholder,
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (id, text) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = {
-                    open = false
-                    onPick(id)
-                })
+        if (sheetTitle == null) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (id, text) ->
+                    DropdownMenuItem(text = { Text(text) }, onClick = {
+                        open = false
+                        onPick(id)
+                    })
+                }
+            }
+        } else if (open) {
+            OptionSheet(sheetTitle, options, selectedId, onDismiss = { open = false }) { id ->
+                open = false
+                onPick(id)
             }
         }
+    }
+}
+
+/** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OptionSheet(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = scheme.surface,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Text(title, Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                items(options, key = { it.first }) { (id, text) ->
+                    val selected = id == selectedId
+                    Row(
+                        Modifier.fillMaxWidth().height(64.dp).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
+                        Arrangement.SpaceBetween,
+                        Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (selected) scheme.primary else scheme.onSurface,
+                        )
+                        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An outlined button of a form (取消, and 刪除 with [danger]): a 1dp outline in the border colour and the label in the
+ * accent colour, as the frames draw it. The default outlined button of Material draws a grey label here.
+ */
+@Composable
+fun FormOutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val tone = if (danger) scheme.error else scheme.primary
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = tone),
+        border = BorderStroke(1.dp, if (danger) scheme.error else tealFinanceFieldOutlineColor(scheme)),
+        content = content,
+    )
+}
+
+/**
+ * The error box above a form: a 12dp box with a 1dp danger outline on the surface colour, the message in danger text,
+ * and a text button (the accent colour) when [actionLabel] is set (重試).
+ */
+@Composable
+fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    val danger = MaterialTheme.colorScheme.error
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, danger, MaterialTheme.shapes.small)
+            .padding(start = 16.dp, end = if (actionLabel != null) 8.dp else 16.dp, top = 8.dp, bottom = 8.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+        if (actionLabel != null) TextButton(onClick = onAction) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
+    }
+}
+
+/** A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set. */
+@Composable
+fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        field()
+        if (hint != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    linkLabel,
+                    Modifier.clickable(role = Role.Button, onClick = onLink),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                )
+            }
+        }
+    }
+}
+
+/** The discard changes dialog (size S): the cancel as a text button, the confirm as the primary button. */
+@Composable
+fun DiscardChangesDialog(
+    title: String,
+    body: String,
+    cancelLabel: String,
+    confirmLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    DialogFrame(
+        title = title,
+        saving = false,
+        onDismiss = onCancel,
+        actions = {
+            TextButton(onClick = onCancel) { Text(cancelLabel) }
+            Button(onClick = onConfirm) { Text(confirmLabel) }
+        },
+    ) {
+        Text(body, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
 }
 
@@ -385,6 +631,8 @@ fun DialogFrame(
     saving: Boolean,
     /** Text under the spinner of the saving layer. */
     savingLabel: String? = null,
+    /** Draws the saving layer as a dimmed dialog with a spinner in a white circle (the delete dialog frames). */
+    circleSpinner: Boolean = false,
     onDismiss: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
@@ -401,7 +649,11 @@ fun DialogFrame(
                     content()
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.End), Alignment.CenterVertically, content = actions)
                 }
-                if (saving) Box(Modifier.matchParentSize()) { LoadingOverlay(savingLabel) }
+                if (saving) {
+                    Box(Modifier.matchParentSize()) {
+                        if (circleSpinner) BusyScrim(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)) else LoadingOverlay(savingLabel)
+                    }
+                }
             }
         }
     }
@@ -471,9 +723,9 @@ fun TableMessageCard(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given. */
+/** Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing] after the title. */
 @Composable
-fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
+fun PageTopBar(title: String, onBack: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
         Arrangement.spacedBy(16.dp),
@@ -487,14 +739,15 @@ fun PageTopBar(title: String, onBack: (() -> Unit)? = null) {
             )
         }
         Text(title, style = MaterialTheme.typography.titleLarge)
+        trailing?.invoke()
     }
 }
 
 /** Dimmed layer over a page while a write runs, with a spinner in a white circle. Blocks all taps below. */
 @Composable
-fun BusyScrim() {
+fun BusyScrim(scrim: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)) {
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)).clickable(enabled = true, onClick = {}),
+        Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,
     ) {
         Box(
