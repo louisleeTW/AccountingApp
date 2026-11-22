@@ -350,7 +350,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                             error = validation.balanceError?.message,
                         )
                         if (f.type == AccountType.FIXED_DEPOSIT) {
-                            DateField("到期日", f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true)
+                            DateField("到期日", f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true, showIcon = true)
                             FormTextField(
                                 value = f.interestRateText,
                                 onValueChange = { form = f.copy(interestRateText = it) },

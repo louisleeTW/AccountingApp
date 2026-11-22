@@ -95,6 +95,21 @@ class TealFinanceThemeTest {
     }
 
     @Test
+    fun noOptionHintUsesMutedColorOfEachTheme() {
+        assertEquals(Color(0xFF5B6B67), tealFinanceHintTextColor(tealFinanceColorScheme(dark = false)))
+        assertEquals(Color(0xFF9DB0AB), tealFinanceHintTextColor(tealFinanceColorScheme(dark = true)))
+    }
+
+    @Test
+    fun scrimOfALoadingOverlayIsBlackAtAlpha032InBothThemes() {
+        assertEquals(0.32f, TEAL_FINANCE_SCRIM_ALPHA)
+        listOf(false, true).forEach { dark ->
+            val scrim = tealFinanceScrimColor(tealFinanceColorScheme(dark))
+            assertEquals(Color.Black.copy(alpha = 0.32f), scrim)
+        }
+    }
+
+    @Test
     fun unfocusedFieldOutlineUsesBorderColorOfEachTheme() {
         assertEquals(Color(0xFFD5E3DF), tealFinanceFieldOutlineColor(tealFinanceColorScheme(dark = false)))
         assertEquals(Color(0xFF2C3A37), tealFinanceFieldOutlineColor(tealFinanceColorScheme(dark = true)))

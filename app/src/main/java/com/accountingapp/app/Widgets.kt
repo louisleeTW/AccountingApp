@@ -80,6 +80,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
+import com.accountingapp.app.theme.tealFinanceHintTextColor
+import com.accountingapp.app.theme.tealFinanceScrimColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.transaction.TransactionType
@@ -321,6 +323,13 @@ private fun PressField(
 
 private const val DEFAULT_DISABLED_ALPHA = 0.5f
 
+/** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
+internal data class DateFieldTrailing(val clear: Boolean, val icon: Boolean)
+
+/** The icon follows [showIcon] (the frames draw it with and without a date); 清除 shows for a chosen date of a clearable field. */
+internal fun dateFieldTrailing(showIcon: Boolean, clearable: Boolean, hasDate: Boolean) =
+    DateFieldTrailing(clear = clearable && hasDate, icon = showIcon)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DateField(
@@ -347,14 +356,13 @@ fun DateField(
         error = error,
         enabled = enabled,
         onClick = { picking = true },
-        trailing = when {
-            clearable && date != null -> {
-                { TextButton(onClick = { onChange(null) }, enabled = enabled) { Text("清除") } }
+        trailing = dateFieldTrailing(showIcon, clearable, hasDate = date != null).takeIf { it.clear || it.icon }?.let { parts ->
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (parts.clear) TextButton(onClick = { onChange(null) }, enabled = enabled) { Text("清除") }
+                    if (parts.icon) Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp))
+                }
             }
-            showIcon -> {
-                { Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp)) }
-            }
-            else -> null
         },
         disabledTitle = disabledTitle,
         disabledAlpha = disabledAlpha,
@@ -608,7 +616,7 @@ fun FieldWithHint(hint: String?, linkLabel: String, onLink: () -> Unit, field: @
         field()
         if (hint != null) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = tealFinanceHintTextColor(MaterialTheme.colorScheme))
                 Text(
                     linkLabel,
                     Modifier.clickable(role = Role.Button, onClick = onLink),
@@ -841,7 +849,7 @@ fun PageTopBar(
 
 /** Dimmed layer over a page while a write runs, with a spinner in a white circle. Blocks all taps below. */
 @Composable
-fun BusyScrim(scrim: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.4f)) {
+fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme)) {
     Box(
         Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center,

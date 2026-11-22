@@ -110,6 +110,15 @@ fun tealFinanceColorScheme(dark: Boolean): ColorScheme {
 /** Secondary text (type labels, status labels, detail lines): the `muted` color of the theme. */
 fun tealFinanceSecondaryTextColor(scheme: ColorScheme): Color = scheme.onSurfaceVariant
 
+/** Hint under a field (for example 尚無可用帳戶，請先新增帳戶。): the `muted` color of the theme, as the frames draw it. */
+fun tealFinanceHintTextColor(scheme: ColorScheme): Color = tealFinanceSecondaryTextColor(scheme)
+
+/** Alpha of the black scrim of a loading overlay (frame `stage-2 新增紀錄 儲存中`, layer 遮罩 36:563: rgba(0,0,0,0.32)). */
+const val TEAL_FINANCE_SCRIM_ALPHA = 0.32f
+
+/** Scrim of a loading overlay: the theme scrim color (black) at [TEAL_FINANCE_SCRIM_ALPHA]. */
+fun tealFinanceScrimColor(scheme: ColorScheme): Color = scheme.scrim.copy(alpha = TEAL_FINANCE_SCRIM_ALPHA)
+
 /** Outline of a text field that has no focus and no error: the `border` color of the theme. */
 fun tealFinanceFieldOutlineColor(scheme: ColorScheme): Color = scheme.outlineVariant
 
