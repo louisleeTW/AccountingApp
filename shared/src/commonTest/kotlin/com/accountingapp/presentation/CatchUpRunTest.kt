@@ -114,6 +114,23 @@ class CatchUpRunTest {
     }
 
     @Test
+    fun aRunThatIsLaunchedInAScopeThatIsAlreadyCancelledFreesTheHomeAndTheNextRunStarts() {
+        val observer = Observer(coordinator)
+        val deadScope = CoroutineScope(Job().apply { cancel() } + Dispatchers.Unconfined)
+        var bodyRuns = 0
+
+        assertTrue(coordinator.start(deadScope) { bodyRuns++; CatchUpResult.Done(1) })
+
+        assertEquals(0, bodyRuns) // the cancelled scope never runs the body
+        assertEquals(CatchUpState(), coordinator.state)
+        assertEquals(CatchUpState(), observer.states.last())
+        assertTrue(observer.outcomes.isEmpty())
+        assertTrue(coordinator.start(processScope) { CatchUpResult.Done(1) })
+        assertEquals(CatchUpState(), coordinator.state)
+        assertEquals(listOf(CatchUpOutcome("已補建 1 筆週期紀錄。", isError = false, reload = true)), observer.outcomes)
+    }
+
+    @Test
     fun theSecondRunAfterTheFirstDoesNotHoldTheHomeAndTheAppStartRunIsTheFirstOne() {
         val observer = Observer(coordinator)
         coordinator.start(processScope) { CatchUpResult.Done(0) }

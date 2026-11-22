@@ -23,9 +23,10 @@ data class CatchUpOutcome(val message: String?, val isError: Boolean, val reload
 
 /**
  * Decides when the catch-up of recurring records runs and what its end shows (首頁總覽-首頁, 補建週期紀錄).
- * The screen asks [tryStart] at every start of the activity (the first start of the process is the app start, each later
- * one a return to the foreground) and calls the service only when it returns true, so only one run goes on at a time.
- * Call all functions from the main thread. The container of the app holds one instance for the whole process.
+ * A screen never starts a run itself: the container of the app calls [start] at every start of the activity (the first
+ * start of the process is the app start, each later one a return to the foreground), and a screen observes [stateFlow]
+ * and [outcomes]. Only one run goes on at a time.
+ * Call [start] from the main thread. The container of the app holds one instance for the whole process.
  *
  * The run belongs to the process, not to the screen: [start] launches it in a scope that the caller holds for the whole
  * process, so a screen that is destroyed and created again (rotation, system theme change) during the run does not
@@ -56,7 +57,9 @@ class CatchUpCoordinator {
      */
     fun start(scope: CoroutineScope, run: suspend () -> CatchUpResult): Boolean {
         if (!tryStart()) return false
-        scope.launch {
+        var bodyRan = false
+        val job = scope.launch {
+            bodyRan = true
             val outcome = try {
                 finish(run())
             } catch (e: Exception) {
@@ -64,11 +67,14 @@ class CatchUpCoordinator {
             }
             if (outcome.message != null || outcome.reload) ended.send(outcome)
         }
+        // A scope that is already cancelled never runs the body, so nothing else frees the state. A body that ran
+        // frees it itself, and this handler then leaves a later run alone.
+        job.invokeOnCompletion { if (!bodyRan) current.value = CatchUpState() }
         return true
     }
 
     /** True when a run may start. False while another run goes on: a return to the foreground then starts nothing. */
-    fun tryStart(): Boolean {
+    internal fun tryStart(): Boolean {
         if (state.running) return false
         current.value = CatchUpState(running = true, holdsHome = !started)
         started = true
@@ -76,7 +82,7 @@ class CatchUpCoordinator {
     }
 
     /** The run ended with [result]. */
-    fun finish(result: CatchUpResult): CatchUpOutcome {
+    internal fun finish(result: CatchUpResult): CatchUpOutcome {
         current.value = CatchUpState()
         return when (result) {
             is CatchUpResult.Done ->
@@ -91,7 +97,7 @@ class CatchUpCoordinator {
      * The run broke off with [error] outside the service (for example the database cannot open). A cancellation ends
      * the run and is thrown again: it is no failure. Any other error gives the failure message.
      */
-    fun failed(error: Exception): CatchUpOutcome {
+    internal fun failed(error: Exception): CatchUpOutcome {
         current.value = CatchUpState()
         rethrowCancellation(error)
         return FAILED
