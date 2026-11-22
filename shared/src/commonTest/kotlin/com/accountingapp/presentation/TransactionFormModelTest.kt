@@ -157,6 +157,58 @@ class TransactionFormModelTest {
     }
 
     @Test
+    fun editKeepsADisabledCategoryThatTheRecordAlreadyUses() {
+        model.save(expenseForm(), null)
+        val id = transactionRepo.getAll().single().id
+        categories.disable(food.id)
+
+        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), model.save(expenseForm("9"), id))
+        assertEquals(9, transactionRepo.get(id)!!.amount)
+        assertEquals(food.id, transactionRepo.get(id)!!.categoryId)
+    }
+
+    @Test
+    fun editKeepsTheArchivedAccountAndDisabledCategoryTogether() {
+        model.save(expenseForm(), null)
+        val id = transactionRepo.getAll().single().id
+        accounts.archive(wallet.id)
+        categories.disable(food.id)
+
+        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), model.save(expenseForm("9").copy(note = "新"), id))
+        val stored = transactionRepo.get(id)!!
+        assertEquals(9, stored.amount)
+        assertEquals("新", stored.note)
+        assertEquals(wallet.id, stored.accountId)
+        assertEquals(food.id, stored.categoryId)
+    }
+
+    @Test
+    fun editStillRefusesADisabledCategoryThatTheRecordDidNotUse() {
+        model.save(expenseForm(), null)
+        val id = transactionRepo.getAll().single().id
+        val traffic = categories.add(CategoryType.EXPENSE, "交通").also { categories.disable(it.id) }
+
+        val outcome = model.save(expenseForm("9").copy(categoryId = traffic.id), id)
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertEquals(100, transactionRepo.get(id)!!.amount)
+    }
+
+    @Test
+    fun editOfATransferKeepsBothArchivedAccounts() {
+        val transferForm = TransactionForm(TransactionType.TRANSFER, today, "5", wallet.id, bank.id, null, "")
+        model.save(transferForm, null)
+        val id = transactionRepo.getAll().single().id
+        accounts.archive(wallet.id)
+        accounts.archive(bank.id)
+
+        assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), model.save(transferForm.copy(amountText = "8"), id))
+        assertEquals(8, transactionRepo.get(id)!!.amount)
+        assertEquals(wallet.id, transactionRepo.get(id)!!.accountId)
+        assertEquals(bank.id, transactionRepo.get(id)!!.toAccountId)
+    }
+
+    @Test
     fun deleteReportsSuccessThenMissing() {
         model.save(expenseForm(), null)
         val id = transactionRepo.getAll().single().id
