@@ -3,6 +3,7 @@ package com.accountingapp.app
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 import com.accountingapp.presentation.snackbarPlacement
+import com.accountingapp.presentation.takesKeyboardInset
 import com.accountingapp.presentation.pageShowsSnackbar
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.geometry.Rect
@@ -141,7 +143,12 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
 
     CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
-        Box(Modifier.fillMaxSize()) {
+        // A form page moves above the keyboard (`takesKeyboardInset` of `:shared`). `imePadding` sits outside the Scaffold, so the
+        // Scaffold reads the system inset that it already consumed: with the keyboard open the bottom padding is the keyboard
+        // height once (not the keyboard plus the navigation bar), and the snackbar slot below follows the page. Without the keyboard
+        // `imePadding` is 0 and consumes nothing, so the Scaffold padding and the snackbar offset are the values they were.
+        val keyboardInset = if (current.kind().takesKeyboardInset()) Modifier.imePadding() else Modifier
+        Box(Modifier.fillMaxSize().then(keyboardInset)) {
             Scaffold(
                 bottomBar = {
                     if (current is Page.Main) {
