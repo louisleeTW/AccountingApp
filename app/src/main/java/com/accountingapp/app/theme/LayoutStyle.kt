@@ -13,6 +13,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 
 // Layout values of the account list, the account form, its dialogs and the home page (QA round 4, part E1). Every value is
 // taken from the frame node named in its comment, in dp, and the screens use these constants.
@@ -358,3 +359,72 @@ fun tealFinanceBudgetDialogHeight(hasError: Boolean): Dp {
         TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE + TEAL_FINANCE_DIALOG_GAP + field + TEAL_FINANCE_DIALOG_GAP +
         TEAL_FINANCE_BUDGET_DIALOG_NOTE_LINE + TEAL_FINANCE_DIALOG_GAP + TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
 }
+
+// Category list, category dialogs and the position of every dialog (QA round 4, part E4).
+
+/** Title row of a list page and the space around its content (frames 29:2, 24:2): the page action row starts at 56 + 16 = 72. */
+val TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT: Dp = 56.dp
+val TEAL_FINANCE_LIST_PAGE_PADDING: Dp = 16.dp
+
+/**
+ * Category card (frames 29:19, 29:20, 29:25): 358 x 72. The text group (name line 24, 2 apart from the tag row 20) is at x 17, y 13
+ * (the 1 dp border and 16 / 12); the two action buttons end 9 from the card edge (x 269 of 358) and are 16 below the card top.
+ */
+val TEAL_FINANCE_CATEGORY_CARD_PADDING_START: Dp = 17.dp
+val TEAL_FINANCE_CATEGORY_CARD_PADDING_END: Dp = 9.dp
+val TEAL_FINANCE_CATEGORY_CARD_PADDING_VERTICAL: Dp = 13.dp
+val TEAL_FINANCE_CATEGORY_NAME_LINE: Dp = 24.dp
+val TEAL_FINANCE_CATEGORY_LINE_GAP: Dp = 2.dp
+
+/** Tag 啟用中 / 已停用 (frame 29:23): 54 x 20, the text line 18 (36 wide) at x 9, y 1. */
+val TEAL_FINANCE_CATEGORY_TAG_LINE: Dp = 18.dp
+val TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL: Dp = 9.dp
+val TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL: Dp = 1.dp
+
+/** Edit and visibility buttons, 40 x 40 with the 24 icon in the middle (frames 29:26, 29:30). */
+val TEAL_FINANCE_CATEGORY_ACTION_SIZE: Dp = 40.dp
+
+/** Space between two cards: the pitch is 72 + 8 = 80 (frames 29:19, 29:34). */
+val TEAL_FINANCE_CATEGORY_CARD_GAP: Dp = 8.dp
+
+fun tealFinanceCategoryTagHeight(): Dp = TEAL_FINANCE_CATEGORY_TAG_LINE + TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL * 2
+
+/** Height of a category card: 72 for any name (frame 29:19). */
+fun tealFinanceCategoryCardHeight(): Dp =
+    TEAL_FINANCE_CATEGORY_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_CATEGORY_NAME_LINE + TEAL_FINANCE_CATEGORY_LINE_GAP +
+        tealFinanceCategoryTagHeight()
+
+/** Empty card 尚無分類 (frame 29:378): 96 high with the text line 21 at y 37.5, so the text is centred. */
+val TEAL_FINANCE_CATEGORY_EMPTY_CARD_HEIGHT: Dp = 96.dp
+val TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE: Dp = 21.dp
+val TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERTICAL: Dp =
+    (TEAL_FINANCE_CATEGORY_EMPTY_CARD_HEIGHT - TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE) / 2
+
+/** The field of the category dialogs: box 62 in the normal state (frames 31:182, 31:1129), the message line 16 right of the box left. */
+val TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT = FieldLayout(textInsetWithoutError = 10.dp, messageInset = 16.dp)
+
+/** Buttons of the add and rename dialogs: 取消 52 x 40, 儲存 76 x 40 (frames 31:186, 31:188): the values of the account dialogs. */
+val TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
+
+/** Gap between the label 類型 * (line 21) and the option row (line 24) of the add dialog (frames 31:172, 31:173: y 0 and y 29). */
+val TEAL_FINANCE_TYPE_LABEL_GAP: Dp = 8.dp
+
+fun tealFinanceCategoryTypeFieldHeight(): Dp = TEAL_FINANCE_TYPE_LABEL_LINE + TEAL_FINANCE_TYPE_LABEL_GAP + TEAL_FINANCE_RADIO_OPTION_LINE
+
+/** Height of the add dialog (281, 303 with a message) and the rename dialog (212, 234) (frames 31:190, 31:383, 31:1137, 31:1320). */
+fun tealFinanceCategoryDialogHeight(chooseType: Boolean, hasError: Boolean): Dp {
+    val type = if (chooseType) tealFinanceCategoryTypeFieldHeight() + TEAL_FINANCE_DIALOG_GAP else 0.dp
+    val field = TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT.boxHeight(hasError) +
+        if (hasError) TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE else 0.dp
+    return TEAL_FINANCE_DIALOG_PADDING * 2 + TEAL_FINANCE_DIALOG_TITLE_LINE + TEAL_FINANCE_DIALOG_GAP + type + field +
+        TEAL_FINANCE_DIALOG_GAP + TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
+}
+
+/**
+ * Window of every dialog of [DialogFrame]. The dialog window is laid out in the whole screen (`decorFitsSystemWindows` false), so the
+ * container is centred in the whole screen as the dialog frames centre it in the 844 high frame; with the platform default the window
+ * lies between the status bar and the navigation bar and the container sits half the difference of the two bars too low.
+ * The width is the width of the container (312 at most with 24 on each side), not the platform default.
+ */
+fun tealFinanceDialogProperties(): DialogProperties =
+    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)

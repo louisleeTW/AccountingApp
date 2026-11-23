@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +42,34 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.DrawnControlSizes
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_RADIO_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_LINE_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_NAME_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_TEXT_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_LINE
 import com.accountingapp.app.theme.TealFinancePillShape
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceCategoryCardHeight
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.presentation.dialogButtonLook
@@ -125,28 +155,42 @@ fun CategoryScreen(
 
     Column(Modifier.fillMaxSize()) {
         Box(
-            Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().height(TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Text("分類列表", style = MaterialTheme.typography.titleLarge)
         }
-        Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { TypeTabs(type) { type = it } }
-                Button(
-                    onClick = { dialog = CategoryDialog.Add(type) },
-                    contentPadding = PaddingValues(horizontal = 24.dp),
+        Column(
+            Modifier.weight(1f).fillMaxWidth().padding(TEAL_FINANCE_LIST_PAGE_PADDING),
+            verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP),
+        ) {
+            // The row is 40 high in the layout (frames 29:8, 29:9, 29:13): the drawn parts start at 72 and the first card at 124;
+            // the touch targets stay 48.
+            DrawnControlSizes {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
+                    Arrangement.spacedBy(8.dp),
+                    Alignment.CenterVertically,
                 ) {
-                    Icon(painterResource(R.drawable.ic_category_add), contentDescription = null, Modifier.size(18.dp))
-                    Text("新增分類", Modifier.padding(start = 8.dp))
+                    Box(Modifier.weight(1f)) { TypeTabs(type) { type = it } }
+                    Button(
+                        onClick = { dialog = CategoryDialog.Add(type) },
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_category_add), contentDescription = null, Modifier.size(18.dp))
+                        Text("新增分類", Modifier.padding(start = 8.dp))
+                    }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
                 when (categoryTableState(rows, rowsType, type, loading)) {
                     CategoryTableState.LOADING -> LoadingCard(LoadingSite.CategoryList, margin = 0.dp)
-                    CategoryTableState.EMPTY -> TableMessageCard { SecondaryText("尚無分類") }
+                    CategoryTableState.EMPTY -> TableMessageCard(TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERTICAL) {
+                        // 96 high, the text line 21 centred in it (frame 29:378).
+                        SecondaryText("尚無分類", Modifier.lineBox(TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE))
+                    }
                     CategoryTableState.BLANK -> Unit
-                    CategoryTableState.LIST -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CategoryTableState.LIST -> LazyColumn(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CATEGORY_CARD_GAP)) {
                         items(rows.orEmpty(), key = { it.id }) { row ->
                             CategoryCard(
                                 row,
@@ -251,7 +295,10 @@ private fun TypeTabs(selected: CategoryType, onSelect: (CategoryType) -> Unit) {
     }
 }
 
-/** One category as a card: the name as title, the state as summary, the action icons on the right. */
+/**
+ * One category as a card: the name as title, the state as summary, the action icons on the right. The card is 72 high for any name
+ * (frame 29:19): the name line is a box of 24 and the tag is 54 x 20 (29:21, 29:23), so the card does not follow the height of the glyphs.
+ */
 @Composable
 private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -> Unit, onEnable: () -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
@@ -262,13 +309,22 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = tealFinanceCategoryCardHeight())
+                .padding(
+                    start = TEAL_FINANCE_CATEGORY_CARD_PADDING_START,
+                    end = TEAL_FINANCE_CATEGORY_CARD_PADDING_END,
+                    top = TEAL_FINANCE_CATEGORY_CARD_PADDING_VERTICAL,
+                    bottom = TEAL_FINANCE_CATEGORY_CARD_PADDING_VERTICAL,
+                ),
             Arrangement.spacedBy(8.dp),
             Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CATEGORY_LINE_GAP)) {
                 Text(
                     row.name,
+                    Modifier.lineBox(TEAL_FINANCE_CATEGORY_NAME_LINE),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (row.enabled) MaterialTheme.colorScheme.onSurface else muted,
                     maxLines = 1,
@@ -283,17 +339,21 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
                             if (row.enabled) MaterialTheme.extraColors.success else MaterialTheme.colorScheme.outlineVariant,
                             MaterialTheme.shapes.extraSmall,
                         )
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL)
+                        .lineBox(TEAL_FINANCE_CATEGORY_TAG_LINE),
                     style = MaterialTheme.typography.labelMedium,
                     color = tagColor,
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                categoryActions(row.enabled).forEach { action ->
-                    when (action) {
-                        CategoryAction.RENAME -> ActionIcon(R.drawable.ic_category_edit, "改名", muted, onRename)
-                        CategoryAction.DISABLE -> ActionIcon(R.drawable.ic_category_visibility_off, "停用", muted, onDisable)
-                        CategoryAction.ENABLE -> ActionIcon(R.drawable.ic_category_visibility, "啟用", MaterialTheme.colorScheme.primary, onEnable)
+            // 40 x 40 buttons side by side, 16 below the card top (frame 29:25); the touch target of each is still 48.
+            DrawnControlSizes {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    categoryActions(row.enabled).forEach { action ->
+                        when (action) {
+                            CategoryAction.RENAME -> ActionIcon(R.drawable.ic_category_edit, "改名", muted, onRename)
+                            CategoryAction.DISABLE -> ActionIcon(R.drawable.ic_category_visibility_off, "停用", muted, onDisable)
+                            CategoryAction.ENABLE -> ActionIcon(R.drawable.ic_category_visibility, "啟用", MaterialTheme.colorScheme.primary, onEnable)
+                        }
                     }
                 }
             }
@@ -303,7 +363,7 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
 
 @Composable
 private fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
-    IconButton(onClick = onClick, Modifier.size(40.dp)) {
+    IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
         Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
@@ -364,7 +424,16 @@ private fun NameDialog(
         savingLayer = LayerKind.CategoryDialog,
         onDismiss = onCancel,
         actions = {
-            TextButton(enabled = !saving, onClick = onCancel) { Text("取消") }
+            // 52 x 40 (frames 31:186, 31:1133): the label 28 and 12 on each side; the Material minimum width of 58 does not apply.
+            TextButton(
+                enabled = !saving,
+                onClick = onCancel,
+                modifier = Modifier.widthIn(min = TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelMinWidth),
+                contentPadding = PaddingValues(
+                    horizontal = TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelPadding,
+                    vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding(),
+                ),
+            ) { Text("取消") }
             SaveButton(
                 look = categorySaveButtonLook(name, error, saving, currentName = initialName.takeIf { !chooseType }),
                 onClick = {
@@ -388,22 +457,28 @@ private fun NameDialog(
         },
     ) {
         if (chooseType) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("類型 *", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_TYPE_LABEL_GAP)) {
+                Text("類型 *", Modifier.lineBox(TEAL_FINANCE_TYPE_LABEL_LINE), style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_RADIO_OPTION_GAP)) {
                     listOf(CategoryType.EXPENSE to "支出", CategoryType.INCOME to "收入").forEach { (t, label) ->
                         Row(
                             Modifier.selectable(selected = type == t, role = Role.RadioButton, onClick = { type = t }),
-                            Arrangement.spacedBy(8.dp),
+                            Arrangement.spacedBy(TEAL_FINANCE_RADIO_TEXT_GAP),
                             Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = type == t, onClick = null)
-                            Text(label, style = MaterialTheme.typography.bodyLarge)
+                            // The circle is 20 with no padding (frames 31:174 to 31:180): the options are 84 apart.
+                            RadioButton(selected = type == t, onClick = null, modifier = Modifier.size(TEAL_FINANCE_ACCOUNT_RADIO_SIZE))
+                            Text(label, Modifier.lineBox(TEAL_FINANCE_RADIO_OPTION_LINE), style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }
             }
         }
-        FormTextField(name, { name = it; fieldError = null }, "名稱 *", "請輸入分類名稱", error, accentLabelWhenFocused = true)
+        // The box is 62 high in the normal state (frames 31:182, 31:1129).
+        FormTextField(
+            name, { name = it; fieldError = null }, "名稱 *", "請輸入分類名稱", error,
+            accentLabelWhenFocused = true,
+            layout = TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT,
+        )
     }
 }

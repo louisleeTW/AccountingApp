@@ -1077,4 +1077,93 @@ class TealFinanceThemeTest {
         assertEquals(TealFinanceTypography.bodySmall.lineHeight, TEAL_FINANCE_BUDGET_LABEL_LINE.value.sp)
         assertEquals(TealFinanceTypography.titleSmall.lineHeight, TEAL_FINANCE_BUDGET_TITLE_LINE.value.sp)
     }
+
+    // Category list and category dialogs, position of every dialog (QA round 4, part E4).
+
+    @Test
+    fun theDrawnPartsOfTheCategoryListStartAt72AndTheFirstCardAt124() {
+        // Frames 29:8, 29:9, 29:13, 29:19: title row 56, content padding 16, action row 40 (drawn parts only), gap 12.
+        assertEquals(72.dp, TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT + TEAL_FINANCE_LIST_PAGE_PADDING)
+        assertEquals(124.dp, TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT + TEAL_FINANCE_LIST_PAGE_PADDING + TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT + TEAL_FINANCE_LIST_GAP)
+    }
+
+    @Test
+    fun aCategoryCardIs72HighForAnyNameWithAPitchOf80AndATagOf54By20() {
+        // Frames 29:19 (card 72), 29:20 (text group 46 at x 17, y 13), 29:21 (name 24), 29:22 (tag row at y 26), 29:23 (tag 54 x 20).
+        assertEquals(20.dp, tealFinanceCategoryTagHeight())
+        assertEquals(54.dp, 36.dp + TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL * 2)
+        assertEquals(46.dp, TEAL_FINANCE_CATEGORY_NAME_LINE + TEAL_FINANCE_CATEGORY_LINE_GAP + tealFinanceCategoryTagHeight())
+        assertEquals(72.dp, tealFinanceCategoryCardHeight())
+        assertEquals(80.dp, tealFinanceCategoryCardHeight() + TEAL_FINANCE_CATEGORY_CARD_GAP)
+        assertEquals(TealFinanceTypography.titleSmall.lineHeight, TEAL_FINANCE_CATEGORY_NAME_LINE.value.sp)
+        assertEquals(TealFinanceTypography.labelMedium.lineHeight, TEAL_FINANCE_CATEGORY_TAG_LINE.value.sp)
+    }
+
+    @Test
+    fun theActionButtonsOfACategoryCardAre40By40AtY16AndEndNineFromTheCardEdge() {
+        // Frame 29:25: x 269, y 16, two 40 x 40 buttons on a 358 card.
+        assertEquals(16.dp, (tealFinanceCategoryCardHeight() - TEAL_FINANCE_CATEGORY_ACTION_SIZE) / 2)
+        assertEquals(269.dp, 358.dp - TEAL_FINANCE_CATEGORY_CARD_PADDING_END - TEAL_FINANCE_CATEGORY_ACTION_SIZE * 2)
+        assertEquals(17.dp, TEAL_FINANCE_CATEGORY_CARD_PADDING_START)
+    }
+
+    @Test
+    fun theEmptyCardOfTheCategoryListIs96HighWithTheTextLineCentred() {
+        // Frame 29:378: 96 high, the text line 21 at y 37.5.
+        assertEquals(96.dp, TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE)
+        assertEquals(37.5.dp, TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERTICAL)
+        assertEquals(32.dp, TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL)
+    }
+
+    @Test
+    fun theCancelButtonOfTheCategoryDialogsIs52WideAndStartsAt152() {
+        // Frames 31:186, 31:379, 31:1133, 31:1316, 64:459: 52 x 40 at x 128 in the 264 wide button row (152 in the dialog).
+        assertEquals(52.dp, TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelWidth(textWidth = 28.dp))
+        assertEquals(76.dp, 28.dp + 24.dp * 2)
+        assertEquals(152.dp, 312.dp - TEAL_FINANCE_DIALOG_PADDING - 76.dp - TEAL_FINANCE_DIALOG_BUTTON_GAP - TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelWidth(28.dp))
+    }
+
+    @Test
+    fun theTypeOptionsOfTheAddCategoryDialogHavePitch84WithTheTextAt52And136() {
+        // Frames 31:174 to 31:180: circle 20 at x 0 and 84, text at x 28 of each option, 24 left of the dialog.
+        val pitch = TEAL_FINANCE_ACCOUNT_RADIO_SIZE + TEAL_FINANCE_RADIO_TEXT_GAP + 32.dp + TEAL_FINANCE_RADIO_OPTION_GAP
+        assertEquals(84.dp, pitch)
+        assertEquals(52.dp, TEAL_FINANCE_DIALOG_PADDING + TEAL_FINANCE_ACCOUNT_RADIO_SIZE + TEAL_FINANCE_RADIO_TEXT_GAP)
+        assertEquals(108.dp, TEAL_FINANCE_DIALOG_PADDING + pitch)
+        assertEquals(136.dp, TEAL_FINANCE_DIALOG_PADDING + pitch + TEAL_FINANCE_ACCOUNT_RADIO_SIZE + TEAL_FINANCE_RADIO_TEXT_GAP)
+        assertEquals(53.dp, tealFinanceCategoryTypeFieldHeight())
+    }
+
+    @Test
+    fun theFieldOfTheCategoryDialogsIs62HighInTheNormalStateAndTheFormFieldsKeep60() {
+        // Frames 31:182, 31:1129: text group at y 10, box 62; the message line stays 16 right of the box left.
+        assertEquals(62.dp, TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT.boxHeight(hasError = false))
+        assertEquals(62.dp, TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT.boxHeight(hasError = true))
+        assertEquals(10.dp, TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT.textInset(hasError = false))
+        assertEquals(16.dp, TEAL_FINANCE_CATEGORY_DIALOG_FIELD_LAYOUT.messageInset)
+        assertEquals(60.dp, tealFinanceFieldBoxHeight(hasError = false))
+        assertEquals(60.dp, TEAL_FINANCE_FORM_FIELD_LAYOUT.boxHeight(hasError = false))
+    }
+
+    @Test
+    fun theCategoryDialogsAre281And212HighAnd303And234HighWithAMessageLine() {
+        // Frames 31:190, 31:383, 31:1137, 31:1320.
+        assertEquals(281.dp, tealFinanceCategoryDialogHeight(chooseType = true, hasError = false))
+        assertEquals(303.dp, tealFinanceCategoryDialogHeight(chooseType = true, hasError = true))
+        assertEquals(212.dp, tealFinanceCategoryDialogHeight(chooseType = false, hasError = false))
+        assertEquals(234.dp, tealFinanceCategoryDialogHeight(chooseType = false, hasError = true))
+        // The button row top inside the add dialog (frame 31:192) and the field top (31:181).
+        assertEquals(217.dp, tealFinanceCategoryDialogHeight(chooseType = true, hasError = false) - TEAL_FINANCE_DIALOG_PADDING - TEAL_FINANCE_DIALOG_BUTTON_HEIGHT)
+    }
+
+    @Test
+    fun aDialogWindowIsLaidOutInTheWholeScreenSoTheDialogIsCentredInIt() {
+        // Frames 31:190, 31:1137, 32:530 ...: the container is centred in the 844 high frame, not between the system bars.
+        val properties = tealFinanceDialogProperties()
+
+        assertEquals(false, properties.decorFitsSystemWindows)
+        assertEquals(false, properties.usePlatformDefaultWidth)
+        assertEquals(true, properties.dismissOnClickOutside)
+        assertEquals(true, properties.dismissOnBackPress)
+    }
 }

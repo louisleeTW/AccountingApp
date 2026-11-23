@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -80,7 +81,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
 import com.accountingapp.app.theme.DrawnControlSizes
@@ -123,6 +123,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
 import com.accountingapp.app.theme.TealFinanceSheetShape
 import com.accountingapp.app.theme.tealFinanceDialogButtonColors
+import com.accountingapp.app.theme.tealFinanceDialogProperties
 import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.app.theme.tealFinanceSheetHandleColor
@@ -1013,10 +1014,12 @@ fun DialogFrame(
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    // The window lies in the whole screen, so the container is centred in it (frames 31:190, 24:714 ...); while the keyboard is open
+    // the container moves up with it (`imePadding`), as the platform window did before.
+    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = tealFinanceDialogProperties()) {
         DialogDim()
         Surface(
-            Modifier.padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
+            Modifier.imePadding().padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
         ) {
