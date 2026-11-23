@@ -257,7 +257,7 @@ enum class BusyDialogButtonStyle {
 }
 
 /** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. */
-enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges, EditDialog }
+enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges, InputDialog }
 
 /** The look of the buttons of [kind] while its write runs; the discard dialog runs no write, so it keeps the normal colours. */
 fun busyButtonStyle(kind: DialogKind): BusyDialogButtonStyle = when (kind) {
@@ -267,7 +267,7 @@ fun busyButtonStyle(kind: DialogKind): BusyDialogButtonStyle = when (kind) {
     DialogKind.DisableCategory -> BusyDialogButtonStyle.NORMAL
     DialogKind.DiscardChanges -> BusyDialogButtonStyle.NORMAL
     // The dialogs with an input (add and rename category, set budget): the dialog switches 取消 off while it saves, and 儲存 keeps its normal colours.
-    DialogKind.EditDialog -> BusyDialogButtonStyle.NORMAL
+    DialogKind.InputDialog -> BusyDialogButtonStyle.NORMAL
 }
 
 class DialogButtonColors(
@@ -299,20 +299,20 @@ fun tealFinanceDialogButtonColors(scheme: ColorScheme, busy: Boolean, style: Bus
 // Minimum balance dialog lines (frames 36:700, 58:68, QA round 4).
 
 /** Fill of a line box of the minimum balance dialog: the `warning` color at 0.12, over the whole box (node 36:701). */
-fun tealFinanceMinimumLineFill(warning: Color): Color = warning.copy(alpha = 0.12f)
+fun tealFinanceMinimumBalanceEntryFill(warning: Color): Color = warning.copy(alpha = 0.12f)
 
 /**
  * Text of a line of the minimum balance dialog: 14 Medium, in the name, balance and limit parts alike (node 36:705), every line at
  * its whole line height of 21 (two lines are 42).
  */
-fun tealFinanceMinimumLineTextStyle(typography: Typography): TextStyle =
+fun tealFinanceMinimumBalanceEntryTextStyle(typography: Typography): TextStyle =
     typography.labelLarge.copy(lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
 
 /** Fill of the chip 週期 after the title of the record edit form: the accent colour at 0.16 (node 36:785). */
 fun tealFinanceRecurringMarkFill(scheme: ColorScheme): Color = scheme.primary.copy(alpha = 0.16f)
 
 /** Gap between the warning icon and the text of a line (node 36:700). */
-val TEAL_FINANCE_MINIMUM_LINE_GAP: Dp = 12.dp
+val TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP: Dp = 12.dp
 
 // Snackbars, the dim behind a dialog and message bars (QA round 4, part B).
 

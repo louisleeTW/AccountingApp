@@ -17,8 +17,8 @@ import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_HEIGHT
@@ -31,12 +31,12 @@ import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.tealFinanceFormButtonGap
 import com.accountingapp.app.theme.tealFinanceRecurringMarkFill
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
-import com.accountingapp.app.theme.tealFinanceMinimumLineFill
-import com.accountingapp.app.theme.tealFinanceMinimumLineTextStyle
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.domain.systemToday
@@ -111,8 +111,8 @@ import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_ICON
-import com.accountingapp.app.theme.tealFinanceMinimumLineHeight
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
 import com.accountingapp.presentation.DialogButtonLook
 import androidx.compose.foundation.layout.heightIn
 
@@ -475,28 +475,28 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
         },
     ) {
         Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LIST_GAP)) {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
             dialog.lines.forEach { line ->
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.small)
-                        .background(tealFinanceMinimumLineFill(warning))
+                        .background(tealFinanceMinimumBalanceEntryFill(warning))
                         .border(1.dp, warning, MaterialTheme.shapes.small)
                         // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
-                        .heightIn(min = tealFinanceMinimumLineHeight(textLines = 1))
-                        .padding(TEAL_FINANCE_MINIMUM_LINE_PADDING), // 13: the border and 12 (frame 36:700)
-                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LINE_GAP),
+                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
+                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
                     Alignment.Top,
                 ) {
-                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_LINE_ICON), tint = warning)
+                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
                     Text(
                         buildAnnotatedString {
                             append(line.accountName + "：")
                             withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
                             append("，" + line.minimumText)
                         },
-                        style = tealFinanceMinimumLineTextStyle(MaterialTheme.typography),
+                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }

@@ -499,18 +499,18 @@ class TealFinanceThemeTest {
         listOf(false, true).forEach { dark ->
             val warning = tealFinanceExtraColors(dark).warning
 
-            assertEquals(warning.copy(alpha = 0.12f), tealFinanceMinimumLineFill(warning))
+            assertEquals(warning.copy(alpha = 0.12f), tealFinanceMinimumBalanceEntryFill(warning))
         }
-        assertEquals(Color(0xFFB26A00).copy(alpha = 0.12f), tealFinanceMinimumLineFill(tealFinanceExtraColors(dark = false).warning))
+        assertEquals(Color(0xFFB26A00).copy(alpha = 0.12f), tealFinanceMinimumBalanceEntryFill(tealFinanceExtraColors(dark = false).warning))
     }
 
     @Test
     fun theTextOfAMinimumBalanceLineIs14MediumWithAGapOf12() {
-        val style = tealFinanceMinimumLineTextStyle(TealFinanceTypography)
+        val style = tealFinanceMinimumBalanceEntryTextStyle(TealFinanceTypography)
 
         assertEquals(14.sp, style.fontSize)
         assertEquals(FontWeight.Medium, style.fontWeight)
-        assertEquals(12.dp, TEAL_FINANCE_MINIMUM_LINE_GAP)
+        assertEquals(12.dp, TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP)
     }
 
     // Snackbars, dialog dim and message bars (QA round 4, part B)
@@ -583,7 +583,7 @@ class TealFinanceThemeTest {
         assertEquals(BusyDialogButtonStyle.DIMMED, busyButtonStyle(DialogKind.DeleteRecord))
         assertEquals(BusyDialogButtonStyle.MUTED, busyButtonStyle(DialogKind.DeleteRecurringRule))
         assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.DisableCategory))
-        assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.EditDialog))
+        assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.InputDialog))
         assertEquals(BusyDialogButtonStyle.NORMAL, busyButtonStyle(DialogKind.DiscardChanges))
     }
 
@@ -771,6 +771,12 @@ class TealFinanceThemeTest {
     }
 
     @Test
+    fun theMonthButtonsOfTheBudgetScreenAre40WideLikeTheActionButtonsOfAnAccountCard() {
+        assertEquals(40.dp, TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)
+        assertEquals(TEAL_FINANCE_ACCOUNT_ACTION_SIZE, TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)
+    }
+
+    @Test
     fun theActionIconsOfAnAccountCardAreCentredAt69And29FromTheRightEdgeWithPitch40() {
         val archiveCentre = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END + TEAL_FINANCE_ACCOUNT_ACTION_SIZE / 2
         val editCentre = archiveCentre + TEAL_FINANCE_ACCOUNT_ACTION_SIZE
@@ -839,31 +845,41 @@ class TealFinanceThemeTest {
     }
 
     @Test
-    fun aDisabledRecordTypeGroupIsDimmedAsAWholeWithItsNormalColoursAndTheAccountTypeRowIsDimmedWithMutedColours() {
+    fun aDisabledRecordTypeGroupIsDimmedAsAWholeWithItsNormalColours() {
         listOf(false, true).forEach { dark ->
             val scheme = tealFinanceColorScheme(dark)
-            val muted = tealFinanceDisabledRadioColor(scheme)
             val alpha = TEAL_FINANCE_DISABLED_ROW_ALPHA
 
             val recordOff = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_RECORD_RADIO_STYLE, enabled = false, disabledAlpha = alpha)
+            val recordOn = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_RECORD_RADIO_STYLE, enabled = true, disabledAlpha = alpha)
+
             assertEquals(alpha, recordOff.groupAlpha)
             assertEquals(1f, recordOff.rowAlpha)
             assertEquals(Color.Unspecified, recordOff.labelColor)
             assertEquals(Color.Unspecified, recordOff.optionColor)
             assertEquals(scheme.primary, recordOff.disabledSelected)
             assertEquals(scheme.onSurfaceVariant, recordOff.disabledUnselected)
-            val recordOn = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_RECORD_RADIO_STYLE, enabled = true, disabledAlpha = alpha)
             assertEquals(1f, recordOn.groupAlpha)
             assertEquals(1f, recordOn.rowAlpha)
+        }
+    }
+
+    @Test
+    fun aDisabledAccountTypeRowIsDimmedWithMutedColours() {
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+            val muted = tealFinanceDisabledRadioColor(scheme)
+            val alpha = TEAL_FINANCE_DISABLED_ROW_ALPHA
 
             val accountOff = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_COMPACT_RADIO_STYLE, enabled = false, disabledAlpha = alpha)
+            val accountOn = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_COMPACT_RADIO_STYLE, enabled = true, disabledAlpha = alpha)
+
             assertEquals(1f, accountOff.groupAlpha)
             assertEquals(alpha, accountOff.rowAlpha)
             assertEquals(tealFinanceSecondaryTextColor(scheme), accountOff.labelColor)
             assertEquals(muted, accountOff.optionColor)
             assertEquals(muted, accountOff.disabledSelected)
             assertEquals(muted, accountOff.disabledUnselected)
-            val accountOn = tealFinanceRadioGroupLook(scheme, TEAL_FINANCE_COMPACT_RADIO_STYLE, enabled = true, disabledAlpha = alpha)
             assertEquals(1f, accountOn.groupAlpha)
             assertEquals(1f, accountOn.rowAlpha)
             assertEquals(scheme.onSurface, accountOn.labelColor)
@@ -1005,7 +1021,7 @@ class TealFinanceThemeTest {
     }
 
     @Test
-    fun theDialogsWithTwoCharacterButtonsShareOneSizeValue() {
+    fun theRecurringDialogsShareTheSizeOfTheRecordFormAndTheCategoryDialogsShareTheDefaultSize() {
         // Frames 40:697, 40:699, 49:2051, 49:2053 (recurring rule) and 36:913, 19:481 (record form, budget) draw the same 60 / 16.
         assertSame(TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS, TEAL_FINANCE_RECURRING_DIALOG_BUTTONS)
         assertSame(TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS, TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS)
@@ -1074,13 +1090,14 @@ class TealFinanceThemeTest {
     fun anAffectedAccountBoxOfTheMinimumBalanceDialogIs68HighForTwoLinesAndAtLeast50HighForOne() {
         // Frames 36:700, 58:68, 58:79, 58:85: padding 13 (the 1 dp border and 12), two text lines of 21. The dialog draws each box with the
         // height of one line as its floor.
-        assertEquals(13.dp, TEAL_FINANCE_MINIMUM_LINE_PADDING)
-        assertEquals(68.dp, tealFinanceMinimumLineHeight(textLines = 2))
-        assertEquals(8.dp, TEAL_FINANCE_MINIMUM_LIST_GAP)
+        val style = tealFinanceMinimumBalanceEntryTextStyle(TealFinanceTypography)
+
+        assertEquals(13.dp, TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING)
+        assertEquals(68.dp, tealFinanceMinimumBalanceEntryHeight(textLines = 2))
+        assertEquals(8.dp, TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)
         // A box with one text line is as high as its icon allows (24 + 26).
-        assertEquals(50.dp, tealFinanceMinimumLineHeight(textLines = 1))
-        assertEquals(TealFinanceTypography.labelLarge.lineHeight, TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE.value.sp)
-        val style = tealFinanceMinimumLineTextStyle(TealFinanceTypography)
+        assertEquals(50.dp, tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+        assertEquals(TealFinanceTypography.labelLarge.lineHeight, TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_TEXT_LINE_HEIGHT.value.sp)
         assertEquals(LineHeightStyle.Trim.None, style.lineHeightStyle?.trim)
         assertEquals(LineHeightStyle.Alignment.Center, style.lineHeightStyle?.alignment)
     }
@@ -1124,15 +1141,16 @@ class TealFinanceThemeTest {
     fun theBudgetDialogIs286HighAndAddsTheMessageLineToBecome308() {
         // Frames 19:470, 54:443, 54:552, 19:687 (286) and 19:578 (308); the note line 套用範圍說明 is at 188 and at 210. The dialog takes the
         // height as its floor.
-        assertEquals(286.dp, tealFinanceBudgetDialogHeight(hasError = false))
-        assertEquals(308.dp, tealFinanceBudgetDialogHeight(hasError = true))
         val top = TEAL_FINANCE_DIALOG_PADDING + TEAL_FINANCE_DIALOG_TITLE_LINE + TEAL_FINANCE_DIALOG_GAP
-        assertEquals(70.dp, top)
         val field = top + TEAL_FINANCE_BUDGET_DIALOG_SUBTITLE_LINE + TEAL_FINANCE_DIALOG_GAP
-        assertEquals(110.dp, field)
         val noteWithoutError = field + TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT.boxHeight(false) + TEAL_FINANCE_DIALOG_GAP
         val noteWithError = field + TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT.boxHeight(true) +
             TEAL_FINANCE_FIELD_MESSAGE_GAP + TEAL_FINANCE_FIELD_MESSAGE_LINE + TEAL_FINANCE_DIALOG_GAP
+
+        assertEquals(286.dp, tealFinanceBudgetDialogHeight(hasError = false))
+        assertEquals(308.dp, tealFinanceBudgetDialogHeight(hasError = true))
+        assertEquals(70.dp, top)
+        assertEquals(110.dp, field)
         assertEquals(188.dp, noteWithoutError)
         assertEquals(210.dp, noteWithError)
         assertEquals(176.dp, field + 62.dp + TEAL_FINANCE_FIELD_MESSAGE_GAP)

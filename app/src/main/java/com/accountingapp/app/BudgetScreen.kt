@@ -75,7 +75,7 @@ import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_BAR_HEIGHT
 import com.accountingapp.app.theme.tealFinanceBudgetCardHeight
 import com.accountingapp.app.theme.tealFinanceBudgetDialogHeight
@@ -281,11 +281,11 @@ private fun LazyListScope.section(
 @Composable
 private fun MonthSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(40.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-        IconButton(onClick = onPrevious, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+        IconButton(onClick = onPrevious, Modifier.size(TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)) {
             Icon(TealFinanceIcons.ChevronLeft, contentDescription = "上個月", Modifier.size(24.dp))
         }
         Text(monthText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-        IconButton(onClick = onNext, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+        IconButton(onClick = onNext, Modifier.size(TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)) {
             Icon(TealFinanceIcons.ChevronRight, contentDescription = "下個月", Modifier.size(24.dp))
         }
     }
@@ -373,7 +373,7 @@ private fun BudgetDialogView(
         actions = {
             // 不設限 76 (label 42, 17 on each side with the border), 取消 and 儲存 60 (label 28, 16 on each side), as frame 19:477 draws them;
             // the spacer between 不設限 and 取消 takes what is left (44) so the gap is 60.
-            val two = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+            val dialogButtons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
             OutlinedButton(
                 enabled = !saving,
                 onClick = onUnlimited,
@@ -386,12 +386,12 @@ private fun BudgetDialogView(
                 ),
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
-            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.EditDialog, onCancel, two, enabled = !saving)
+            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.InputDialog, onCancel, dialogButtons, enabled = !saving)
             SaveButton(
                 dialogState.saveButton,
                 onSave,
-                Modifier.widthIn(min = two.confirmMinWidth),
-                contentPadding = two.confirmContentPadding,
+                Modifier.widthIn(min = dialogButtons.confirmMinWidth),
+                contentPadding = dialogButtons.confirmContentPadding,
             )
         },
     ) {

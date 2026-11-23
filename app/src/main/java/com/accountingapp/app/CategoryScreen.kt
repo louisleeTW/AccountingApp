@@ -421,7 +421,7 @@ private fun NameDialog(
         actions = {
             // 52 x 40 (frames 31:186, 31:1133): the label 28 and 12 on each side; the Material minimum width of 58 does not apply.
             // The button is switched off while the dialog saves.
-            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.EditDialog, onCancel, TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS, enabled = !saving)
+            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.InputDialog, onCancel, TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS, enabled = !saving)
             SaveButton(
                 look = categorySaveButtonLook(name, error, saving, currentName = initialName.takeIf { !chooseType }),
                 onClick = {

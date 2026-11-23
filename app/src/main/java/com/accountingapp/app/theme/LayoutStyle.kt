@@ -125,6 +125,9 @@ val TEAL_FINANCE_ACCOUNT_LINE_GAP: Dp = 2.dp
 /** Edit, archive and unarchive buttons: 40 x 40 with the 24 icon in the middle (frames 24:22, 24:25, 24:177). */
 val TEAL_FINANCE_ACCOUNT_ACTION_SIZE: Dp = 40.dp
 
+/** Size of the two month-switch buttons of the budget screen: the same 40 as the action buttons of an account card. */
+val TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE: Dp = TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+
 /** Height of an account card: 102 in every state (frames 24:15, 24:28, 24:41, 24:56, 24:166). */
 fun tealFinanceAccountCardHeight(): Dp =
     TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL * 2 + TEAL_FINANCE_ACCOUNT_NAME_LINE + TEAL_FINANCE_ACCOUNT_LINE_GAP +
@@ -363,16 +366,17 @@ val TEAL_FINANCE_UNLIMITED_BUTTON_PADDING: Dp = 17.dp
 // Boxes of the affected accounts in the minimum balance dialog (frames 36:700, 58:68, 58:79, 58:85).
 
 /** Space between the box edge and its content: 13 (the 1 dp border and 12); the border is drawn inside the box. */
-val TEAL_FINANCE_MINIMUM_LINE_PADDING: Dp = 13.dp
+val TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING: Dp = 13.dp
 
 /** Icon 24 at the top left of the box; the text lines are 21 high (node 36:705: 42 for two lines); 8 between boxes. */
-val TEAL_FINANCE_MINIMUM_LINE_ICON: Dp = 24.dp
-val TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE: Dp = 21.dp
-val TEAL_FINANCE_MINIMUM_LIST_GAP: Dp = 8.dp
+val TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON: Dp = 24.dp
+val TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_TEXT_LINE_HEIGHT: Dp = 21.dp
+val TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP: Dp = 8.dp
 
 /** Height of a box whose text has [textLines] lines: 68 for two. The dialog draws each box at least as high as one line (50). */
-fun tealFinanceMinimumLineHeight(textLines: Int): Dp =
-    maxOf(TEAL_FINANCE_MINIMUM_LINE_ICON, TEAL_FINANCE_MINIMUM_LINE_TEXT_LINE * textLines) + TEAL_FINANCE_MINIMUM_LINE_PADDING * 2
+fun tealFinanceMinimumBalanceEntryHeight(textLines: Int): Dp =
+    maxOf(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON, TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_TEXT_LINE_HEIGHT * textLines) +
+        TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING * 2
 
 // Set budget dialog (frames 19:470, 19:578).
 
