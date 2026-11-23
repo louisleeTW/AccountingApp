@@ -6,9 +6,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_BALANCE_LINE
@@ -17,27 +14,20 @@ import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_START
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_NAME_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_RADIO_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_SUMMARY_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_LOADING_CARD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_TEXT_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_VERTICAL
-import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_LINE
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import androidx.compose.foundation.layout.heightIn
 import com.accountingapp.app.theme.tealFinanceLoadingCardTextStyle
-import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceAccountFormScrimColor
-import com.accountingapp.app.theme.tealFinanceDisabledRadioColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import androidx.compose.foundation.layout.Arrangement
@@ -50,11 +40,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.IconButton
@@ -71,8 +59,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.ui.draw.alpha
 import com.accountingapp.presentation.AccountListTable
 import com.accountingapp.presentation.accountListTable
 import com.accountingapp.domain.account.AccountType
@@ -97,6 +83,9 @@ import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.loadingCardStyle
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_COMPACT_RADIO_STYLE
+import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
+import com.accountingapp.app.theme.tealFinanceAccountCardHeight
 
 /** Account list. Layout of the `stage-2 ` frames of account management: top bar, page actions, account cards, archive dialog. */
 @Composable
@@ -160,7 +149,7 @@ fun AccountListScreen(
         PageTopBar("帳戶")
         // The loading layer covers the content area below the top bar (frame 24:497: 390x708 at (0,56)).
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
+            Column(Modifier.fillMaxSize().padding(TEAL_FINANCE_LIST_PAGE_PADDING), Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
                 // The row is 40 high in the layout (frames 24:6, 24:7, 24:11): toggle top 76 and button top 72; touch targets stay 48.
                 DrawnControlSizes {
                     Row(
@@ -255,7 +244,7 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     val primary = if (row.archived) secondary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.cardModifier().padding(
+        Modifier.cardModifier().heightIn(min = tealFinanceAccountCardHeight()).padding(
             start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
             end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
             top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
@@ -466,41 +455,14 @@ internal fun LoadingCard(site: LoadingSite, margin: Dp = 16.dp) {
 /** Type radio buttons in one row. Disabled in the edit form: the type cannot change after the account exists. */
 @Composable
 private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect: (AccountType) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val labelColor = if (enabled) scheme.onSurface else tealFinanceSecondaryTextColor(scheme)
     // Frames 24:980 and 24:1022: the radio row is one group at 0.5 with circle, dot and labels in the muted colour.
-    val optionColor = if (enabled) scheme.onSurface else tealFinanceDisabledRadioColor(scheme)
-    val radioColors = RadioButtonDefaults.colors(
-        disabledSelectedColor = tealFinanceDisabledRadioColor(scheme),
-        disabledUnselectedColor = tealFinanceDisabledRadioColor(scheme),
+    RadioOptions(
+        label = "類型 *",
+        options = listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金"),
+        selected = selected,
+        enabled = enabled,
+        onSelect = onSelect,
+        disabledTitle = "建立後不可更改類型",
+        style = TEAL_FINANCE_COMPACT_RADIO_STYLE,
     )
-    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        Text("類型 *", Modifier.lineBox(TEAL_FINANCE_TYPE_LABEL_LINE), style = MaterialTheme.typography.labelLarge, color = labelColor)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .alpha(if (enabled) 1f else TEAL_FINANCE_DISABLED_ROW_ALPHA)
-                .semantics { if (!enabled) stateDescription = "建立後不可更改類型" },
-            Arrangement.spacedBy(TEAL_FINANCE_RADIO_OPTION_GAP),
-            Alignment.CenterVertically,
-        ) {
-            listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金").forEach { (type, label) ->
-                Row(
-                    Modifier.selectable(selected = selected == type, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(type) }),
-                    Arrangement.spacedBy(TEAL_FINANCE_RADIO_TEXT_GAP),
-                    Alignment.CenterVertically,
-                ) {
-                    // The circle is 20 with no padding (frames 24:841 to 24:848): the options are 84 apart.
-                    RadioButton(
-                        selected = selected == type,
-                        enabled = enabled,
-                        onClick = null,
-                        modifier = Modifier.size(TEAL_FINANCE_ACCOUNT_RADIO_SIZE),
-                        colors = radioColors,
-                    )
-                    Text(label, Modifier.lineBox(TEAL_FINANCE_RADIO_OPTION_LINE), style = MaterialTheme.typography.bodyLarge, color = optionColor)
-                }
-            }
-        }
-    }
 }

@@ -51,6 +51,43 @@ fun tealFinanceOutlinedButtonLabelColor(scheme: ColorScheme, danger: Boolean = f
 /** Circle, dot and label of a disabled type radio of the account edit form: the `muted` color (frame nodes 24:982 to 24:984). */
 fun tealFinanceDisabledRadioColor(scheme: ColorScheme): Color = tealFinanceSecondaryTextColor(scheme)
 
+/**
+ * How a group of radio options looks: the opacity of the whole group and of the option row, the colour of the label and of the option
+ * text ([Color.Unspecified] keeps the colour of the surrounding content), and the colours of the circle while it is disabled.
+ */
+class RadioGroupLook(
+    val groupAlpha: Float,
+    val rowAlpha: Float,
+    val labelColor: Color,
+    val optionColor: Color,
+    val disabledSelected: Color,
+    val disabledUnselected: Color,
+)
+
+/**
+ * The look of a radio group of [style] ([RadioOptionsStyle.disabledLook]): while it is disabled the whole group is dimmed to
+ * [disabledAlpha] with its normal colours, or only the option row is dimmed and the label, circle, dot and texts are muted.
+ */
+fun tealFinanceRadioGroupLook(scheme: ColorScheme, style: RadioOptionsStyle, enabled: Boolean, disabledAlpha: Float): RadioGroupLook =
+    when (style.disabledLook) {
+        RadioDisabledLook.GROUP_DIMMED -> RadioGroupLook(
+            groupAlpha = if (enabled) 1f else disabledAlpha,
+            rowAlpha = 1f,
+            labelColor = Color.Unspecified,
+            optionColor = Color.Unspecified,
+            disabledSelected = scheme.primary,
+            disabledUnselected = scheme.onSurfaceVariant,
+        )
+        RadioDisabledLook.MUTED_ROW -> RadioGroupLook(
+            groupAlpha = 1f,
+            rowAlpha = if (enabled) 1f else disabledAlpha,
+            labelColor = if (enabled) scheme.onSurface else tealFinanceSecondaryTextColor(scheme),
+            optionColor = if (enabled) scheme.onSurface else tealFinanceDisabledRadioColor(scheme),
+            disabledSelected = tealFinanceDisabledRadioColor(scheme),
+            disabledUnselected = tealFinanceDisabledRadioColor(scheme),
+        )
+    }
+
 /** The two looks of a disabled 儲存 button: [STANDARD] (frame nodes 24:865, 36:61, 19:592, 54:457) and [MUTED] (frame nodes 40:1672, 49:1483). */
 enum class DisabledSaveStyle { STANDARD, MUTED }
 
@@ -220,7 +257,7 @@ enum class BusyDialogButtonStyle {
 }
 
 /** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. */
-enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges }
+enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges, EditDialog }
 
 /** The look of the buttons of [kind] while its write runs; the discard dialog runs no write, so it keeps the normal colours. */
 fun busyButtonStyle(kind: DialogKind): BusyDialogButtonStyle = when (kind) {
@@ -229,6 +266,8 @@ fun busyButtonStyle(kind: DialogKind): BusyDialogButtonStyle = when (kind) {
     DialogKind.DeleteRecurringRule -> BusyDialogButtonStyle.MUTED
     DialogKind.DisableCategory -> BusyDialogButtonStyle.NORMAL
     DialogKind.DiscardChanges -> BusyDialogButtonStyle.NORMAL
+    // The dialogs with an input (add and rename category, set budget): the dialog switches 取消 off while it saves, and 儲存 keeps its normal colours.
+    DialogKind.EditDialog -> BusyDialogButtonStyle.NORMAL
 }
 
 class DialogButtonColors(

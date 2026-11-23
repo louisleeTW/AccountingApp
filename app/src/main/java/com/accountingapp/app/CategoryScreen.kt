@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,14 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.DrawnControlSizes
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_RADIO_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_END
@@ -62,11 +57,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_OPTION_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_TEXT_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_LABEL_LINE
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceCategoryCardHeight
@@ -93,6 +83,9 @@ import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_COMPACT_RADIO_STYLE
+import com.accountingapp.app.theme.tealFinanceCategoryDialogHeight
+import com.accountingapp.presentation.DialogButtonLook
 
 private sealed class CategoryDialog {
     data class Add(val type: CategoryType) : CategoryDialog()
@@ -423,17 +416,12 @@ private fun NameDialog(
         saving = saving,
         savingLayer = LayerKind.CategoryDialog,
         onDismiss = onCancel,
+        // 281 and 212 high, 22 more with the message line under the field (frames 31:190, 31:383, 31:1137, 31:1320).
+        minHeight = tealFinanceCategoryDialogHeight(chooseType, hasError = error != null),
         actions = {
             // 52 x 40 (frames 31:186, 31:1133): the label 28 and 12 on each side; the Material minimum width of 58 does not apply.
-            TextButton(
-                enabled = !saving,
-                onClick = onCancel,
-                modifier = Modifier.widthIn(min = TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelMinWidth),
-                contentPadding = PaddingValues(
-                    horizontal = TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS.cancelPadding,
-                    vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding(),
-                ),
-            ) { Text("取消") }
+            // The button is switched off while the dialog saves.
+            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.EditDialog, onCancel, TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS, enabled = !saving)
             SaveButton(
                 look = categorySaveButtonLook(name, error, saving, currentName = initialName.takeIf { !chooseType }),
                 onClick = {
@@ -457,22 +445,15 @@ private fun NameDialog(
         },
     ) {
         if (chooseType) {
-            Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_TYPE_LABEL_GAP)) {
-                Text("類型 *", Modifier.lineBox(TEAL_FINANCE_TYPE_LABEL_LINE), style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_RADIO_OPTION_GAP)) {
-                    listOf(CategoryType.EXPENSE to "支出", CategoryType.INCOME to "收入").forEach { (t, label) ->
-                        Row(
-                            Modifier.selectable(selected = type == t, role = Role.RadioButton, onClick = { type = t }),
-                            Arrangement.spacedBy(TEAL_FINANCE_RADIO_TEXT_GAP),
-                            Alignment.CenterVertically,
-                        ) {
-                            // The circle is 20 with no padding (frames 31:174 to 31:180): the options are 84 apart.
-                            RadioButton(selected = type == t, onClick = null, modifier = Modifier.size(TEAL_FINANCE_ACCOUNT_RADIO_SIZE))
-                            Text(label, Modifier.lineBox(TEAL_FINANCE_RADIO_OPTION_LINE), style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            }
+            // The circle is 20 with no padding (frames 31:174 to 31:180): the options are 84 apart.
+            RadioOptions(
+                label = "類型 *",
+                options = listOf(CategoryType.EXPENSE to "支出", CategoryType.INCOME to "收入"),
+                selected = type,
+                enabled = true,
+                onSelect = { type = it },
+                style = TEAL_FINANCE_COMPACT_RADIO_STYLE,
+            )
         }
         // The box is 62 high in the normal state (frames 31:182, 31:1129).
         FormTextField(

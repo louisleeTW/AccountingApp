@@ -24,7 +24,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +75,13 @@ import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_BAR_HEIGHT
+import com.accountingapp.app.theme.tealFinanceBudgetCardHeight
+import com.accountingapp.app.theme.tealFinanceBudgetDialogHeight
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.presentation.DialogButtonLook
+import androidx.compose.foundation.layout.heightIn
 
 private fun today(): CalendarDate = LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) }
 
@@ -275,11 +281,11 @@ private fun LazyListScope.section(
 @Composable
 private fun MonthSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(40.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-        IconButton(onClick = onPrevious, Modifier.size(40.dp)) {
+        IconButton(onClick = onPrevious, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
             Icon(TealFinanceIcons.ChevronLeft, contentDescription = "上個月", Modifier.size(24.dp))
         }
         Text(monthText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-        IconButton(onClick = onNext, Modifier.size(40.dp)) {
+        IconButton(onClick = onNext, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
             Icon(TealFinanceIcons.ChevronRight, contentDescription = "下個月", Modifier.size(24.dp))
         }
     }
@@ -291,7 +297,8 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        // 137 high with the progress bar and 117 without it (frames 19:43, 19:57).
+        modifier = Modifier.fillMaxWidth().heightIn(min = tealFinanceBudgetCardHeight(hasBar = row.progress != null)),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(TEAL_FINANCE_BUDGET_CARD_BORDER, MaterialTheme.colorScheme.outlineVariant),
@@ -340,8 +347,8 @@ private fun SummaryColumn(label: String, value: String, valueColor: Color, modif
 @Composable
 private fun ProgressBar(progress: Float, color: Color) {
     val shape = TealFinancePillShape
-    Box(Modifier.fillMaxWidth().height(8.dp).clip(shape).background(MaterialTheme.colorScheme.outlineVariant)) {
-        Box(Modifier.fillMaxWidth(progress).height(8.dp).clip(shape).background(color))
+    Box(Modifier.fillMaxWidth().height(TEAL_FINANCE_BUDGET_BAR_HEIGHT).clip(shape).background(MaterialTheme.colorScheme.outlineVariant)) {
+        Box(Modifier.fillMaxWidth(progress).height(TEAL_FINANCE_BUDGET_BAR_HEIGHT).clip(shape).background(color))
     }
 }
 
@@ -361,6 +368,8 @@ private fun BudgetDialogView(
         savingLabel = "儲存中",
         savingLayer = LayerKind.BudgetDialog,
         onDismiss = onCancel,
+        // 286 high, 22 more with the message line under the field (frames 19:470, 19:578).
+        minHeight = tealFinanceBudgetDialogHeight(hasError = dialogState.error != null),
         actions = {
             // 不設限 76 (label 42, 17 on each side with the border), 取消 and 儲存 60 (label 28, 16 on each side), as frame 19:477 draws them;
             // the spacer between 不設限 and 取消 takes what is left (44) so the gap is 60.
@@ -377,17 +386,12 @@ private fun BudgetDialogView(
                 ),
             ) { Text("不設限") }
             Spacer(Modifier.weight(1f))
-            TextButton(
-                enabled = !saving,
-                onClick = onCancel,
-                modifier = Modifier.widthIn(min = two.cancelMinWidth),
-                contentPadding = PaddingValues(horizontal = two.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
-            ) { Text("取消") }
+            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.EditDialog, onCancel, two, enabled = !saving)
             SaveButton(
                 dialogState.saveButton,
                 onSave,
                 Modifier.widthIn(min = two.confirmMinWidth),
-                contentPadding = PaddingValues(horizontal = two.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
+                contentPadding = two.confirmContentPadding,
             )
         },
     ) {

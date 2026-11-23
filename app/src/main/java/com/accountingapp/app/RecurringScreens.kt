@@ -101,6 +101,9 @@ import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
+import com.accountingapp.app.theme.tealFinanceRuleCardHeight
+import com.accountingapp.app.theme.tealFinanceRuleNoteRowHeight
 
 /**
  * The 週期紀錄 page: the rules as cards, with pause, resume, edit, and delete. Every decision (rows, messages, the
@@ -323,7 +326,7 @@ private fun RuleList(
 private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     Surface(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().heightIn(min = tealFinanceRuleCardHeight(row.reasonLines.size, row.hasReasons)),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -348,7 +351,7 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
                 DetailRow("分類") { DetailText(row.categoryText, singleLine = true) }
                 DetailRow("週期") { DetailText(row.periodText) }
                 DetailRow("起始日") { DetailText(row.startDateText) }
-                DetailRow("說明") {
+                DetailRow("說明", minHeight = tealFinanceRuleNoteRowHeight(row.reasonLines.size, row.hasReasons)) {
                     Column(Modifier.fillMaxWidth()) {
                         // Reason lines are 12 with lines of 18 (frame 40:74); the placeholder - is 14 with a line of 21.
                         row.reasonLines.forEach {
@@ -364,7 +367,7 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
             }
             Column {
                 row.actions.forEach { action ->
-                    IconButton(onClick = { onAction(action) }, Modifier.size(40.dp)) {
+                    IconButton(onClick = { onAction(action) }, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
                         Icon(
                             action.icon(),
                             contentDescription = action.label,
@@ -406,7 +409,7 @@ private fun StateTag(text: String, color: Color) {
 }
 
 @Composable
-private fun DetailRow(label: String, value: @Composable () -> Unit) {
+private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(
             label,
@@ -414,8 +417,8 @@ private fun DetailRow(label: String, value: @Composable () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
-        // Every value row is 21 high for any text (frames 40:60 to 40:72).
-        Box(Modifier.weight(1f).heightIn(min = TEAL_FINANCE_RULE_VALUE_ROW)) { value() }
+        // Every value row is 21 high for any text (frames 40:60 to 40:72); the 說明 row is as high as its lines (36 for two reason lines).
+        Box(Modifier.weight(1f).heightIn(min = minHeight)) { value() }
     }
 }
 

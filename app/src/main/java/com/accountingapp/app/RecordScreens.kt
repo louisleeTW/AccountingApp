@@ -15,7 +15,6 @@ import androidx.compose.ui.text.withStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
 import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.lineBox
-import androidx.compose.foundation.layout.widthIn
 import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_PADDING
@@ -67,7 +66,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.foundation.background
@@ -113,6 +111,10 @@ import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_LINE_ICON
+import com.accountingapp.app.theme.tealFinanceMinimumLineHeight
+import com.accountingapp.presentation.DialogButtonLook
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * The add and edit form of a record. Every decision (options, hints, messages, the save and delete scenarios, the
@@ -466,18 +468,10 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
         saving = false,
         onDismiss = onBack,
         actions = {
-            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side.
-            val size = TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
-            TextButton(
-                onClick = onBack,
-                modifier = Modifier.widthIn(min = size.cancelMinWidth),
-                contentPadding = PaddingValues(horizontal = size.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
-            ) { Text(dialog.backLabel) }
-            Button(
-                onClick = onConfirm,
-                modifier = Modifier.widthIn(min = size.confirmMinWidth),
-                contentPadding = PaddingValues(horizontal = size.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
-            ) { Text(dialog.confirmLabel) }
+            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
+            // buttons keep their normal colours.
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
         },
     ) {
         Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
@@ -489,11 +483,13 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
                         .clip(MaterialTheme.shapes.small)
                         .background(tealFinanceMinimumLineFill(warning))
                         .border(1.dp, warning, MaterialTheme.shapes.small)
+                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
+                        .heightIn(min = tealFinanceMinimumLineHeight(textLines = 1))
                         .padding(TEAL_FINANCE_MINIMUM_LINE_PADDING), // 13: the border and 12 (frame 36:700)
                     Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_LINE_GAP),
                     Alignment.Top,
                 ) {
-                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(24.dp), tint = warning)
+                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_LINE_ICON), tint = warning)
                     Text(
                         buildAnnotatedString {
                             append(line.accountName + "：")

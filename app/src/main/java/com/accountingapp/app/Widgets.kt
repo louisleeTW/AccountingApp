@@ -84,6 +84,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
 import com.accountingapp.app.theme.DrawnControlSizes
+import com.accountingapp.app.theme.RadioOptionsStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_MAX_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_RADIO_STYLE
+import com.accountingapp.app.theme.tealFinanceRadioGroupLook
 import com.accountingapp.app.theme.SavingLayerStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_GAP
@@ -306,8 +313,6 @@ fun FormTextField(
     )
 }
 
-private val FIELD_MIN_HEIGHT = 60.dp
-
 /**
  * Draws [display] for an empty value, in [color] when it is given (a placeholder). The cursor stays at the start, and
  * typing replaces the display.
@@ -395,7 +400,7 @@ private fun PressField(
         helper = helper,
         helperWarning = helperWarning,
         focused = false,
-        minHeight = FIELD_MIN_HEIGHT,
+        minHeight = tealFinanceTextFieldMinHeight(singleLine = true),
         shape = shape,
         alpha = fieldAlpha(kind, enabled),
         modifier = Modifier
@@ -631,7 +636,10 @@ fun FormButtonRow(
 ) {
     // The drawn buttons are 40 high and end 16 above the page bottom (frames 24:862, 52:269); the touch target is still 48.
     DrawnControlSizes {
-        Row(Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING), Arrangement.spacedBy(buttonGap)) {
+        Row(
+            Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING).heightIn(min = TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT),
+            Arrangement.spacedBy(buttonGap),
+        ) {
             if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
             FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
             SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
@@ -798,7 +806,10 @@ fun FieldWithHint(
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_HINT_GAP)) {
         field()
         if (hint != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(block?.gap ?: 0.dp)) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).then(if (block != null) Modifier.heightIn(min = block.height) else Modifier),
+                Arrangement.spacedBy(block?.gap ?: 0.dp),
+            ) {
                 Text(
                     hint,
                     if (block != null) Modifier.lineBox(block.hintLine) else Modifier,
@@ -846,8 +857,9 @@ fun FormDiscardDialog(
 }
 
 /**
- * A labelled row of radio buttons ("類型 *" in the recurring rule frames). When [enabled] is false the whole group is
- * drawn at [disabledAlpha], [disabledTitle] is its spoken description, and a tap does nothing.
+ * A labelled row of radio buttons ("類型 *" in the recurring rule frames). The [style] gives the layout of the frame that draws it and
+ * how the group looks while it is disabled ([tealFinanceRadioGroupLook]). When [enabled] is false the group is drawn at
+ * [disabledAlpha], [disabledTitle] is its spoken description, and a tap does nothing.
  */
 @Composable
 fun <T> RadioOptions(
@@ -858,31 +870,48 @@ fun <T> RadioOptions(
     onSelect: (T) -> Unit,
     disabledTitle: String? = null,
     disabledAlpha: Float = TEAL_FINANCE_DISABLED_ROW_ALPHA,
+    style: RadioOptionsStyle = TEAL_FINANCE_RECORD_RADIO_STYLE,
 ) {
-    // The group is dimmed once by the alpha below: the buttons keep their normal colours when disabled.
-    val scheme = MaterialTheme.colorScheme
+    // The group is dimmed once by the alpha of its look: the buttons keep their normal colours when disabled.
+    val look = tealFinanceRadioGroupLook(MaterialTheme.colorScheme, style, enabled, disabledAlpha)
     val radioColors = RadioButtonDefaults.colors(
-        disabledSelectedColor = scheme.primary,
-        disabledUnselectedColor = scheme.onSurfaceVariant,
+        disabledSelectedColor = look.disabledSelected,
+        disabledUnselectedColor = look.disabledUnselected,
     )
     Column(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else disabledAlpha),
-        Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().alpha(look.groupAlpha),
+        Arrangement.spacedBy(style.labelGap),
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        Text(
+            label,
+            style.labelLine?.let { Modifier.lineBox(it) } ?: Modifier,
+            style = MaterialTheme.typography.labelLarge,
+            color = look.labelColor,
+        )
         Row(
-            Modifier.fillMaxWidth().semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
-            Arrangement.spacedBy(24.dp),
+            Modifier.fillMaxWidth().alpha(look.rowAlpha).semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            Arrangement.spacedBy(style.optionGap),
             Alignment.CenterVertically,
         ) {
             options.forEach { (value, text) ->
                 Row(
                     Modifier.selectable(selected = selected == value, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(value) }),
-                    Arrangement.spacedBy(8.dp),
+                    Arrangement.spacedBy(style.textGap),
                     Alignment.CenterVertically,
                 ) {
-                    RadioButton(selected = selected == value, enabled = enabled, onClick = null, colors = radioColors)
-                    Text(text, style = MaterialTheme.typography.bodyLarge)
+                    RadioButton(
+                        selected = selected == value,
+                        enabled = enabled,
+                        onClick = null,
+                        modifier = style.circle?.let { Modifier.size(it) } ?: Modifier,
+                        colors = radioColors,
+                    )
+                    Text(
+                        text,
+                        style.textLine?.let { Modifier.lineBox(it) } ?: Modifier,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = look.optionColor,
+                    )
                 }
             }
         }
@@ -1011,6 +1040,8 @@ fun DialogFrame(
     savingLabel: String? = null,
     savingLayer: LayerKind? = null,
     onDismiss: () -> Unit,
+    /** The height of the dialog frame: the container is at least this high (0 keeps the height of its content). */
+    minHeight: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -1019,7 +1050,7 @@ fun DialogFrame(
     Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = tealFinanceDialogProperties()) {
         DialogDim()
         Surface(
-            Modifier.imePadding().padding(horizontal = 24.dp).widthIn(max = 312.dp).fillMaxWidth(),
+            Modifier.imePadding().padding(horizontal = 24.dp).widthIn(max = TEAL_FINANCE_DIALOG_MAX_WIDTH).fillMaxWidth().heightIn(min = minHeight),
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
         ) {
@@ -1035,7 +1066,7 @@ fun DialogFrame(
                     // The buttons are 40 high in the layout (frames 24:710, 24:712); the touch target is still 48.
                     DrawnControlSizes {
                         Row(
-                            Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_DIALOG_BUTTON_HEIGHT),
                             Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.End),
                             Alignment.CenterVertically,
                             content = actions,
@@ -1079,14 +1110,17 @@ fun DialogCancelButton(
     kind: DialogKind,
     onClick: () -> Unit,
     size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+    /** False draws the Material disabled look and takes no tap (the category and budget dialogs switch 取消 off while they save). */
+    enabled: Boolean = true,
 ) {
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
     TextButton(
+        enabled = enabled,
         onClick = { if (look.takesTap) onClick() },
         // 52 wide in the account dialogs (frame 24:710), 60 in the recurring rule dialogs (frame 40:697); the Material default minimum width is 58.
         modifier = Modifier.alpha(colors.alpha).widthIn(min = size.cancelMinWidth),
         colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
-        contentPadding = PaddingValues(horizontal = size.cancelPadding, vertical = ButtonDefaults.TextButtonContentPadding.calculateTopPadding()),
+        contentPadding = size.cancelContentPadding,
     ) { Text(label) }
 }
 
@@ -1104,7 +1138,7 @@ fun DialogConfirmButton(
         onClick = { if (look.takesTap) onClick() },
         modifier = Modifier.alpha(colors.alpha).widthIn(min = size.confirmMinWidth),
         colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
-        contentPadding = PaddingValues(horizontal = size.confirmPadding, vertical = ButtonDefaults.ContentPadding.calculateTopPadding()),
+        contentPadding = size.confirmContentPadding,
     ) { Text(label) }
 }
 
@@ -1149,7 +1183,7 @@ fun PageTopBar(
     endContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(56.dp).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
