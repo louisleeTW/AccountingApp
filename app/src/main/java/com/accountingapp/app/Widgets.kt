@@ -151,9 +151,29 @@ import com.accountingapp.app.theme.tealFinanceSnackbarContainerColor
 import com.accountingapp.app.theme.tealFinanceSnackbarContentColor
 import com.accountingapp.app.theme.tealFinanceSnackbarShape
 import com.accountingapp.presentation.SnackbarStyle
-import com.accountingapp.presentation.dialogCountAfterClose
-import com.accountingapp.presentation.dialogCountAfterOpen
-import com.accountingapp.presentation.NO_DIALOG_OPEN
+import com.accountingapp.presentation.OpenDialogs
+import com.accountingapp.presentation.dialogShowsSnackbar
+import com.accountingapp.presentation.dialogSnackbarPosition
+import com.accountingapp.app.theme.tealFinanceDatePickerDialogProperties
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import android.view.WindowManager
+import kotlin.math.roundToInt
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogSavingLabelStyle
 import com.accountingapp.app.theme.tealFinanceDialogSavingScrim
@@ -497,10 +517,14 @@ fun DateField(
                 }
             }
         } else {
+            // The window lies in the whole screen, so the dialog is centred in it like the other dialogs; while the keyboard of the
+            // text mode is open the dialog moves up with it (`imePadding`), as the platform window did before.
             DatePickerDialog(
                 onDismissRequest = { picking = false },
                 confirmButton = { TextButton(onClick = confirm) { Text("確認") } },
+                modifier = Modifier.imePadding(),
                 dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
+                properties = tealFinanceDatePickerDialogProperties(),
             ) {
                 DialogDim()
                 DatePicker(state = state)
@@ -973,32 +997,87 @@ fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: Text
 }
 
 /**
- * The number of dialogs that are open, held by [AppRoot]. [AppRoot] dims the page by [pageDimAmount] of that number, and
- * draws its snackbar above that dim.
+ * The dialogs that are open and the snackbar of the app, held by [AppRoot]. While no dialog is open the page shows the
+ * snackbar in [slot]; while a dialog is open the top dialog shows it at the same place on the screen ([DialogDim]).
  */
-internal class DialogLayers {
-    var count by mutableIntStateOf(NO_DIALOG_OPEN)
+internal class DialogLayers(val snackbar: SnackbarHostState) {
+    var open by mutableStateOf(OpenDialogs.NONE)
+    /** The style of the snackbar of the page that is open. */
+    var style by mutableStateOf(SnackbarStyle.STANDARD)
+    /** The slot of the page snackbar on the screen, in pixels: its left and right edges and its bottom edge; null before the first layout. */
+    var slot by mutableStateOf<Rect?>(null)
+    private var lastKey = 0
+    fun newKey(): Int = ++lastKey
 }
 
-/** The [DialogLayers] of the app; null outside [AppRoot], where a dialog dims the page with its own window. */
+/** The [DialogLayers] of the app; null outside [AppRoot], where a dialog dims the page with its own window and shows no snackbar. */
 internal val LocalDialogLayers = staticCompositionLocalOf<DialogLayers?> { null }
 
 /**
- * Dims the page behind the dialog that calls it. Call it inside the content of a dialog.
+ * The dim behind the dialog that calls it, and the snackbar while it is the top dialog. Call it inside the content of a dialog.
  *
- * A dialog is a window above the window of the page, so a dim of the dialog window also covers the snackbar of the page.
- * Under [AppRoot] the dialog window therefore dims nothing: the dialog registers in [LocalDialogLayers] and [AppRoot] draws
- * the dim in the window of the page, below its snackbar. Without [AppRoot] the dialog window dims the page itself.
+ * The page (status bar area, top bar `AccountingApp`, content, bottom bar) is in the window of the activity, and a dialog is
+ * its own window above it, so only the dialog window can dim the whole screen: the top dialog window dims by 0.40 (window dim
+ * behind it, [dialogWindowDimAmount]). That dim also covers the snackbar host of the page, so while a dialog is open the
+ * top dialog shows the snackbar in a popup window, a sub-window of the dialog window and so above the dialog and its dim,
+ * at the place of the page snackbar ([dialogSnackbarPosition]); the page host then shows nothing ([pageShowsSnackbar]).
  */
 @Composable
 internal fun DialogDim() {
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window
     val layers = LocalDialogLayers.current
-    window?.setDimAmount(dialogWindowDimAmount(pageDrawsTheDim = layers != null))
-    if (layers == null) return
-    DisposableEffect(layers) {
-        layers.count = dialogCountAfterOpen(layers.count)
-        onDispose { layers.count = dialogCountAfterClose(layers.count) }
+    val key = remember(layers) { layers?.newKey() ?: 0 }
+    if (layers != null) {
+        DisposableEffect(layers, key) {
+            layers.open = layers.open.afterOpen(key)
+            onDispose { layers.open = layers.open.afterClose(key) }
+        }
+    }
+    val amount = dialogWindowDimAmount(layers?.open, key)
+    if (window != null) {
+        SideEffect {
+            window.setDimAmount(amount)
+            if (amount > 0f) window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+    }
+    if (layers != null && dialogShowsSnackbar(layers.open, key)) DialogSnackbar(layers)
+}
+
+/** The snackbar host of the top dialog: a popup window at the place of the page snackbar ([DialogLayers.slot]). */
+@Composable
+private fun DialogSnackbar(layers: DialogLayers) {
+    val slot = layers.slot ?: return
+    // The origin of the dialog window on the screen: the screen position of this anchor less its position in the window.
+    var windowOrigin by remember { mutableStateOf<IntOffset?>(null) }
+    Box(
+        Modifier.size(0.dp).onGloballyPositioned {
+            val onScreen = it.positionOnScreen()
+            val inWindow = it.positionInWindow()
+            windowOrigin = IntOffset((onScreen.x - inWindow.x).roundToInt(), (onScreen.y - inWindow.y).roundToInt())
+        },
+    ) {
+        val origin = windowOrigin ?: return@Box
+        val position = remember(slot, origin) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                    val at = dialogSnackbarPosition(
+                        slotLeftOnScreen = slot.left.roundToInt(),
+                        slotBottomOnScreen = slot.bottom.roundToInt(),
+                        windowLeftOnScreen = origin.x,
+                        windowTopOnScreen = origin.y,
+                        snackbarHeight = popupContentSize.height,
+                    )
+                    return IntOffset(at.x, at.y)
+                }
+            }
+        }
+        val width = with(LocalDensity.current) { slot.width.toDp() }
+        Popup(popupPositionProvider = position) {
+            Box(Modifier.width(width)) {
+                SnackbarHost(layers.snackbar) { data -> TealFinanceSnackbar(data.visuals.message, layers.style) }
+            }
+        }
     }
 }
 
@@ -1114,14 +1193,16 @@ fun DialogCancelButton(
     enabled: Boolean = true,
 ) {
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
-    TextButton(
-        enabled = enabled,
-        onClick = { if (look.takesTap) onClick() },
-        // 52 wide in the account dialogs (frame 24:710), 60 in the recurring rule dialogs (frame 40:697); the Material default minimum width is 58.
-        modifier = Modifier.alpha(colors.alpha).widthIn(min = size.cancelMinWidth),
-        colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
-        contentPadding = size.cancelContentPadding,
-    ) { Text(label) }
+    PressLayer(look) {
+        TextButton(
+            enabled = enabled,
+            onClick = { if (look.takesTap) onClick() },
+            // 52 wide in the account dialogs (frame 24:710), 60 in the recurring rule dialogs (frame 40:697); the Material default minimum width is 58.
+            modifier = Modifier.alpha(colors.alpha).widthIn(min = size.cancelMinWidth),
+            colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
+            contentPadding = size.cancelContentPadding,
+        ) { Text(label) }
+    }
 }
 
 /** 確認 of a dialog; see [DialogCancelButton]. */
@@ -1134,12 +1215,23 @@ fun DialogConfirmButton(
     size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
 ) {
     val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
-    Button(
-        onClick = { if (look.takesTap) onClick() },
-        modifier = Modifier.alpha(colors.alpha).widthIn(min = size.confirmMinWidth),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
-        contentPadding = size.confirmContentPadding,
-    ) { Text(label) }
+    PressLayer(look) {
+        Button(
+            onClick = { if (look.takesTap) onClick() },
+            modifier = Modifier.alpha(colors.alpha).widthIn(min = size.confirmMinWidth),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
+            contentPadding = size.confirmContentPadding,
+        ) { Text(label) }
+    }
+}
+
+/**
+ * Draws [content] with the press layer (ripple) of its buttons only when [look] shows it ([DialogButtonLook.showsPressLayer]):
+ * while the write runs the ripple of the tap that started it is removed, so the fill is the fill of the busy look only.
+ */
+@Composable
+private fun PressLayer(look: DialogButtonLook, content: @Composable () -> Unit) {
+    if (look.showsPressLayer) content() else CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
 }
 
 @Composable

@@ -455,3 +455,10 @@ fun tealFinanceCategoryDialogHeight(chooseType: Boolean, hasError: Boolean): Dp 
  */
 fun tealFinanceDialogProperties(): DialogProperties =
     DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+
+/**
+ * Window of the centred date picker dialog (到期日 of the account form, 起始日 of the recurring rule form): the window of
+ * [tealFinanceDialogProperties], so the dialog is centred in the whole screen like the other dialogs. The Material default
+ * (`decorFitsSystemWindows` true) lies between the status bar and the navigation bar and puts the dialog 12.4 too low.
+ */
+fun tealFinanceDatePickerDialogProperties(): DialogProperties = tealFinanceDialogProperties()

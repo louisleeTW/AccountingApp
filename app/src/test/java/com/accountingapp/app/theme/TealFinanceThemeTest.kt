@@ -13,7 +13,8 @@ import androidx.compose.ui.graphics.Color
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.DIALOG_DIM_AMOUNT
 import com.accountingapp.presentation.SnackbarStyle
-import com.accountingapp.presentation.pageDimAmount
+import com.accountingapp.presentation.OpenDialogs
+import com.accountingapp.presentation.dialogWindowDimAmount
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -563,10 +564,9 @@ class TealFinanceThemeTest {
     }
 
     @Test
-    fun theDimBehindADialogIsBlackAt040InBothThemes() {
-        listOf(false, true).forEach { dark ->
-            assertEquals(Color.Black.copy(alpha = 0.40f), tealFinanceDialogDimColor(tealFinanceColorScheme(dark), pageDimAmount(1)))
-        }
+    fun theDimBehindADialogIsTheWindowDimOfTheTopDialogAt040() {
+        // Scrim nodes of the dialog frames (24:709 ...): black at 0.40 over the whole screen. The platform window dim is black in both themes.
+        assertEquals(TEAL_FINANCE_DIALOG_DIM_AMOUNT, dialogWindowDimAmount(OpenDialogs.NONE.afterOpen(1), 1))
     }
 
     @Test
@@ -1248,6 +1248,17 @@ class TealFinanceThemeTest {
     fun aDialogWindowIsLaidOutInTheWholeScreenSoTheDialogIsCentredInIt() {
         // Frames 31:190, 31:1137, 32:530 ...: the container is centred in the 844 high frame, not between the system bars.
         val properties = tealFinanceDialogProperties()
+
+        assertEquals(false, properties.decorFitsSystemWindows)
+        assertEquals(false, properties.usePlatformDefaultWidth)
+        assertEquals(true, properties.dismissOnClickOutside)
+        assertEquals(true, properties.dismissOnBackPress)
+    }
+
+    @Test
+    fun theWindowOfTheCentredDatePickerDialogIsLaidOutInTheWholeScreenSoTheDialogIsCentredInIt() {
+        // F-2: the date picker dialog of 到期日 and 起始日 is centred in the whole screen like the other dialogs.
+        val properties = tealFinanceDatePickerDialogProperties()
 
         assertEquals(false, properties.decorFitsSystemWindows)
         assertEquals(false, properties.usePlatformDefaultWidth)

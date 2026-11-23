@@ -1,9 +1,6 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -37,8 +34,12 @@ import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
 import com.accountingapp.presentation.snackbarPlacement
-import com.accountingapp.app.theme.tealFinanceDialogDimColor
-import com.accountingapp.presentation.pageDimAmount
+import com.accountingapp.presentation.pageShowsSnackbar
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
@@ -90,8 +91,8 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     var pendingCategoryAdd by remember { mutableStateOf<CategoryType?>(null) }
     val snackbar = remember { SnackbarHostState() }
     // The dialogs that are open (each registers in `DialogDim`) and the space under the page content (the bottom bar, or the
-    // system inset): the snackbar and the dim are drawn here, above the Scaffold, so that the snackbar is above the dim.
-    val dialogLayers = remember { DialogLayers() }
+    // system inset). The top dialog window dims the whole screen; while a dialog is open it shows the snackbar above its dim.
+    val dialogLayers = remember { DialogLayers(snackbar) }
     var contentBottom by remember { mutableStateOf(0.dp) }
     // The state of the catch-up. It comes from the coordinator of the process, which also holds the run, so a screen that
     // is created again during the run (rotation, system theme change) reads the state that is current, not a copy.
@@ -205,24 +206,27 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                     }
                 }
             }
-            // The dim of the dialogs. A dialog window dims nothing here (`DialogDim`), because a dim of that window would cover the
-            // snackbar too. Touches are taken by the dialog window, not by this layer.
-            val dim by animateFloatAsState(
-                targetValue = pageDimAmount(dialogLayers.count),
-                animationSpec = tween(durationMillis = 150),
-                label = "dialogDim",
-            )
-            if (dim > 0f) Box(Modifier.fillMaxSize().background(tealFinanceDialogDimColor(MaterialTheme.colorScheme, dim)))
-            // The snackbar is the last layer: above the page and above the dim of a dialog, at the place of the page (`:shared`
-            // `snackbarPlacement`). It is the only snackbar host, so a message shows once, with or without a dialog.
+            // The slot of the snackbar: above the page, at the place of the page (`:shared` `snackbarPlacement`). The page shows the
+            // snackbar here while no dialog is open; while a dialog is open the top dialog shows it at this place on the screen,
+            // above its dim (`DialogDim`), and this host shows nothing, so a message shows once.
             val placement = snackbarPlacement(current.kind())
-            SnackbarHost(
-                snackbar,
+            SideEffect { dialogLayers.style = placement.style }
+            Box(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = TEAL_FINANCE_SNACKBAR_SIDE_MARGIN)
-                    .padding(bottom = contentBottom + placement.bottomOffsetDp.dp),
-            ) { data -> TealFinanceSnackbar(data.visuals.message, placement.style) }
+                    .padding(bottom = contentBottom + placement.bottomOffsetDp.dp)
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coordinates ->
+                        val topLeft = coordinates.positionOnScreen()
+                        dialogLayers.slot = Rect(topLeft, Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                if (pageShowsSnackbar(dialogLayers.open)) {
+                    SnackbarHost(snackbar) { data -> TealFinanceSnackbar(data.visuals.message, placement.style) }
+                }
+            }
         }
     }
 }

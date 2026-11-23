@@ -351,9 +351,6 @@ fun tealFinanceSnackbarContentColor(scheme: ColorScheme, style: SnackbarStyle): 
     SnackbarStyle.RECURRING -> scheme.surface
 }
 
-/** The dim over the page while a dialog is open: the theme scrim (black) at [amount] (`pageDimAmount` of `:shared`, animated). */
-fun tealFinanceDialogDimColor(scheme: ColorScheme, amount: Float): Color = tealFinanceScrimColor(scheme, amount)
-
 /** Right padding of a message bar with or without an action: 8 (nodes 36:253, 36:446, 59:155, 59:272, 59:147). */
 val TEAL_FINANCE_MESSAGE_BAR_END_PADDING: Dp = 8.dp
 

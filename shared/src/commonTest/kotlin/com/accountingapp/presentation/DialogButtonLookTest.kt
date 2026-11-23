@@ -23,4 +23,15 @@ class DialogButtonLookTest {
         assertFalse(look.takesTap)
         assertTrue(look.drawnBusy)
     }
+
+    @Test
+    fun aPressedButtonShowsItsPressLayerWhileNoWriteRuns() {
+        assertTrue(dialogButtonLook(writeRuns = false).showsPressLayer)
+    }
+
+    @Test
+    fun whileTheWriteRunsNoPressLayerIsDrawnSoTheFillIsOnlyTheFillOfTheBusyLook() {
+        // Frames 24:814, 24:816: 確認 just tapped, the write runs, the fill is the text token at 0.12 with no layer on it.
+        assertFalse(dialogButtonLook(writeRuns = true).showsPressLayer)
+    }
 }
