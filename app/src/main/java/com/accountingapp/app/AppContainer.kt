@@ -3,7 +3,13 @@ package com.accountingapp.app
 import android.content.Context
 import com.accountingapp.data.AccountingServices
 import com.accountingapp.data.openAccountingDatabase
+import com.accountingapp.domain.recurring.CatchUpResult
+import com.accountingapp.domain.systemToday
+import com.accountingapp.presentation.CatchUpCoordinator
+import com.accountingapp.presentation.RecurringListMemory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -12,6 +18,29 @@ import kotlinx.coroutines.withContext
 class AppContainer(private val context: Context) {
     private val mutex = Mutex()
     private var services: AccountingServices? = null
+
+    /**
+     * The last recurring rule list that a query read, for the whole run of the app: the container lives as long as
+     * the process (see [AccountingApplication] and [RecurringListMemory]).
+     */
+    val recurringListMemory = RecurringListMemory()
+
+    /** Decides when the catch-up of recurring records runs; one per process, so a recreated activity asks the same one. */
+    val catchUp = CatchUpCoordinator()
+
+    /**
+     * Owns every catch-up run. It lives as long as the process, not as long as an activity or a composition, so a
+     * rotation or a system theme change during a run does not cancel it. The screen observes [catchUp] instead.
+     */
+    private val catchUpScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Starts the catch-up of today in [catchUpScope] unless a run goes on. Call it on the main thread. */
+    fun startCatchUp() {
+        catchUp.start(catchUpScope) { runCatchUp() }
+    }
+
+    /** One catch-up run for today, on the IO dispatcher. The service itself also refuses a second run at the same time. */
+    suspend fun runCatchUp(): CatchUpResult = db { it.recurring.catchUp(systemToday()) }
 
     suspend fun <T> db(block: (AccountingServices) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {

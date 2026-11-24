@@ -18,6 +18,7 @@ data class RecordItem(
     val accountText: String,
     val amountText: String,
     val noteText: String,
+    val type: TransactionType,
 )
 
 data class MonthlyState(
@@ -58,6 +59,7 @@ class MonthlyViewModel(
                 accountText = if (it.type == TransactionType.TRANSFER) "$from → ${accountName(it.toAccountId)}" else from,
                 amountText = grouped(it.amount),
                 noteText = it.note.ifEmpty { "-" },
+                type = it.type,
             )
         },
     )
@@ -71,16 +73,69 @@ class MonthlyViewModel(
     private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
 }
 
-data class HomeAccount(val name: String, val typeLabel: String, val balanceText: String)
+/** One account of the home page. [belowMinimum] is true when its balance is below its minimum balance. */
+data class HomeAccount(
+    val name: String,
+    val typeLabel: String,
+    val balanceText: String,
+    val belowMinimum: Boolean = false,
+    val id: String = "",
+) {
+    /** Hint text of the warning mark; null when the mark is not shown. */
+    val warningHint: String? get() = if (belowMinimum) AccountRow.BELOW_MINIMUM_HINT else null
+}
 
 data class HomeState(val totalText: String, val accounts: List<HomeAccount>) {
     val isEmpty: Boolean get() = accounts.isEmpty()
 }
 
-/** Screen logic of the home overview: total assets and the balance of each active account. */
+/** What the account area of the home page shows (frames of 首頁總覽-首頁). */
+sealed class HomeBody {
+    /** The Loading card: the first load, or the catch-up of the app start. */
+    data object Loading : HomeBody()
+
+    /** The first load failed and nothing was shown before: skeleton rows. */
+    data object Unavailable : HomeBody()
+
+    data class Empty(val message: String) : HomeBody()
+    data class Accounts(val rows: List<HomeAccount>) : HomeBody()
+}
+
+/** The total assets text and the account area, for one moment of the page. */
+data class HomeView(val totalText: String, val body: HomeBody)
+
+/**
+ * Picks what the home page shows. The earlier content stays while a reload runs and after a failed load.
+ * [holdLoading] is true while the catch-up of the app start runs: the area stays Loading until it ends.
+ */
+fun homeView(state: HomeState?, loading: Boolean, loadFailed: Boolean, holdLoading: Boolean): HomeView = when {
+    holdLoading -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
+    state != null -> HomeView(
+        state.totalText,
+        if (state.isEmpty) HomeBody.Empty(HomeModel.EMPTY_TEXT) else HomeBody.Accounts(state.accounts),
+    )
+    loading -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
+    loadFailed -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Unavailable)
+    else -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
+}
+
+/** A pull to refresh starts a read only when no read runs and the catch-up of the app start does not hold the home. */
+fun acceptsHomeRefresh(loading: Boolean, holdLoading: Boolean): Boolean = !loading && !holdLoading
+
+/** Screen logic of the home overview: total assets and the balance of each active account, with the warning mark. */
 class HomeModel(private val accountList: AccountListModel) {
     fun load(): HomeState {
         val state = accountList.load(showArchived = false)
-        return HomeState(state.totalText, state.rows.map { HomeAccount(it.name, it.typeLabel, it.balanceText) })
+        return HomeState(
+            state.totalText,
+            state.rows.map { HomeAccount(it.name, it.typeLabel, it.balanceText, it.belowMinimum, it.id) },
+        )
+    }
+
+    companion object {
+        const val EMPTY_TEXT = "尚無帳戶，請先新增帳戶"
+
+        /** The total assets before a load has ended (frames Loading and 載入失敗). */
+        const val NO_TOTAL_TEXT = "—"
     }
 }

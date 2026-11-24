@@ -20,6 +20,8 @@ data class Transaction(
     val note: String = "",
     /** Creation order. The monthly list sorts by it after the date. */
     val createdOrder: Long,
+    /** True for a record that a recurring rule generated. The mark stays when the rule is deleted or the record is edited. */
+    val recurring: Boolean = false,
 )
 
 /** The values that the user enters to add or edit a record. */

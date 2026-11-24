@@ -1,13 +1,51 @@
 package com.accountingapp.app
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.ui.semantics.Role
+import com.accountingapp.app.theme.TealFinanceIcons
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -15,23 +53,218 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.text.TextStyle
+import com.accountingapp.app.theme.DrawnControlSizes
+import com.accountingapp.app.theme.RadioOptionsStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_MAX_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_RADIO_STYLE
+import com.accountingapp.app.theme.tealFinanceRadioGroupLook
+import com.accountingapp.app.theme.SavingLayerStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_TITLE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_MESSAGE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_VALUE_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_PADDING
+import com.accountingapp.app.theme.DialogButtonSize
+import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.FieldLayout
+import com.accountingapp.app.theme.HintBlockStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_LAYOUT
+import com.accountingapp.app.theme.TEAL_FINANCE_HINT_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
+import com.accountingapp.app.theme.tealFinanceTextFieldMinHeight
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import com.accountingapp.app.theme.PickForm
+import com.accountingapp.app.theme.busyButtonStyle
+import com.accountingapp.app.theme.pickFieldSpinner
+import com.accountingapp.app.theme.savingLayerOf
+import com.accountingapp.app.theme.tealFinanceSpinnerSpec
+import com.accountingapp.presentation.dialogWindowDimAmount
+import com.accountingapp.app.theme.SpinnerKind
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_RADIUS
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_TOP
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_HANDLE_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
+import com.accountingapp.app.theme.TealFinanceSheetShape
+import com.accountingapp.app.theme.tealFinanceDialogButtonColors
+import com.accountingapp.app.theme.tealFinanceDialogProperties
+import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
+import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
+import com.accountingapp.app.theme.tealFinanceSheetHandleColor
+import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
+import com.accountingapp.app.theme.tealFinanceSheetScrimColor
+import com.accountingapp.presentation.DialogButtonLook
+import com.accountingapp.app.theme.DisabledSaveStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_DISABLED_ROW_ALPHA
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MESSAGE_BAR_END_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_MIN_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SHADOW
+import com.accountingapp.app.theme.tealFinanceSnackbarContainerColor
+import com.accountingapp.app.theme.tealFinanceSnackbarContentColor
+import com.accountingapp.app.theme.tealFinanceSnackbarShape
+import com.accountingapp.presentation.SnackbarStyle
+import com.accountingapp.presentation.OpenDialogs
+import com.accountingapp.presentation.dialogShowsSnackbar
+import com.accountingapp.presentation.dialogSnackbarPosition
+import com.accountingapp.app.theme.tealFinanceDatePickerDialogProperties
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import android.view.WindowManager
+import kotlin.math.roundToInt
+import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.tealFinanceDialogSavingLabelStyle
+import com.accountingapp.app.theme.tealFinanceDialogSavingScrim
+import com.accountingapp.app.theme.tealFinanceDisabledSaveColors
+import com.accountingapp.app.theme.tealFinanceFieldIconColor
+import com.accountingapp.app.theme.tealFinanceFieldLabelColor
+import com.accountingapp.app.theme.tealFinanceHintLinkStyle
+import com.accountingapp.app.theme.tealFinanceDialogBodyColor
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
+import com.accountingapp.app.theme.tealFinanceHintTextColor
+import com.accountingapp.app.theme.tealFinanceScrimColor
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.calendarDateFromPickerMillis
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.formatDate
 import com.accountingapp.presentation.toPickerMillis
+
+/**
+ * The box of every form field, as the frames draw it: a 12dp corner, the small label inside the box above the value or
+ * the placeholder, and the message or hint under the box. The border is 1dp; it is 2dp with focus and with an error.
+ * [modifier] sits on the box, so a press field puts its click there; [alpha] dims a field that cannot be used.
+ */
+@Composable
+private fun FieldFrame(
+    label: String,
+    error: String?,
+    helper: String?,
+    helperWarning: Boolean,
+    focused: Boolean,
+    minHeight: Dp,
+    shape: Shape,
+    alpha: Float,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+    /** Right-aligned under the box, level with the message (the note field's `0 / 100`). */
+    counter: String? = null,
+    /** The label takes the accent colour while the field has focus (the dialog frames draw it so). */
+    accentLabelWhenFocused: Boolean = false,
+    /** The space above the label and the left of the message line; the budget dialog frame gives its own. */
+    layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
+    content: @Composable () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val borderColor = when {
+        error != null -> scheme.error
+        focused -> scheme.primary
+        else -> tealFinanceFieldOutlineColor(scheme)
+    }
+    val message = error ?: helper
+    Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(TEAL_FINANCE_FIELD_MESSAGE_GAP)) {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = minHeight)
+                .border(if (error != null || focused) 2.dp else 1.dp, borderColor, shape)
+                // The label starts 9 below the box top (10 with an error) and the value line follows it (frames 24:875, 52:263).
+                .padding(horizontal = 16.dp, vertical = layout.textInset(hasError = error != null)),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterVertically,
+        ) {
+            // Top aligned: a field taller than its text (the note field, 96) keeps the label at the top.
+            Column(Modifier.weight(1f).align(Alignment.Top)) {
+                Text(
+                    label,
+                    Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tealFinanceFieldLabelColor(scheme, hasError = error != null, focused = focused, accentWhenFocused = accentLabelWhenFocused),
+                )
+                content()
+            }
+            if (trailing != null) DrawnControlSizes { trailing() }
+        }
+        if (message != null || counter != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = layout.messageInset), Arrangement.spacedBy(8.dp)) {
+                Text(
+                    message.orEmpty(),
+                    Modifier.weight(1f).lineBox(TEAL_FINANCE_FIELD_MESSAGE_LINE),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = when {
+                        error != null -> scheme.error
+                        helperWarning -> MaterialTheme.extraColors.warning
+                        else -> tealFinanceSecondaryTextColor(scheme)
+                    },
+                )
+                counter?.let { SecondaryText(it, Modifier.lineBox(TEAL_FINANCE_FIELD_MESSAGE_LINE)) }
+            }
+        }
+    }
+}
 
 @Composable
 fun FormTextField(
@@ -41,17 +274,124 @@ fun FormTextField(
     placeholder: String,
     error: String?,
     singleLine: Boolean = true,
+    /** Hint under the field. A validation message replaces it. */
+    helper: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    /** Shown in place of an empty value, with or without focus. It is a display only: it is never the field text. */
+    emptyDisplay: String? = null,
+    /** How the typed value is drawn (the amount fields draw thousands separators). The field text stays as typed. */
+    valueTransformation: VisualTransformation? = null,
+    /** Corner shape of the field box. */
+    shape: Shape = MaterialTheme.shapes.small,
+    /** Right-aligned text under the box, such as the note's `0 / 100`. */
+    counter: String? = null,
+    /** The label takes the accent colour while the field has focus (the field of a dialog). */
+    accentLabelWhenFocused: Boolean = false,
+    /** Box inset and message position of the frame of the form or dialog that draws the field. */
+    layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
 ) {
-    OutlinedTextField(
+    val scheme = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
+        visualTransformation = when {
+            emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+            valueTransformation != null -> valueTransformation
+            else -> VisualTransformation.None
+        },
         singleLine = singleLine,
+        keyboardOptions = keyboardOptions,
+        interactionSource = interactions,
         modifier = Modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            FieldFrame(
+                label = label,
+                error = error,
+                helper = helper,
+                helperWarning = false,
+                focused = focused,
+                minHeight = tealFinanceTextFieldMinHeight(singleLine, layout),
+                shape = shape,
+                alpha = 1f,
+                counter = counter,
+                accentLabelWhenFocused = accentLabelWhenFocused,
+                layout = layout,
+            ) {
+                // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
+                Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty() && emptyDisplay == null) {
+                        Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
+                    }
+                    inner()
+                }
+            }
+        },
     )
+}
+
+/**
+ * Draws [display] for an empty value, in [color] when it is given (a placeholder). The cursor stays at the start, and
+ * typing replaces the display.
+ */
+internal class EmptyValueDisplay(
+    private val display: String,
+    private val color: Color = Color.Unspecified,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (text.isNotEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val shown = if (color == Color.Unspecified) {
+            AnnotatedString(display)
+        } else {
+            AnnotatedString(display, listOf(AnnotatedString.Range(SpanStyle(color = color), 0, display.length)))
+        }
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = 0
+            override fun transformedToOriginal(offset: Int) = 0
+        }
+        return TransformedText(shown, mapping)
+    }
+}
+
+/**
+ * Draws a whole number with a comma every three digits (`1250` as `1,250`). A text that is not only digits (a sign,
+ * a point, a letter) is drawn as it is, so the message of the field still matches what the user sees.
+ * The field text stays as typed; only the drawing and the cursor positions change.
+ */
+internal object ThousandsSeparatorTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val digits = text.text
+        if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
+        val n = digits.length
+        // A comma goes before the digit at index i (1 until n) when the digits after it, counting it, are a multiple of three.
+        fun commaBefore(i: Int) = i in 1 until n && (n - i) % 3 == 0
+        val shown = buildString {
+            digits.forEachIndexed { i, c ->
+                if (commaBefore(i)) append(',')
+                append(c)
+            }
+        }
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = offset + (1..offset).count { commaBefore(it) }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                var original = 0
+                var position = 0
+                while (original < n && position < offset) {
+                    if (commaBefore(original)) position++
+                    if (position < offset) {
+                        position++
+                        original++
+                    }
+                }
+                return original
+            }
+        }
+        return TransformedText(AnnotatedString(shown), mapping)
+    }
 }
 
 /** Read-only field that opens a picker when pressed. */
@@ -64,60 +404,139 @@ private fun PressField(
     enabled: Boolean,
     onClick: () -> Unit,
     trailing: @Composable (() -> Unit)? = null,
+    /** Hint under the field. A validation message replaces it. [helperWarning] draws it in the warning colour. */
+    helper: String? = null,
+    helperWarning: Boolean = false,
+    /** Spoken description of a disabled field, for the Title of the specification. */
+    disabledTitle: String? = null,
+    /** The kind of the field; it decides the opacity while the field cannot be used. */
+    kind: FieldKind = FieldKind.Plain,
+    shape: Shape = MaterialTheme.shapes.small,
 ) {
-    val interactions = remember { MutableInteractionSource() }
-    LaunchedEffect(interactions) {
-        interactions.interactions.collect { if (it is PressInteraction.Release) onClick() }
+    val scheme = MaterialTheme.colorScheme
+    FieldFrame(
+        label = label,
+        error = error,
+        helper = helper,
+        helperWarning = helperWarning,
+        focused = false,
+        minHeight = tealFinanceTextFieldMinHeight(singleLine = true),
+        shape = shape,
+        alpha = fieldAlpha(kind, enabled),
+        modifier = Modifier
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+        trailing = trailing,
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE), style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
+        } else {
+            Text(value, Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+        }
     }
-    OutlinedTextField(
-        value = value,
-        onValueChange = {},
-        readOnly = true,
-        enabled = enabled,
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
-        trailingIcon = trailing,
-        singleLine = true,
-        interactionSource = interactions,
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
+
+private const val DEFAULT_DISABLED_ALPHA = 0.5f
+
+/** The kind of a read-only field; the caller names it and [fieldAlpha] maps it to the opacity that the field draws. */
+enum class FieldKind {
+    /** Date and other fields: dimmed to 0.5 while they cannot be used. */
+    Plain,
+
+    /** The account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6. */
+    OptionPick,
+}
+
+/** The opacity of a field of [kind]: full while it can be used, else the dimmed value of its kind. */
+internal fun fieldAlpha(kind: FieldKind, enabled: Boolean): Float =
+    if (enabled) 1f else when (kind) {
+        FieldKind.Plain -> DEFAULT_DISABLED_ALPHA
+        FieldKind.OptionPick -> DISABLED_FIELD_ALPHA
+    }
+
+/** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
+internal data class DateFieldTrailing(val clear: Boolean, val icon: Boolean)
+
+/** The icon follows [showIcon] (the frames draw it with and without a date); 清除 shows for a chosen date of a clearable field. */
+internal fun dateFieldTrailing(showIcon: Boolean, clearable: Boolean, hasDate: Boolean) =
+    DateFieldTrailing(clear = clearable && hasDate, icon = showIcon)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateField(label: String, date: CalendarDate?, onChange: (CalendarDate?) -> Unit, clearable: Boolean) {
+fun DateField(
+    label: String,
+    date: CalendarDate?,
+    onChange: (CalendarDate?) -> Unit,
+    clearable: Boolean,
+    placeholder: String = "yyyy/MM/dd",
+    error: String? = null,
+    enabled: Boolean = true,
+    /** Draws the `calendar_today` icon at the end, as the frames do. */
+    showIcon: Boolean = false,
+    disabledTitle: String? = null,
+    shape: Shape = MaterialTheme.shapes.small,
+    /** The picker opens in a bottom sheet (the narrow layout of the record form) instead of a centred dialog. */
+    asSheet: Boolean = false,
+) {
     var picking by remember { mutableStateOf(false) }
     PressField(
         value = date?.let(::formatDate) ?: "",
         label = label,
-        placeholder = "yyyy/MM/dd",
-        error = null,
-        enabled = true,
+        placeholder = placeholder,
+        error = error,
+        enabled = enabled,
         onClick = { picking = true },
-        trailing = if (clearable && date != null) {
-            { TextButton(onClick = { onChange(null) }) { Text("清除") } }
-        } else {
-            null
+        trailing = dateFieldTrailing(showIcon, clearable, hasDate = date != null).takeIf { it.clear || it.icon }?.let { parts ->
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (parts.clear) TextButton(onClick = { onChange(null) }, enabled = enabled) { Text("清除") }
+                    if (parts.icon) Icon(TealFinanceIcons.Calendar, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme))
+                }
+            }
         },
+        disabledTitle = disabledTitle,
+        shape = shape,
     )
     if (picking) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date?.toPickerMillis())
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onChange(calendarDateFromPickerMillis(it)) }
-                    picking = false
-                }) { Text("確認") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
-        ) { DatePicker(state = state) }
+        val confirm = {
+            state.selectedDateMillis?.let { onChange(calendarDateFromPickerMillis(it)) }
+            picking = false
+        }
+        if (asSheet) {
+            TealFinanceBottomSheet(onDismiss = { picking = false }) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    DatePicker(state = state)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                        Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(onClick = { picking = false }) { Text("取消") }
+                        TextButton(onClick = confirm) { Text("確認") }
+                    }
+                }
+            }
+        } else {
+            // The window lies in the whole screen, so the dialog is centred in it like the other dialogs; while the keyboard of the
+            // text mode is open the dialog moves up with it (`imePadding`), as the platform window did before.
+            DatePickerDialog(
+                onDismissRequest = { picking = false },
+                confirmButton = { TextButton(onClick = confirm) { Text("確認") } },
+                modifier = Modifier.imePadding(),
+                dismissButton = { TextButton(onClick = { picking = false }) { Text("取消") } },
+                properties = tealFinanceDatePickerDialogProperties(),
+            ) {
+                DialogDim()
+                DatePicker(state = state)
+            }
+        }
     }
 }
 
-/** Dropdown of (id, text) options. */
+/**
+ * A pick field over (id, text) options. It opens a drop-down menu, or a bottom sheet titled [sheetTitle] when that is
+ * set (the narrow layout of the specification). It opens nothing while there is no option.
+ */
 @Composable
 fun PickerField(
     label: String,
@@ -126,6 +545,15 @@ fun PickerField(
     options: List<Pair<String, String>>,
     enabled: Boolean,
     error: String?,
+    /** Draws the `arrow_drop_down` icon at the end. */
+    showArrow: Boolean = false,
+    /** Draws this spinner at the end in place of the arrow while the options load (each form draws its own kind); null when nothing loads. */
+    loadingSpinner: SpinnerKind? = null,
+    helper: String? = null,
+    helperWarning: Boolean = false,
+    kind: FieldKind = FieldKind.Plain,
+    shape: Shape = MaterialTheme.shapes.small,
+    sheetTitle: String? = null,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -136,50 +564,789 @@ fun PickerField(
             placeholder = placeholder,
             error = error,
             enabled = enabled,
-            onClick = { open = true },
+            onClick = { if (options.isNotEmpty()) open = true },
+            trailing = when {
+                loadingSpinner != null -> {
+                    { TealFinanceSpinner(loadingSpinner) }
+                }
+                showArrow -> {
+                    { Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme)) }
+                }
+                else -> null
+            },
+            helper = helper,
+            helperWarning = helperWarning,
+            kind = kind,
+            shape = shape,
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEach { (id, text) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = {
-                    open = false
-                    onPick(id)
-                })
+        if (sheetTitle == null) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (id, text) ->
+                    DropdownMenuItem(text = { Text(text) }, onClick = {
+                        open = false
+                        onPick(id)
+                    })
+                }
+            }
+        } else if (open) {
+            OptionSheet(sheetTitle, options, selectedId, onDismiss = { open = false }) { id ->
+                open = false
+                onPick(id)
             }
         }
     }
 }
 
-/** Covers its parent with a dimmed layer and a spinner; blocks all taps below. */
-@Composable
-fun LoadingOverlay() {
-    Box(
-        Modifier.fillMaxSize().background(Color(0x66FFFFFF)).clickable(enabled = true, onClick = {}),
-        contentAlignment = Alignment.Center,
-    ) { CircularProgressIndicator() }
-}
+/** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
+internal const val DISABLED_FIELD_ALPHA = 0.6f
 
+/**
+ * The account and category fields of the record and recurring rule forms: a [PickerField] with the arrow (or the
+ * loading spinner) and the frames' dimmed look when the field cannot be used.
+ */
 @Composable
-fun ConfirmDialog(
-    title: String,
-    text: String,
-    busy: Boolean,
-    onCancel: () -> Unit,
-    onConfirm: () -> Unit,
+fun OptionPickerField(
+    label: String,
+    placeholder: String,
+    selectedId: String?,
+    options: List<Pair<String, String>>,
+    enabled: Boolean,
+    error: String?,
+    loading: Boolean,
+    /** The form that draws the field; it decides the spinner of the loading state. */
+    form: PickForm,
+    helper: String? = null,
+    helperWarning: Boolean = false,
+    sheetTitle: String? = null,
+    onPick: (String) -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = { if (!busy) onCancel() },
-        title = { Text(title) },
-        text = {
-            Box {
-                Text(text, style = MaterialTheme.typography.bodyMedium)
-                if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
-            }
-        },
-        confirmButton = { TextButton(enabled = !busy, onClick = onConfirm) { Text("確認") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onCancel) { Text("取消") } },
+    PickerField(
+        label = label,
+        placeholder = placeholder,
+        selectedId = selectedId,
+        options = options,
+        enabled = enabled,
+        error = error,
+        showArrow = true,
+        loadingSpinner = if (loading) pickFieldSpinner(form) else null,
+        helper = helper,
+        helperWarning = helperWarning,
+        kind = FieldKind.OptionPick,
+        sheetTitle = sheetTitle,
+        onPick = onPick,
     )
 }
 
+/** The type options of the record and recurring rule forms. */
+internal val TRANSACTION_TYPE_OPTIONS = listOf(
+    TransactionType.EXPENSE to "支出",
+    TransactionType.INCOME to "收入",
+    TransactionType.TRANSFER to "轉帳",
+)
+
+/**
+ * The bottom row of the form pages: 刪除 (outlined in danger; drawn only when [onDelete] is set), 取消 (outlined) and
+ * 儲存 (filled; drawn by [saveLook], with the disabled colours of [disabledSave]).
+ */
+@Composable
+fun FormButtonRow(
+    onCancel: () -> Unit,
+    saveLook: SaveButtonLook,
+    onSave: () -> Unit,
+    onDelete: (() -> Unit)? = null,
+    disabledSave: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+    /** Space between the buttons; the record edit form draws 8 with its three buttons (frames 36:772, 36:839). */
+    buttonGap: Dp = TEAL_FINANCE_FORM_BUTTON_GAP,
+) {
+    // The drawn buttons are 40 high and end 16 above the page bottom (frames 24:862, 52:269); the touch target is still 48.
+    DrawnControlSizes {
+        Row(
+            Modifier.fillMaxWidth().padding(TEAL_FINANCE_FORM_BUTTON_ROW_PADDING).heightIn(min = TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT),
+            Arrangement.spacedBy(buttonGap),
+        ) {
+            if (onDelete != null) FormOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f), danger = true) { Text("刪除") }
+            FormOutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("取消") }
+            SaveButton(saveLook, onSave, Modifier.weight(1f), disabledSave)
+        }
+    }
+}
+
+/**
+ * 儲存 of a form or a dialog. [look] decides the drawing and the tap: while a save runs ([SaveButtonLook.SAVING]) it keeps
+ * its normal colours and takes no tap. [disabledStyle] picks the colours of the disabled look.
+ */
+@Composable
+fun SaveButton(
+    look: SaveButtonLook,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    disabledStyle: DisabledSaveStyle = DisabledSaveStyle.STANDARD,
+    /** Padding inside the button; the budget dialog frame draws 16 on each side (60 wide). */
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
+) {
+    val disabled = tealFinanceDisabledSaveColors(MaterialTheme.colorScheme, disabledStyle)
+    Button(
+        enabled = !look.drawnDisabled,
+        onClick = { if (look.takesTap) onClick() },
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(disabledContainerColor = disabled.container, disabledContentColor = disabled.content),
+        contentPadding = contentPadding,
+    ) { Text("儲存") }
+}
+
+/**
+ * The bottom sheet of the app, as frame 36:566 draws it: the scrim black at 0.40, the corners 28 at the top, the drag handle
+ * in the border colour (32 x 4, top 16 below the sheet top). Every bottom sheet of the app uses it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TealFinanceBottomSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = TealFinanceSheetShape,
+        containerColor = scheme.surface,
+        scrimColor = tealFinanceSheetScrimColor(scheme),
+        dragHandle = {
+            Box(
+                Modifier
+                    .padding(top = TEAL_FINANCE_SHEET_HANDLE_TOP)
+                    .size(TEAL_FINANCE_SHEET_HANDLE_WIDTH, TEAL_FINANCE_SHEET_HANDLE_HEIGHT)
+                    .clip(RoundedCornerShape(TEAL_FINANCE_SHEET_HANDLE_RADIUS))
+                    .background(tealFinanceSheetHandleColor(scheme)),
+            )
+        },
+        content = content,
+    )
+}
+
+/** A bottom sheet with a title and one row per option; the chosen option is in the accent colour with a check mark. */
+@Composable
+fun OptionSheet(
+    title: String,
+    options: List<Pair<String, String>>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    TealFinanceBottomSheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+            Text(
+                title,
+                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = 8.dp),
+                style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
+                color = scheme.onSurface,
+            )
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP)) {
+                items(options, key = { it.first }) { (id, text) ->
+                    val selected = id == selectedId
+                    Row(
+                        Modifier.fillMaxWidth().height(TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
+                        Arrangement.SpaceBetween,
+                        Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text,
+                            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
+                            color = if (selected) scheme.primary else scheme.onSurface,
+                        )
+                        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An outlined button of a form (取消, and 刪除 with [danger]): a 1dp outline in the border colour and the label in the
+ * accent colour, as the frames draw it. The default outlined button of Material draws a grey label here.
+ */
+@Composable
+fun FormOutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(scheme, danger)),
+        border = BorderStroke(1.dp, if (danger) scheme.error else tealFinanceFieldOutlineColor(scheme)),
+        content = content,
+    )
+}
+
+/**
+ * The error box above a form: a 12dp box with a 1dp danger outline on the surface colour, the message in danger text,
+ * and a text button (the accent colour, 60 wide and 40 high) when [actionLabel] is set (重試). The right padding is 8 with
+ * or without the button.
+ */
+@Composable
+fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    val danger = MaterialTheme.colorScheme.error
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, danger, MaterialTheme.shapes.small)
+            .padding(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+        if (actionLabel != null) {
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.height(TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT),
+                contentPadding = PaddingValues(horizontal = TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING),
+            ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
+        }
+    }
+}
+
+/**
+ * A field with the hint "no account / category to choose" and its link under it (4dp apart), when [hint] is set.
+ * The link is 12sp Regular, or 14sp Medium when [emphasizedLink] is set (the record form frames).
+ */
+@Composable
+fun FieldWithHint(
+    hint: String?,
+    linkLabel: String,
+    onLink: () -> Unit,
+    emphasizedLink: Boolean = false,
+    /** Line boxes of the hint and the link; null keeps the text height of each line (the recurring rule form frames). */
+    block: HintBlockStyle? = null,
+    field: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_HINT_GAP)) {
+        field()
+        if (hint != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).then(if (block != null) Modifier.heightIn(min = block.height) else Modifier),
+                Arrangement.spacedBy(block?.gap ?: 0.dp),
+            ) {
+                Text(
+                    hint,
+                    if (block != null) Modifier.lineBox(block.hintLine) else Modifier,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tealFinanceHintTextColor(MaterialTheme.colorScheme),
+                )
+                Text(
+                    linkLabel,
+                    (if (block != null) Modifier.lineBox(block.linkLine) else Modifier).clickable(role = Role.Button, onClick = onLink),
+                    style = tealFinanceHintLinkStyle(MaterialTheme.typography, emphasizedLink),
+                    color = MaterialTheme.colorScheme.primary,
+                    textDecoration = TextDecoration.Underline,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The discard changes dialog (size S): the cancel as a text button, the confirm as the primary button, and the texts as
+ * parameters. The account form passes the texts of [DiscardDialog].
+ */
+@Composable
+fun FormDiscardDialog(
+    title: String,
+    body: String,
+    cancelLabel: String,
+    confirmLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+    /** Widths of the two buttons; the frame of each form gives its own. */
+    buttons: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+) {
+    DialogFrame(
+        title = title,
+        saving = false,
+        onDismiss = onCancel,
+        actions = {
+            DialogCancelButton(cancelLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onCancel, buttons)
+            DialogConfirmButton(confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, buttons)
+        },
+    ) {
+        Text(body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
+    }
+}
+
+/**
+ * A labelled row of radio buttons ("類型 *" in the recurring rule frames). The [style] gives the layout of the frame that draws it and
+ * how the group looks while it is disabled ([tealFinanceRadioGroupLook]). When [enabled] is false the group is drawn at
+ * [disabledAlpha], [disabledTitle] is its spoken description, and a tap does nothing.
+ */
+@Composable
+fun <T> RadioOptions(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    onSelect: (T) -> Unit,
+    disabledTitle: String? = null,
+    disabledAlpha: Float = TEAL_FINANCE_DISABLED_ROW_ALPHA,
+    style: RadioOptionsStyle = TEAL_FINANCE_RECORD_RADIO_STYLE,
+) {
+    // The group is dimmed once by the alpha of its look: the buttons keep their normal colours when disabled.
+    val look = tealFinanceRadioGroupLook(MaterialTheme.colorScheme, style, enabled, disabledAlpha)
+    val radioColors = RadioButtonDefaults.colors(
+        disabledSelectedColor = look.disabledSelected,
+        disabledUnselectedColor = look.disabledUnselected,
+    )
+    Column(
+        Modifier.fillMaxWidth().alpha(look.groupAlpha),
+        Arrangement.spacedBy(style.labelGap),
+    ) {
+        Text(
+            label,
+            style.labelLine?.let { Modifier.lineBox(it) } ?: Modifier,
+            style = MaterialTheme.typography.labelLarge,
+            color = look.labelColor,
+        )
+        Row(
+            Modifier.fillMaxWidth().alpha(look.rowAlpha).semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            Arrangement.spacedBy(style.optionGap),
+            Alignment.CenterVertically,
+        ) {
+            options.forEach { (value, text) ->
+                Row(
+                    Modifier.selectable(selected = selected == value, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(value) }),
+                    Arrangement.spacedBy(style.textGap),
+                    Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = selected == value,
+                        enabled = enabled,
+                        onClick = null,
+                        modifier = style.circle?.let { Modifier.size(it) } ?: Modifier,
+                        colors = radioColors,
+                    )
+                    Text(
+                        text,
+                        style.textLine?.let { Modifier.lineBox(it) } ?: Modifier,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = look.optionColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The one spinner of the app. It draws exactly the values of [tealFinanceSpinnerSpec] of [kind]: the box, the ring width, the
+ * accent arc with flat ends, and the track (kinds with a track node) as a full ring in the border colour under the arc with
+ * no gap to it. Every spinner of the app is drawn by this function; none keeps a Material default.
+ */
+@Composable
+fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
+    val spec = tealFinanceSpinnerSpec(MaterialTheme.colorScheme, kind)
+    CircularProgressIndicator(
+        modifier = modifier.size(spec.box),
+        color = spec.arc,
+        strokeWidth = spec.ringWidth,
+        trackColor = spec.track,
+        strokeCap = spec.cap,
+        gapSize = spec.gap,
+    )
+}
+
+/**
+ * Covers its parent with a dimmed layer ([scrim]) and a spinner, with [label] under it when given; blocks all taps below.
+ * [spinner] is the kind of spinner of the frame.
+ */
+@Composable
+fun LoadingOverlay(
+    label: String? = null,
+    scrim: Color = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
+    spinner: SpinnerKind,
+    labelStyle: TextStyle = MaterialTheme.typography.bodySmall,
+) {
+    Box(
+        Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TealFinanceSpinner(spinner)
+            label?.let { Text(it, style = labelStyle, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)) }
+        }
+    }
+}
+
+/**
+ * The loading or saving layer of [style] ([savingLayerOf] gives it per screen or dialog): its colour at its alpha and its
+ * spinner, in a white circle when the style has one (then without [label]). Blocks all taps below.
+ */
+@Composable
+fun SavingLayer(style: SavingLayerStyle, label: String? = null, labelStyle: TextStyle = tealFinanceDialogSavingLabelStyle(MaterialTheme.typography)) {
+    val scrim = tealFinanceDialogSavingScrim(MaterialTheme.colorScheme, style)
+    if (style.circle) {
+        BusyScrim(scrim, style.spinner)
+    } else {
+        LoadingOverlay(label, scrim = scrim, spinner = style.spinner, labelStyle = labelStyle)
+    }
+}
+
+/**
+ * The dialogs that are open and the snackbar of the app, held by [AppRoot]. While no dialog is open the page shows the
+ * snackbar in [slot]; while a dialog is open the top dialog shows it at the same place on the screen ([DialogDim]).
+ */
+internal class DialogLayers(val snackbar: SnackbarHostState) {
+    var open by mutableStateOf(OpenDialogs.NONE)
+    /** The style of the snackbar of the page that is open. */
+    var style by mutableStateOf(SnackbarStyle.STANDARD)
+    /** The slot of the page snackbar on the screen, in pixels: its left and right edges and its bottom edge; null before the first layout. */
+    var slot by mutableStateOf<Rect?>(null)
+    private var lastKey = 0
+    fun newKey(): Int = ++lastKey
+}
+
+/** The [DialogLayers] of the app; null outside [AppRoot], where a dialog dims the page with its own window and shows no snackbar. */
+internal val LocalDialogLayers = staticCompositionLocalOf<DialogLayers?> { null }
+
+/**
+ * The dim behind the dialog that calls it, and the snackbar while it is the top dialog. Call it inside the content of a dialog.
+ *
+ * The page (status bar area, top bar `AccountingApp`, content, bottom bar) is in the window of the activity, and a dialog is
+ * its own window above it, so only the dialog window can dim the whole screen: the top dialog window dims by 0.40 (window dim
+ * behind it, [dialogWindowDimAmount]). That dim also covers the snackbar host of the page, so while a dialog is open the
+ * top dialog shows the snackbar in a popup window, a sub-window of the dialog window and so above the dialog and its dim,
+ * at the place of the page snackbar ([dialogSnackbarPosition]); the page host then shows nothing ([pageShowsSnackbar]).
+ */
+@Composable
+internal fun DialogDim() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    val layers = LocalDialogLayers.current
+    val key = remember(layers) { layers?.newKey() ?: 0 }
+    if (layers != null) {
+        DisposableEffect(layers, key) {
+            layers.open = layers.open.afterOpen(key)
+            onDispose { layers.open = layers.open.afterClose(key) }
+        }
+    }
+    val amount = dialogWindowDimAmount(layers?.open, key)
+    if (window != null) {
+        SideEffect {
+            window.setDimAmount(amount)
+            if (amount > 0f) window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        }
+    }
+    if (layers != null && dialogShowsSnackbar(layers.open, key)) DialogSnackbar(layers)
+}
+
+/** The snackbar host of the top dialog: a popup window at the place of the page snackbar ([DialogLayers.slot]). */
+@Composable
+private fun DialogSnackbar(layers: DialogLayers) {
+    val slot = layers.slot ?: return
+    // The origin of the dialog window on the screen: the screen position of this anchor less its position in the window.
+    var windowOrigin by remember { mutableStateOf<IntOffset?>(null) }
+    Box(
+        Modifier.size(0.dp).onGloballyPositioned {
+            val onScreen = it.positionOnScreen()
+            val inWindow = it.positionInWindow()
+            windowOrigin = IntOffset((onScreen.x - inWindow.x).roundToInt(), (onScreen.y - inWindow.y).roundToInt())
+        },
+    ) {
+        val origin = windowOrigin ?: return@Box
+        val position = remember(slot, origin) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                    val at = dialogSnackbarPosition(
+                        slotLeftOnScreen = slot.left.roundToInt(),
+                        slotBottomOnScreen = slot.bottom.roundToInt(),
+                        windowLeftOnScreen = origin.x,
+                        windowTopOnScreen = origin.y,
+                        snackbarHeight = popupContentSize.height,
+                    )
+                    return IntOffset(at.x, at.y)
+                }
+            }
+        }
+        val width = with(LocalDensity.current) { slot.width.toDp() }
+        Popup(popupPositionProvider = position) {
+            Box(Modifier.width(width)) {
+                SnackbarHost(layers.snackbar) { data -> TealFinanceSnackbar(data.visuals.message, layers.style) }
+            }
+        }
+    }
+}
+
+/**
+ * The snackbar of the app: the fill, text colour and radius of [style], no shadow, text 14 Regular with padding 16 / 14 and
+ * a height of 48 for one line. [AppRoot] puts it 16 from the side edges.
+ */
+@Composable
+fun TealFinanceSnackbar(message: String, style: SnackbarStyle) {
+    val scheme = MaterialTheme.colorScheme
+    val content = tealFinanceSnackbarContentColor(scheme, style)
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = tealFinanceSnackbarShape(style),
+        color = tealFinanceSnackbarContainerColor(scheme),
+        contentColor = content,
+        shadowElevation = TEAL_FINANCE_SNACKBAR_SHADOW,
+    ) {
+        Box(
+            Modifier
+                .heightIn(min = TEAL_FINANCE_SNACKBAR_MIN_HEIGHT)
+                .padding(horizontal = TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = content)
+        }
+    }
+}
+
+/**
+ * Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. [savingLayer] names the layer of
+ * the frame ([savingLayerOf]: colour, alpha, spinner size, circle); without it the layer is the background colour at 0.6.
+ */
+@Composable
+fun DialogFrame(
+    title: String,
+    saving: Boolean,
+    /** Text under the spinner of the saving layer. */
+    savingLabel: String? = null,
+    savingLayer: LayerKind? = null,
+    onDismiss: () -> Unit,
+    /** The height of the dialog frame: the container is at least this high (0 keeps the height of its content). */
+    minHeight: Dp = 0.dp,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // The window lies in the whole screen, so the container is centred in it (frames 31:190, 24:714 ...); while the keyboard is open
+    // the container moves up with it (`imePadding`), as the platform window did before.
+    Dialog(onDismissRequest = { if (!saving) onDismiss() }, properties = tealFinanceDialogProperties()) {
+        DialogDim()
+        Surface(
+            Modifier.imePadding().padding(horizontal = 24.dp).widthIn(max = TEAL_FINANCE_DIALOG_MAX_WIDTH).fillMaxWidth().heightIn(min = minHeight),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Box {
+                Column(Modifier.padding(TEAL_FINANCE_DIALOG_PADDING), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_DIALOG_GAP)) {
+                    Text(
+                        title,
+                        Modifier.lineBox(TEAL_FINANCE_DIALOG_TITLE_LINE),
+                        style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    content()
+                    // The buttons are 40 high in the layout (frames 24:710, 24:712); the touch target is still 48.
+                    DrawnControlSizes {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_DIALOG_BUTTON_HEIGHT),
+                            Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.End),
+                            Alignment.CenterVertically,
+                            content = actions,
+                        )
+                    }
+                }
+                if (saving) {
+                    Box(Modifier.matchParentSize()) {
+                        if (savingLayer != null) {
+                            SavingLayer(savingLayerOf(savingLayer), savingLabel)
+                        } else {
+                            LoadingOverlay(savingLabel, spinner = SpinnerKind.K1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The discard dialog of the account form (frame 24:1056): the container, title, body and buttons of every size S dialog. */
 @Composable
 fun DiscardDialog(onCancel: () -> Unit, onConfirm: () -> Unit) =
-    ConfirmDialog("捨棄變更", "尚有未儲存的變更，是否確認離開？", false, onCancel, onConfirm)
+    FormDiscardDialog(
+        title = "捨棄變更",
+        body = "尚有未儲存的變更，是否確認離開？",
+        cancelLabel = "取消",
+        confirmLabel = "確認",
+        onCancel = onCancel,
+        onConfirm = onConfirm,
+    )
+
+/**
+ * 取消 of a dialog. [look] decides the tap: it takes none while the write runs ([DialogButtonLook.BUSY]), and the [kind] of
+ * the dialog gives the colours of that state ([busyButtonStyle]).
+ */
+@Composable
+fun DialogCancelButton(
+    label: String,
+    look: DialogButtonLook,
+    kind: DialogKind,
+    onClick: () -> Unit,
+    size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+    /** False draws the Material disabled look and takes no tap (the category and budget dialogs switch 取消 off while they save). */
+    enabled: Boolean = true,
+) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
+    PressLayer(look) {
+        TextButton(
+            enabled = enabled,
+            onClick = { if (look.takesTap) onClick() },
+            // 52 wide in the account dialogs (frame 24:710), 60 in the recurring rule dialogs (frame 40:697); the Material default minimum width is 58.
+            modifier = Modifier.alpha(colors.alpha).widthIn(min = size.cancelMinWidth),
+            colors = ButtonDefaults.textButtonColors(containerColor = colors.cancelContainer, contentColor = colors.cancelContent),
+            contentPadding = size.cancelContentPadding,
+        ) { Text(label) }
+    }
+}
+
+/** 確認 of a dialog; see [DialogCancelButton]. */
+@Composable
+fun DialogConfirmButton(
+    label: String,
+    look: DialogButtonLook,
+    kind: DialogKind,
+    onClick: () -> Unit,
+    size: DialogButtonSize = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS,
+) {
+    val colors = tealFinanceDialogButtonColors(MaterialTheme.colorScheme, look.drawnBusy, busyButtonStyle(kind))
+    PressLayer(look) {
+        Button(
+            onClick = { if (look.takesTap) onClick() },
+            modifier = Modifier.alpha(colors.alpha).widthIn(min = size.confirmMinWidth),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.confirmContainer, contentColor = colors.confirmContent),
+            contentPadding = size.confirmContentPadding,
+        ) { Text(label) }
+    }
+}
+
+/**
+ * Draws [content] with the press layer (ripple) of its buttons only when [look] shows it ([DialogButtonLook.showsPressLayer]):
+ * while the write runs the ripple of the tap that started it is removed, so the fill is the fill of the busy look only.
+ */
+@Composable
+private fun PressLayer(look: DialogButtonLook, content: @Composable () -> Unit) {
+    if (look.showsPressLayer) content() else CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
+}
+
+@Composable
+fun SecondaryText(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+}
+
+/**
+ * A card that holds a loading indicator or a message in place of a list. [verticalPadding] is the space above and below the
+ * content (the border included); each list frame gives its own.
+ */
+@Composable
+fun TableMessageCard(
+    verticalPadding: Dp = TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = verticalPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing]
+ * after the title. [endContent] sits at the end of the bar (the 週期紀錄 button of the home page).
+ */
+@Composable
+fun PageTopBar(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    endContent: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
+        Arrangement.spacedBy(16.dp),
+        Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            Icon(
+                TealFinanceIcons.ArrowBack,
+                contentDescription = "返回",
+                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
+            )
+        }
+        Text(title, if (endContent != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.titleLarge)
+        trailing?.invoke()
+        endContent?.invoke()
+    }
+}
+
+/** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
+@Composable
+fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), spinner: SpinnerKind = TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER) {
+    Box(
+        Modifier.fillMaxSize().background(scrim).clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) { TealFinanceSpinner(spinner) }
+    }
+}
+
+/**
+ * The name row of an account card: the name on one line (cut with an ellipsis), then the warning mark when [warningHint]
+ * is set (its text is the description of the mark), then [trailing] (for example a tag). Used by the home page and the
+ * account list, so the two cards draw the name the same way. Without [nameColor] the name takes the content color.
+ */
+@Composable
+fun AccountNameRow(
+    name: String,
+    warningHint: String?,
+    modifier: Modifier = Modifier,
+    nameColor: Color = Color.Unspecified,
+    trailing: @Composable () -> Unit = {},
+) {
+    Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(
+            name,
+            Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.titleSmall,
+            color = nameColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        warningHint?.let { hint ->
+            Icon(
+                TealFinanceIcons.Warning,
+                contentDescription = hint,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.extraColors.warning,
+            )
+        }
+        trailing()
+    }
+}
+
+/**
+ * Tells the app root whether a dialog of this page is open, so that a catch-up does not reload the page behind it
+ * ([com.accountingapp.presentation.CatchUpReloadHold]). A page that leaves the screen reports its dialog as closed.
+ */
+@Composable
+fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
+    val latest by rememberUpdatedState(onChange)
+    LaunchedEffect(open) { latest(open) }
+    DisposableEffect(Unit) { onDispose { latest(false) } }
+}

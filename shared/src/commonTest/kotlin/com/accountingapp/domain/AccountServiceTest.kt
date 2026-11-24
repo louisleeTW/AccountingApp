@@ -189,4 +189,29 @@ class AccountServiceTest {
         assertEquals(listOf("A", "B"), service.list().map { it.name })
         assertEquals(listOf("A", "B", "C", "Z"), service.list(includeArchived = true).map { it.name })
     }
+
+    @Test
+    fun failingBeforeUnarchiveHookStopsTheRestore() {
+        val repository = InMemoryAccountRepository()
+        val seed = AccountService(repository).create("帳戶", AccountType.CASH, 0).also { AccountService(repository).archive(it.id) }
+        val failing = AccountService(repository, beforeUnarchive = { throw IllegalStateException("write failed") })
+
+        assertFailsWith<IllegalStateException> { failing.unarchive(seed.id) }
+
+        assertEquals(true, repository.get(seed.id)?.archived)
+    }
+
+    @Test
+    fun beforeUnarchiveHookRunsOnlyAfterTheChecksPass() {
+        val calls = mutableListOf<String>()
+        val hooked = AccountService(InMemoryAccountRepository(), beforeUnarchive = { calls += it })
+        val account = hooked.create("帳戶", AccountType.CASH, 0)
+
+        assertFailsWith<DomainException> { hooked.unarchive(account.id) }
+        assertFailsWith<DomainException> { hooked.unarchive("missing") }
+        assertEquals(emptyList(), calls)
+        hooked.archive(account.id)
+        hooked.unarchive(account.id)
+        assertEquals(listOf(account.id), calls)
+    }
 }

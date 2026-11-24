@@ -2,6 +2,58 @@ package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
+import com.accountingapp.app.theme.exactLineBox
+import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_HINT_BLOCK
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_ICON
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_RADIUS
+import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
+import com.accountingapp.app.theme.tealFinanceFormButtonGap
+import com.accountingapp.app.theme.tealFinanceRecurringMarkFill
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
+import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.presentation.dialogButtonLook
+import com.accountingapp.domain.systemToday
+import com.accountingapp.presentation.DeleteDialogView
+import com.accountingapp.presentation.FieldLook
+import com.accountingapp.presentation.MinimumDialogView
+import com.accountingapp.presentation.LoadState
+import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
+import com.accountingapp.presentation.RecordCancelResult
+import com.accountingapp.presentation.RecordFormModel
+import com.accountingapp.presentation.RecordFormView
+import com.accountingapp.presentation.RecordOption
+import com.accountingapp.presentation.RecordOptionsRead
+import com.accountingapp.presentation.RecordRead
+import com.accountingapp.presentation.RecordSaveRequest
+import com.accountingapp.presentation.SaveButtonLook
+import com.accountingapp.presentation.FormLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,223 +64,606 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import com.accountingapp.presentation.HomeAccount
+import com.accountingapp.presentation.HomeBody
+import com.accountingapp.presentation.HomePageModel
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.accountingapp.domain.CalendarDate
+import com.accountingapp.app.theme.extraColors
+import com.accountingapp.app.theme.tealFinanceAmountColor
+import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.DeleteOutcome
-import com.accountingapp.presentation.FormField
 import com.accountingapp.presentation.HomeModel
-import com.accountingapp.presentation.HomeState
 import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.MonthlyViewModel
 import com.accountingapp.presentation.SaveOutcome
 import com.accountingapp.presentation.TotalRow
-import com.accountingapp.presentation.TransactionForm
-import com.accountingapp.presentation.TransactionFormModel
+import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER
+import com.accountingapp.app.theme.PickForm
+import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.DialogKind
+import com.accountingapp.app.theme.LayerKind
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
+import com.accountingapp.presentation.DialogButtonLook
+import androidx.compose.foundation.layout.heightIn
 
-private class FormOptions(val accounts: List<Pair<String, String>>, val categories: List<Pair<String, String>>)
-
+/**
+ * The add and edit form of a record. Every decision (options, hints, messages, the save and delete scenarios, the
+ * dialogs) comes from [RecordFormModel]; this code draws its state and sends the taps to it.
+ *
+ * The model is a plain object that Compose cannot observe. After every change of it the screen takes a new immutable
+ * [RecordFormView] into [view] (a `mutableStateOf`); the composables get that value, so Compose compares it and
+ * redraws what changed: the fields, the banner, the recurring mark, the bottom sheets' options, and both dialogs.
+ *
+ * [onDone] leaves the form with an optional message; [onLink] leaves it for the page of a link.
+ */
 @Composable
-fun TransactionFormScreen(app: AppContainer, editId: String?, onMessage: (String, Boolean) -> Unit, onDone: (String?, Boolean) -> Unit) {
-    var form by remember { mutableStateOf<TransactionForm?>(null) }
-    var initial by remember { mutableStateOf<TransactionForm?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var discarding by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf(false) }
+fun TransactionFormScreen(
+    app: AppContainer,
+    editId: String?,
+    onDone: (String?, Boolean) -> Unit,
+    onLink: (FormLink) -> Unit,
+) {
+    var model by remember { mutableStateOf<RecordFormModel?>(null) }
+    var view by remember { mutableStateOf<RecordFormView?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(editId) {
-        try {
-            val loaded = app.db {
-                if (editId == null) {
-                    val t = LocalDate.now()
-                    TransactionForm.empty(CalendarDate(t.year, t.monthValue, t.dayOfMonth))
-                } else {
-                    TransactionFormModel(it.transactions, it.accounts, it.categories).load(editId)
-                }
+    fun changed() { view = model?.view() }
+
+    /** Reads what the model still needs (the record of an edit, then the options) and applies each result. */
+    suspend fun load(m: RecordFormModel) {
+        if (m.needsRecordRead) {
+            val read = try {
+                app.db { m.readRecord() }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                RecordRead.Failed
             }
-            if (loaded == null) onDone("編輯失敗，此紀錄已不存在。", true) else { form = loaded; initial = loaded }
-        } catch (e: Exception) {
-            loadFailed = true
-            onMessage("查詢失敗，請重新操作。", true)
+            val leave = m.finishRecordRead(read)
+            if (leave != null) {
+                onDone(leave, true)
+                return
+            }
+            changed()
         }
-    }
-    val f = form
-    if (f == null) {
-        Text(if (loadFailed) "查詢失敗，請重新操作。" else "載入中", Modifier.padding(16.dp))
-        return
+        if (m.needsOptionsRead && m.state.recordLoad == LoadState.READY) {
+            val read = try {
+                app.db { m.readOptions() }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                RecordOptionsRead.Failed
+            }
+            m.finishOptionsRead(read)
+            changed()
+        }
     }
 
-    var options by remember { mutableStateOf<FormOptions?>(null) }
-    var errors by remember { mutableStateOf(com.accountingapp.presentation.TransactionFormErrors()) }
-    LaunchedEffect(f.type, f.accountId, f.toAccountId, f.categoryId, f.amountText, f.note, f.date) {
-        app.db {
-            val m = TransactionFormModel(it.transactions, it.accounts, it.categories)
-            val keepAccounts = setOfNotNull(initial?.accountId, initial?.toAccountId)
-            val accountOpts = m.accountOptions(keepAccounts).map { a -> a.id to a.name }
-            errors = m.validate(f)
-            options = FormOptions(accountOpts, m.categoryOptions(f.type, initial?.categoryId).map { c -> c.id to c.name })
+    /** The click on 重試: what failed is read again. */
+    fun retry(m: RecordFormModel) {
+        if (m.tapRetry()) {
+            changed()
+            scope.launch { load(m) }
         }
     }
-    val opts = options
-    val transfer = f.type == TransactionType.TRANSFER
-    fun cancel() { if (f == initial) onDone(null, false) else discarding = true }
+
+    LaunchedEffect(Unit) {
+        try {
+            val m = app.db { RecordFormModel(it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId) }
+            m.open()
+            model = m
+            changed()
+            load(m)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            // The database cannot open, so no form can show: go back with the query failure.
+            onDone(QUERY_FAILED_MESSAGE, true)
+        }
+    }
+
+    val m = model
+    val v = view
+    fun cancel() {
+        val current = model ?: return onDone(null, false)
+        when (current.tapCancel()) {
+            RecordCancelResult.Leave -> onDone(null, false)
+            RecordCancelResult.ShowDiscardDialog -> changed()
+            RecordCancelResult.Ignored -> Unit
+        }
+    }
     BackHandler { cancel() }
-    fun switch(type: TransactionType) {
-        scope.launch { form = app.db { TransactionFormModel(it.transactions, it.accounts, it.categories).switchType(f, type) } }
+
+    /** Runs one save of [request] off the main thread and applies its outcome. */
+    fun runSave(current: RecordFormModel, request: RecordSaveRequest) {
+        changed()
+        scope.launch {
+            val outcome = try {
+                app.db { current.performSave(request) }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                current.saveFailedOutcome()
+            }
+            when (val result = current.finishSave(outcome)) {
+                is SaveOutcome.Saved -> onDone(result.message, false)
+                is SaveOutcome.GoBack -> onDone(result.message, true)
+                is SaveOutcome.Stay, is SaveOutcome.ConfirmMinimum -> changed()
+            }
+        }
+    }
+
+    fun save() {
+        val current = model ?: return
+        current.beginSave()?.let { runSave(current, it) }
+    }
+
+    fun deleteConfirmed() {
+        val current = model ?: return
+        val id = current.beginDelete() ?: return
+        changed()
+        scope.launch {
+            val outcome = try {
+                app.db { current.performDelete(id) }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                current.deleteFailedOutcome()
+            }
+            when (val result = current.finishDelete(outcome)) {
+                is DeleteOutcome.Deleted -> onDone(result.message, false)
+                is DeleteOutcome.GoBack -> onDone(result.message, true)
+                is DeleteOutcome.Failed -> changed()
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            Text(if (editId == null) "新增收支紀錄" else "編輯收支紀錄", style = MaterialTheme.typography.titleLarge)
-            Row {
-                listOf(TransactionType.EXPENSE to "支出", TransactionType.INCOME to "收入", TransactionType.TRANSFER to "轉帳").forEach { (t, label) ->
-                    Row(
-                        Modifier.selectable(selected = f.type == t, enabled = editId == null, onClick = { switch(t) }),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = f.type == t, enabled = editId == null, onClick = { switch(t) })
-                        Text(label)
+        Column(Modifier.fillMaxSize()) {
+            PageTopBar(
+                RecordFormModel.titleFor(editId),
+                onBack = ::cancel,
+                trailing = if (v?.recurringMark == true) ({ RecurringMark() }) else null,
+            )
+            if (m == null || v == null || !v.formReady) {
+                // The record of an edit loads (a loading card), or its read failed (the error box with 重試).
+                Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp)) {
+                    val banner = v?.banner
+                    if (banner != null && m != null) {
+                        MessageBanner(banner.text, banner.retryLabel) { retry(m) }
+                    } else {
+                        TableMessageCard {
+                            TealFinanceSpinner(TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER) // no frame for this card; the record form kind (36:565, 36:227)
+                            SecondaryText("載入中")
+                        }
                     }
                 }
-            }
-            DateField("日期", f.date, { d -> if (d != null) form = f.copy(date = d) }, clearable = false)
-            FormTextField(f.amountText, { form = f.copy(amountText = it) }, "金額", "請輸入金額", if (f.amountText.isEmpty()) null else errors.amount)
-            val accountList = opts?.accounts ?: emptyList()
-            val noAccounts = opts != null && accountList.size < (if (transfer) 2 else 1)
-            PickerField(
-                if (transfer) "轉出帳戶" else "帳戶", if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
-                f.accountId, accountList, opts != null && !noAccounts, null,
-            ) { id ->
-                form = if (transfer) f.copy(accountId = id, toAccountId = f.toAccountId.takeIf { it != id }) else f.copy(accountId = id)
-            }
-            if (transfer) {
-                PickerField("轉入帳戶", "請選擇轉入帳戶", f.toAccountId, accountList.filter { it.first != f.accountId }, opts != null && !noAccounts, null) {
-                    form = f.copy(toAccountId = it)
-                }
-            }
-            if (noAccounts) Text("尚無可用帳戶，請先新增帳戶。", color = MaterialTheme.colorScheme.error)
-            if (!transfer) {
-                val cats = opts?.categories ?: emptyList()
-                PickerField("分類", "請選擇分類", f.categoryId, cats, opts != null && cats.isNotEmpty(), null) { form = f.copy(categoryId = it) }
-                if (opts != null && cats.isEmpty()) Text("尚無可用分類，請先新增分類。", color = MaterialTheme.colorScheme.error)
-            }
-            FormTextField(f.note, { form = f.copy(note = it) }, "備註", "選填備註", errors.note, singleLine = false)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = ::cancel) { Text("取消") }
-                Button(
-                    enabled = errors.canSave && opts != null && !saving,
-                    onClick = {
-                        saving = true
-                        scope.launch {
-                            val o = try {
-                                app.db { TransactionFormModel(it.transactions, it.accounts, it.categories).save(f, editId) }
-                            } catch (e: Exception) {
-                                SaveOutcome.Stay("儲存失敗，請重新操作。")
-                            }
-                            saving = false
-                            when (o) {
-                                is SaveOutcome.Saved -> onDone(o.message, false)
-                                is SaveOutcome.GoBack -> onDone(o.message, true)
-                                is SaveOutcome.Stay -> {
-                                    onMessage(o.message, true)
-                                    form = f.copy(
-                                        accountId = f.accountId.takeUnless { FormField.Account in o.clear },
-                                        toAccountId = f.toAccountId.takeUnless { FormField.ToAccount in o.clear },
-                                        categoryId = f.categoryId.takeUnless { FormField.Category in o.clear },
-                                    )
-                                }
-                            }
-                        }
-                    },
-                ) { Text("儲存") }
-                if (editId != null) TextButton(onClick = { deleting = true }) { Text("刪除") }
+                FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
+            } else {
+                RecordFormFields(
+                    m,
+                    v,
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                    onChange = ::changed,
+                    onRetry = { retry(m) },
+                    onLink = { link -> link?.let(onLink) },
+                )
+                FormButtonRow(
+                    onCancel = ::cancel,
+                    saveLook = v.saveButton,
+                    onSave = ::save,
+                    onDelete = if (v.showsDelete) ({ if (m.tapDelete()) changed() }) else null,
+                    buttonGap = tealFinanceFormButtonGap(hasDelete = v.showsDelete),
+                )
             }
         }
-        if (saving) LoadingOverlay()
+        if (v?.saving == true) BusyScrim(spinner = TEAL_FINANCE_RECORD_BUSY_SPINNER) // frame 儲存中: the whole screen, the top bar too, spinner 24dp (36:565)
     }
-    if (discarding) DiscardDialog({ discarding = false }) { onDone(null, false) }
-    if (deleting && editId != null) {
-        ConfirmDialog("刪除", "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。", saving, { deleting = false }) {
-            saving = true
-            scope.launch {
-                val o = try {
-                    app.db { TransactionFormModel(it.transactions, it.accounts, it.categories).delete(editId) }
-                } catch (e: Exception) {
-                    DeleteOutcome.Failed("刪除失敗，請重新操作。")
-                }
-                saving = false
-                when (o) {
-                    is DeleteOutcome.Deleted -> onDone(o.message, false)
-                    is DeleteOutcome.GoBack -> onDone(o.message, true)
-                    is DeleteOutcome.Failed -> onMessage(o.message, true)
+    if (m != null && v != null) {
+        if (v.discardDialogOpen) {
+            FormDiscardDialog(
+                title = RecordFormModel.DISCARD_TITLE,
+                body = RecordFormModel.DISCARD_BODY,
+                cancelLabel = RecordFormModel.DISCARD_CANCEL_LABEL,
+                confirmLabel = RecordFormModel.DISCARD_CONFIRM_LABEL,
+                onCancel = { m.cancelDiscard(); changed() },
+                onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
+                buttons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS,
+            )
+        }
+        v.minimumDialog?.let { dialog ->
+            MinimumBalanceDialog(
+                dialog,
+                onBack = { m.tapKeepEditing(); changed() },
+                onConfirm = { m.tapSaveAnyway()?.let { runSave(m, it) } },
+            )
+        }
+        v.deleteDialog?.let { dialog ->
+            DeleteRecordDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
+        }
+    }
+}
+
+/**
+ * The recurring mark after the title of the top bar (frame 36:784): a chip 62 x 24 with the accent colour at 0.16 and radius 12,
+ * holding the `repeat` icon (16) and 週期; a label that cannot be pressed.
+ */
+@Composable
+private fun RecurringMark() {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .height(TEAL_FINANCE_RECURRING_MARK_HEIGHT)
+            .clip(RoundedCornerShape(TEAL_FINANCE_RECURRING_MARK_RADIUS))
+            .background(tealFinanceRecurringMarkFill(MaterialTheme.colorScheme))
+            .padding(start = TEAL_FINANCE_RECURRING_MARK_PADDING_START, end = TEAL_FINANCE_RECURRING_MARK_PADDING_END),
+        Arrangement.spacedBy(TEAL_FINANCE_RECURRING_MARK_GAP),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(TEAL_FINANCE_RECURRING_MARK_ICON), tint = accent)
+        Text(
+            RecordFormModel.RECURRING_MARK_LABEL,
+            Modifier.lineBox(TEAL_FINANCE_RECURRING_MARK_LINE),
+            style = MaterialTheme.typography.labelMedium,
+            color = accent,
+        )
+    }
+}
+
+/** The fields of the form in the order of the frames. They draw [view]; every edit goes to [m], then [onChange] runs. */
+@Composable
+private fun RecordFormFields(
+    m: RecordFormModel,
+    view: RecordFormView,
+    modifier: Modifier,
+    onChange: () -> Unit,
+    onRetry: () -> Unit,
+    onLink: (FormLink?) -> Unit,
+) {
+    val form = view.form
+    fun edit(block: () -> Unit) {
+        block()
+        onChange()
+    }
+    fun pairs(options: List<RecordOption>) = options.map { it.id to it.label }
+    val busy = view.saving
+
+    Column(modifier, Arrangement.spacedBy(TEAL_FINANCE_FORM_FIELD_GAP)) {
+        view.banner?.let { banner -> MessageBanner(banner.text, banner.retryLabel, onRetry) }
+        RadioOptions(
+            label = view.typeLabel,
+            options = TRANSACTION_TYPE_OPTIONS,
+            selected = form.type,
+            enabled = view.typeEnabled && !busy,
+            onSelect = { type -> edit { m.setType(type) } },
+            disabledTitle = view.typeDisabledTitle,
+            disabledAlpha = TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA,
+        )
+        DateField(
+            label = view.dateLabel,
+            date = form.date,
+            onChange = { date -> date?.let { edit { m.setDate(it) } } },
+            clearable = false,
+            showIcon = true,
+            asSheet = true,
+        )
+        FormTextField(
+            value = form.amountText,
+            onValueChange = { text -> edit { m.setAmount(text) } },
+            label = view.amountLabel,
+            placeholder = view.amountPlaceholder,
+            error = view.amountError,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            valueTransformation = ThousandsSeparatorTransformation,
+        )
+        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
+            RecordOptionPicker(
+                label = view.accountLabel,
+                placeholder = view.accountPlaceholder,
+                selectedId = form.accountId,
+                options = pairs(view.accountOptions),
+                look = view.accountLook,
+                error = null,
+                sheetTitle = view.accountSheetTitle,
+                onPick = { id -> edit { m.selectAccount(id) } },
+            )
+        }
+        if (view.showsToAccount) {
+            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
+                RecordOptionPicker(
+                    label = view.toAccountLabel,
+                    placeholder = view.toAccountPlaceholder,
+                    selectedId = form.toAccountId,
+                    options = pairs(view.toAccountOptions),
+                    look = view.accountLook,
+                    error = view.toAccountError,
+                    sheetTitle = view.toAccountSheetTitle,
+                    onPick = { id -> edit { m.selectToAccount(id) } },
+                )
+            }
+        }
+        if (view.showsCategory) {
+            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
+                RecordOptionPicker(
+                    label = view.categoryLabel,
+                    placeholder = view.categoryPlaceholder,
+                    selectedId = form.categoryId,
+                    options = pairs(view.categoryOptions),
+                    look = view.categoryLook,
+                    error = null,
+                    sheetTitle = view.categorySheetTitle,
+                    onPick = { id -> edit { m.selectCategory(id) } },
+                )
+            }
+        }
+        FormTextField(
+            value = form.note,
+            onValueChange = { text -> edit { m.setNote(text) } },
+            label = view.noteLabel,
+            placeholder = view.notePlaceholder,
+            error = view.noteError,
+            singleLine = false,
+            counter = view.noteCounter,
+        )
+    }
+}
+
+/** The account and category fields of the record form: [look] sets whether the field is usable or shows the loading spinner. */
+@Composable
+private fun RecordOptionPicker(
+    label: String,
+    placeholder: String,
+    selectedId: String?,
+    options: List<Pair<String, String>>,
+    look: FieldLook,
+    error: String?,
+    sheetTitle: String,
+    onPick: (String) -> Unit,
+) {
+    OptionPickerField(
+        label = label,
+        placeholder = placeholder,
+        selectedId = selectedId,
+        options = options,
+        enabled = look == FieldLook.Normal,
+        error = error,
+        loading = look == FieldLook.Loading,
+        form = PickForm.Record,
+        sheetTitle = sheetTitle,
+        onPick = onPick,
+    )
+}
+
+/** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
+@Composable
+private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
+    val warning = MaterialTheme.extraColors.warning
+    DialogFrame(
+        title = dialog.title,
+        saving = false,
+        onDismiss = onBack,
+        actions = {
+            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
+            // buttons keep their normal colours.
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
+            dialog.lines.forEach { line ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(tealFinanceMinimumBalanceEntryFill(warning))
+                        .border(1.dp, warning, MaterialTheme.shapes.small)
+                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
+                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
+                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
+                    Alignment.Top,
+                ) {
+                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
+                    Text(
+                        buildAnnotatedString {
+                            append(line.accountName + "：")
+                            withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
+                            append("，" + line.minimumText)
+                        },
+                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }
     }
 }
 
+/** The delete dialog (size S). While deleting, the mask covers it and both buttons are off; a failure shows under the sentence. */
 @Composable
-fun HomeScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onAddRecord: () -> Unit) {
-    var state by remember { mutableStateOf<HomeState?>(null) }
-    LaunchedEffect(reloadKey) {
-        try {
-            state = app.db { HomeModel(AccountListModel(it.accounts, it.balances)).load() }
-        } catch (e: Exception) {
-            onMessage("查詢失敗，請重新操作。", true)
-        }
+private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val look = dialogButtonLook(dialog.deleting)
+    DialogFrame(
+        title = dialog.title,
+        saving = dialog.deleting,
+        savingLayer = LayerKind.DeleteRecordDialog,
+        onDismiss = onCancel,
+        actions = {
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        dialog.error?.let { MessageBanner(it) }
     }
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("首頁", style = MaterialTheme.typography.titleLarge)
-            Button(onClick = onAddRecord) { Text("新增紀錄") }
+}
+
+/**
+ * The home page, drawn like the `stage-2 ` frames of 首頁總覽: top bar with the 週期紀錄 button, total assets card,
+ * 新增紀錄 button, and the account area. Everything that decides what the account area shows comes from [homeView]
+ * (`:shared`); the Compose state that holds each value is listed here:
+ * - [page] (an immutable [HomePageState] that [HomePageModel] returns: last loaded content, loading, load failure);
+ * - [holdLoading] (a parameter, from `CatchUpState.holdsHome` in `AppRoot`): the catch-up of the app start runs;
+ * - [reloadKey] (from `AppRoot`): a navigation to home, or a catch-up that generated records, reads again.
+ * All of them are read in the body, so a change of any one redraws the page.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    app: AppContainer,
+    reloadKey: Int,
+    holdLoading: Boolean,
+    onMessage: (String, Boolean) -> Unit,
+    onAddRecord: () -> Unit,
+    onOpenRecurring: () -> Unit,
+) {
+    val pageModel = remember { HomePageModel() }
+    var page by remember { mutableStateOf(pageModel.state) }
+    var pulled by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+
+    // While the catch-up of the app start runs the page does not read: the balances would be those before the catch-up.
+    // When it ends, holdLoading changes, and this effect reads once (together with a reload key change, if any).
+    // What a load keeps and which message it gives is decided by [HomePageModel]; this block only stores the result.
+    LaunchedEffect(reloadKey, holdLoading, refreshKey) {
+        if (holdLoading) return@LaunchedEffect
+        page = pageModel.beginLoad()
+        val end = app.db { services ->
+            pageModel.load { HomeModel(AccountListModel(services.accounts, services.balances)).load() }
         }
-        val s = state
-        if (s == null) {
-            Text("載入中", Modifier.padding(top = 24.dp))
-        } else {
-            Text("總資產", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.labelLarge)
-            Text(s.totalText, style = MaterialTheme.typography.headlineMedium)
-            if (s.isEmpty) {
-                Text("尚無帳戶，請先新增帳戶", Modifier.padding(top = 16.dp))
-            } else {
-                LazyColumn(Modifier.padding(top = 8.dp)) {
-                    items(s.accounts) { a ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(a.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(a.typeLabel, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(a.balanceText)
-                        }
-                        HorizontalDivider()
+        page = end.page
+        end.message?.let { onMessage(it.message, true) }
+        pulled = false
+    }
+
+    val view = page.view(holdLoading)
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar("首頁", endContent = { RecurringButton(onOpenRecurring) })
+        PullToRefreshBox(
+            isRefreshing = pulled && page.loading,
+            onRefresh = {
+                if (page.acceptsRefresh(holdLoading)) {
+                    pulled = true
+                    refreshKey++
+                }
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            // The whole content scrolls (frame 窄版 390): the total card stays above the account list.
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
+                item {
+                    Button(
+                        onClick = onAddRecord,
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp),
+                    ) {
+                        Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
+                        Text("新增紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                     }
+                }
+                item {
+                    // 17 high (frames 44:19, 44:92, 44:140): the first card starts at 259.
+                    Text(
+                        "帳戶",
+                        Modifier.padding(top = 4.dp).exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                    )
+                }
+                when (val body = view.body) {
+                    HomeBody.Loading -> item { LoadingCard(LoadingSite.Home, margin = 0.dp) }
+                    HomeBody.Unavailable -> items(3) { SkeletonRow() }
+                    is HomeBody.Empty -> item { EmptyCard(body.message) }
+                    is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }
                 }
             }
         }
     }
+}
+
+/** The 週期紀錄 button at the end of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
+@Composable
+private fun RecurringButton(onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(accent.copy(alpha = 0.16f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        Arrangement.spacedBy(6.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(18.dp), tint = accent)
+        Text("週期紀錄", style = MaterialTheme.typography.labelLarge, color = accent)
+    }
+}
+
+@Composable
+private fun TotalAssetsCard(totalText: String, modifier: Modifier = Modifier) {
+    Column(modifier.cardModifier().padding(16.dp), Arrangement.spacedBy(4.dp)) {
+        Text("總資產", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(totalText, style = MaterialTheme.typography.headlineMedium)
+    }
+}
+
+/** One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. */
+@Composable
+private fun HomeAccountCard(account: HomeAccount) {
+    Row(
+        Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
+        Arrangement.spacedBy(12.dp),
+        Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            AccountNameRow(account.name, account.warningHint)
+            Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        }
+        Text(account.balanceText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+    }
+}
+
+/** A grey bar in place of an account card, for the frame 載入失敗 (nothing was loaded before). */
+@Composable
+private fun SkeletonRow() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(80.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+    )
 }
 
 @Composable
@@ -239,6 +674,7 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
         try {
             state = app.db { MonthlyViewModel(it.monthly, it.accounts, it.categories).load(month) }
         } catch (e: Exception) {
+            rethrowCancellation(e)
             onMessage("查詢失敗，請重新操作。", true)
         }
     }
@@ -255,16 +691,16 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
             s == null -> item { Text("載入中") }
             s.isEmpty -> item { Text("本月無資料", Modifier.padding(top = 16.dp)) }
             else -> {
-                item { TotalsTable("支出", s.expense) }
-                item { TotalsTable("收入", s.income) }
+                item { TotalsTable("支出", s.expense, TransactionType.EXPENSE) }
+                item { TotalsTable("收入", s.income, TransactionType.INCOME) }
                 item { Text("紀錄", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium) }
                 items(s.records, key = { it.id }) { r ->
                     Row(Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(vertical = 8.dp), Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(if (r.categoryText == "-") r.accountText else r.categoryText)
-                            Text("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}", style = MaterialTheme.typography.bodySmall)
+                            SecondaryText("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}")
                         }
-                        Text(r.amountText)
+                        Text(r.amountText, color = tealFinanceAmountColor(r.type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
                     }
                     HorizontalDivider()
                 }
@@ -274,16 +710,16 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
 }
 
 @Composable
-private fun TotalsTable(title: String, rows: List<TotalRow>) {
+private fun TotalsTable(title: String, rows: List<TotalRow>, type: TransactionType) {
     Column(Modifier.padding(top = 16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         if (rows.isEmpty()) {
-            Text("本月無資料", style = MaterialTheme.typography.bodySmall)
+            SecondaryText("本月無資料")
         } else {
             rows.forEach {
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) {
                     Text(it.label)
-                    Text(it.amountText)
+                    Text(it.amountText, color = tealFinanceAmountColor(type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
                 }
             }
         }

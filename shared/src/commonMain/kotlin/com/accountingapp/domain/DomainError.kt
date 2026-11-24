@@ -6,6 +6,8 @@ sealed class DomainError {
     data object NameTooLong : DomainError()
     data object DuplicateName : DomainError()
     data object AmountOutOfRange : DomainError()
+    data object MinimumBalanceOutOfRange : DomainError()
+    data object BudgetAmountOutOfRange : DomainError()
     data object RateOutOfRange : DomainError()
     data object RateTooManyDecimals : DomainError()
     data object AccountNotFound : DomainError()
@@ -22,6 +24,10 @@ sealed class DomainError {
     data object CategoryNotAllowed : DomainError()
     data object SameTransferAccounts : DomainError()
     data object NoteTooLong : DomainError()
+    data object RecurringRuleNotFound : DomainError()
+    data object RecurringRuleAlreadyPaused : DomainError()
+    data object RecurringRuleAlreadyActive : DomainError()
+    data object StartDateBeforeToday : DomainError()
 }
 
 class DomainException(val error: DomainError) : RuntimeException(error.toString())

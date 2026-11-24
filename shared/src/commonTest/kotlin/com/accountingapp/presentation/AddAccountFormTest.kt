@@ -105,4 +105,25 @@ class AddAccountFormTest {
     fun noErrorHasTheCustomMaturityDateFormatMessage() {
         assertTrue(AddAccountError.entries.none { it.message.contains("yyyy/MM/dd") })
     }
+
+    @Test
+    fun saveOfTheAccountFormIsDisabledForAnInvalidFormOrANameMessage() {
+        val valid = AddAccountForm(name = "錢包", balanceText = "0").validate()
+        val blank = AddAccountForm(name = "", balanceText = "0").validate()
+
+        assertEquals(SaveButtonLook.ENABLED, accountSaveButtonLook(valid, nameError = null, saving = false))
+        assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(blank, nameError = null, saving = false))
+        assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(valid, nameError = "此名稱已存在。", saving = false))
+    }
+
+    @Test
+    fun saveOfTheAccountFormKeepsItsNormalColoursButTakesNoTapWhileSaving() {
+        val valid = AddAccountForm(name = "錢包", balanceText = "0").validate()
+
+        val look = accountSaveButtonLook(valid, nameError = null, saving = true)
+
+        assertEquals(SaveButtonLook.SAVING, look)
+        assertFalse(look.takesTap)
+        assertFalse(look.drawnDisabled)
+    }
 }

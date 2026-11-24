@@ -32,6 +32,7 @@ class AccountFormModel(private val accounts: AccountService) {
                 balanceText = account.initialBalance.toString(),
                 maturityDate = account.maturityDate,
                 interestRateText = account.interestRate?.toString() ?: "",
+                minimumBalanceText = account.minimumBalance?.toString() ?: "",
             ),
         )
     }
@@ -44,6 +45,7 @@ class AccountFormModel(private val accounts: AccountService) {
             initialBalance = balanceOf(form),
             maturityDate = form.maturityDate.takeIf { isFixed },
             interestRate = rateOf(form).takeIf { isFixed },
+            minimumBalance = minimumBalanceOf(form),
         ).name to "新增成功，帳戶(%s)已建立。"
     }
 
@@ -51,7 +53,7 @@ class AccountFormModel(private val accounts: AccountService) {
         val current = accounts.get(id) ?: return AccountSaveOutcome.GoBack("儲存失敗，此帳戶已不存在。")
         if (current.archived) return AccountSaveOutcome.GoBack("儲存失敗，此帳戶(${current.name})已封存，無法編輯。")
         return save {
-            accounts.update(id, form.name, balanceOf(form), form.maturityDate, rateOf(form)).name to
+            accounts.update(id, form.name, balanceOf(form), form.maturityDate, rateOf(form), minimumBalanceOf(form)).name to
                 "儲存成功，帳戶(%s)已更新。"
         }
     }
@@ -59,6 +61,12 @@ class AccountFormModel(private val accounts: AccountService) {
     private fun balanceOf(form: AddAccountForm): Long =
         (parseBalance(form.balanceText) as? ParsedBalance.Value)?.amount
             ?: throw DomainException(DomainError.AmountOutOfRange)
+
+    private fun minimumBalanceOf(form: AddAccountForm): Long? =
+        when (val parsed = parseMinimumBalance(form.minimumBalanceText)) {
+            is ParsedMinimumBalance.Value -> parsed.amount
+            is ParsedMinimumBalance.Error -> throw DomainException(DomainError.MinimumBalanceOutOfRange)
+        }
 
     private fun rateOf(form: AddAccountForm): InterestRate? =
         form.interestRateText.takeIf { it.isNotBlank() }?.let(InterestRate::parse)

@@ -6,16 +6,26 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.Currency
+import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.budget.BudgetKind
+import com.accountingapp.domain.budget.BudgetRepository
+import com.accountingapp.domain.budget.BudgetSetting
+import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRule
+import com.accountingapp.domain.recurring.RecurringRuleRepository
+import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Record as RecordRow
+import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 
 class SqlDelightAccountRepository(database: AccountingDatabase) : AccountRepository {
     private val queries = database.accountingQueries
@@ -35,6 +45,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
+                minimum_balance = account.minimumBalance,
             )
             queries.updateAccount(
                 id = account.id,
@@ -45,6 +56,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
+                minimum_balance = account.minimumBalance,
             )
         }
     }
@@ -58,6 +70,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         interestRate = interest_rate?.let(InterestRate::parse),
         archived = archived != 0L,
         currency = Currency.valueOf(currency),
+        minimumBalance = minimum_balance,
     )
 }
 
@@ -115,6 +128,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 category_id = transaction.categoryId,
                 note = transaction.note,
                 created_order = transaction.createdOrder,
+                recurring = transaction.recurring.toLong(),
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -126,6 +140,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 category_id = transaction.categoryId,
                 note = transaction.note,
                 created_order = transaction.createdOrder,
+                recurring = transaction.recurring.toLong(),
             )
         }
     }
@@ -144,7 +159,108 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         categoryId = category_id,
         note = note,
         createdOrder = created_order,
+        recurring = recurring != 0L,
     )
+}
+
+class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase) : RecurringRuleRepository {
+    private val queries = database.accountingQueries
+    private val transactions = SqlDelightTransactionRepository(database)
+
+    override fun get(id: String): RecurringRule? = queries.selectRecurringRule(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<RecurringRule> = queries.selectAllRecurringRules().executeAsList().map { it.toDomain() }
+
+    override fun save(rule: RecurringRule) {
+        queries.transaction {
+            queries.insertRecurringRuleIfMissing(
+                id = rule.id,
+                type = rule.type.name,
+                amount = rule.amount,
+                account_id = rule.accountId,
+                to_account_id = rule.toAccountId,
+                category_id = rule.categoryId,
+                period = rule.period.name,
+                start_date = rule.startDate.toIsoText(),
+                anchor_date = rule.anchorDate.toIsoText(),
+                note = rule.note,
+                state = rule.state.name,
+                created_order = rule.createdOrder,
+                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                generated = rule.generated.toLong(),
+            )
+            queries.updateRecurringRule(
+                id = rule.id,
+                type = rule.type.name,
+                amount = rule.amount,
+                account_id = rule.accountId,
+                to_account_id = rule.toAccountId,
+                category_id = rule.categoryId,
+                period = rule.period.name,
+                start_date = rule.startDate.toIsoText(),
+                anchor_date = rule.anchorDate.toIsoText(),
+                note = rule.note,
+                state = rule.state.name,
+                created_order = rule.createdOrder,
+                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                generated = rule.generated.toLong(),
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deleteRecurringRule(id)
+    }
+
+    /** One database transaction: an exception rolls back every record and rule of the call. */
+    override fun saveAll(transactions: List<Transaction>, rules: List<RecurringRule>) {
+        database.transaction {
+            transactions.forEach(this@SqlDelightRecurringRuleRepository.transactions::save)
+            rules.forEach(::save)
+        }
+    }
+
+    private fun RecurringRuleRow.toDomain() = RecurringRule(
+        id = id,
+        type = TransactionType.valueOf(type),
+        amount = amount,
+        accountId = account_id,
+        toAccountId = to_account_id,
+        categoryId = category_id,
+        period = RecurringPeriod.valueOf(period),
+        startDate = parseIsoDate(start_date),
+        note = note,
+        state = RecurringState.valueOf(state),
+        createdOrder = created_order,
+        anchorDate = parseIsoDate(anchor_date),
+        lastProcessedDue = last_processed_due?.let(::parseIsoDate),
+        generated = generated != 0L,
+    )
+}
+
+class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepository {
+    private val queries = database.accountingQueries
+
+    override fun settingsOf(target: BudgetTarget): Map<YearMonth, BudgetSetting> =
+        queries.selectBudgetsOf(target.kind.name, target.id).executeAsList().associate { row ->
+            parseYearMonth(row.month) to settingOf(row.amount)
+        }
+
+    override fun settingsOfAll(kind: BudgetKind): Map<String, Map<YearMonth, BudgetSetting>> =
+        queries.selectBudgetsOfKind(kind.name).executeAsList()
+            .groupBy { it.target_id }
+            .mapValues { (_, rows) -> rows.associate { parseYearMonth(it.month) to settingOf(it.amount) } }
+
+    private fun settingOf(amount: Long?): BudgetSetting = amount?.let { BudgetSetting.Amount(it) } ?: BudgetSetting.Unlimited
+
+    override fun save(target: BudgetTarget, month: YearMonth, setting: BudgetSetting) {
+        queries.saveBudget(
+            kind = target.kind.name,
+            target_id = target.id,
+            month = month.toIsoText(),
+            amount = (setting as? BudgetSetting.Amount)?.amount,
+        )
+    }
 }
 
 private fun Boolean.toLong(): Long = if (this) 1L else 0L
@@ -156,4 +272,12 @@ private fun CalendarDate.toIsoText(): String =
 private fun parseIsoDate(text: String): CalendarDate {
     val (year, month, day) = text.split('-').map(String::toInt)
     return CalendarDate(year, month, day)
+}
+
+/** `2026-10`. Text order equals month order for years 1000 to 9999. */
+private fun YearMonth.toIsoText(): String = "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}"
+
+private fun parseYearMonth(text: String): YearMonth {
+    val (year, month) = text.split('-').map(String::toInt)
+    return YearMonth(year, month)
 }

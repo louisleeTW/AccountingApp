@@ -76,11 +76,35 @@ class AccountFormModelTest {
     @Test
     fun updateOfAnArchivedAccountGoesBackWithTheSpecMessage() {
         val a = service.create("錢包", AccountType.CASH, 0)
-        service.archive(a.id)
+        val archived = service.archive(a.id)
 
         assertEquals(
             AccountSaveOutcome.GoBack("儲存失敗，此帳戶(錢包)已封存，無法編輯。"),
-            model.update(a.id, AddAccountForm(name = "新", type = AccountType.CASH)),
+            model.update(a.id, AddAccountForm(name = "新", type = AccountType.CASH, balanceText = "999", minimumBalanceText = "50")),
         )
+        assertEquals(archived, service.get(a.id))
+    }
+
+    @Test
+    fun failedCreateReportsTheRetryMessageAndKeepsTheFormAndStoredData() {
+        val form = AddAccountForm(name = "錢包", type = AccountType.CASH, balanceText = "abc", minimumBalanceText = "100")
+
+        val outcome = model.create(form)
+
+        assertEquals(AccountSaveOutcome.Failed("儲存失敗，請重新操作。"), outcome)
+        assertEquals(AddAccountForm(name = "錢包", type = AccountType.CASH, balanceText = "abc", minimumBalanceText = "100"), form)
+        assertEquals(emptyList(), service.list(includeArchived = true))
+    }
+
+    @Test
+    fun failedUpdateReportsTheRetryMessageAndKeepsTheFormAndStoredAccount() {
+        val a = service.create("錢包", AccountType.CASH, 500, minimumBalance = 100)
+        val form = AddAccountForm(name = "新錢包", type = AccountType.CASH, balanceText = "200", minimumBalanceText = "-1")
+
+        val outcome = model.update(a.id, form)
+
+        assertEquals(AccountSaveOutcome.Failed("儲存失敗，請重新操作。"), outcome)
+        assertEquals(AddAccountForm(name = "新錢包", type = AccountType.CASH, balanceText = "200", minimumBalanceText = "-1"), form)
+        assertEquals(a, service.get(a.id))
     }
 }

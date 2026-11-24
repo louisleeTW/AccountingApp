@@ -1,0 +1,2 @@
+-- Stage 2: optional minimum balance of an account (null = no minimum balance). Existing accounts keep null.
+ALTER TABLE account ADD COLUMN minimum_balance INTEGER;

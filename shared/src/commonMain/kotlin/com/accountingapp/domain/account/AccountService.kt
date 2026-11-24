@@ -10,6 +10,8 @@ import com.accountingapp.domain.fail
 class AccountService(
     private val repository: AccountRepository,
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
+    /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
+    private val beforeUnarchive: (accountId: String) -> Unit = {},
 ) {
     fun get(id: String): Account? = repository.get(id)
 
@@ -25,6 +27,7 @@ class AccountService(
         initialBalance: Long,
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
+        minimumBalance: Long? = null,
     ): Account {
         val account = Account(
             id = newId(),
@@ -33,18 +36,20 @@ class AccountService(
             initialBalance = checkedBalance(initialBalance),
             maturityDate = maturityDate.takeIf { type == AccountType.FIXED_DEPOSIT },
             interestRate = interestRate.takeIf { type == AccountType.FIXED_DEPOSIT },
+            minimumBalance = checkedMinimumBalance(minimumBalance),
         )
         repository.save(account)
         return account
     }
 
-    /** Changes an active account. The type cannot change. */
+    /** Changes an active account. The type cannot change. A null [minimumBalance] clears the minimum balance. */
     fun update(
         id: String,
         name: String,
         initialBalance: Long,
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
+        minimumBalance: Long? = null,
     ): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (current.archived) fail(DomainError.AccountArchived)
@@ -54,6 +59,7 @@ class AccountService(
             initialBalance = checkedBalance(initialBalance),
             maturityDate = maturityDate.takeIf { isFixed },
             interestRate = interestRate.takeIf { isFixed },
+            minimumBalance = checkedMinimumBalance(minimumBalance),
         )
         repository.save(updated)
         return updated
@@ -68,6 +74,7 @@ class AccountService(
     fun unarchive(id: String): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (!current.archived) fail(DomainError.AccountNotArchived)
+        beforeUnarchive(id)
         return current.copy(archived = false).also(repository::save)
     }
 
@@ -77,6 +84,11 @@ class AccountService(
             fail(DomainError.DuplicateName)
         }
         return name
+    }
+
+    private fun checkedMinimumBalance(value: Long?): Long? {
+        if (value != null && value !in 0..Amounts.MAX_INPUT) fail(DomainError.MinimumBalanceOutOfRange)
+        return value
     }
 
     private fun checkedBalance(value: Long): Long {

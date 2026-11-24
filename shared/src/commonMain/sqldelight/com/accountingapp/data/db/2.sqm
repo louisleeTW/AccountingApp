@@ -1,0 +1,9 @@
+-- Stage 2: monthly budgets of accounts and expense categories. A row is one month of one target.
+-- amount NULL means that the month is set to "no limit" (不設限).
+CREATE TABLE budget (
+    kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    amount INTEGER,
+    PRIMARY KEY (kind, target_id, month)
+);
