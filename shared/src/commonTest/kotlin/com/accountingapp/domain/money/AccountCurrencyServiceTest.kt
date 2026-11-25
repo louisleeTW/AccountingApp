@@ -4,7 +4,6 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -140,5 +139,20 @@ class AccountCurrencyServiceTest {
             errorOf { service.update(account.id, "美元", 100_000_000_000, initialRate = ExchangeRate.parse("31")) },
         )
         service.update(account.id, "美元", 99_999_999_999, initialRate = ExchangeRate.parse("31"))
+    }
+
+    @Test
+    fun updateUsesTheMinimumBalanceRangeOfTheAccountCurrency() {
+        val rate = ExchangeRate.parse("31")
+        val account = service.create("美元", AccountType.CURRENT, 0, currency = Currency.USD, initialRate = rate)
+
+        val updated = service.update(account.id, "美元", 0, minimumBalance = 99_999_999_999, initialRate = rate)
+
+        assertEquals(99_999_999_999L, updated.minimumBalance)
+        assertEquals(
+            DomainError.MinimumBalanceOutOfRange,
+            errorOf { service.update(account.id, "美元", 0, minimumBalance = 100_000_000_000, initialRate = rate) },
+        )
+        assertEquals(updated, service.get(account.id))
     }
 }

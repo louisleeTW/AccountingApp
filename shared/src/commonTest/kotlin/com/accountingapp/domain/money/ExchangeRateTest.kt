@@ -31,6 +31,13 @@ class ExchangeRateTest {
     }
 
     @Test
+    fun rateWholePartIsLimitedSoTheMillionthsFitInALong() {
+        assertEquals(9_000_000_000_000_000_000L, ExchangeRate.parse("9000000000000").micros)
+        assertEquals(DomainError.InitialRateNotPositive, errorOf("9000000000001"))
+        assertEquals(DomainError.InitialRateNotPositive, errorOf("9223372036855"))
+    }
+
+    @Test
     fun rateWithMoreThanSixDecimalsIsRefused() {
         assertEquals(DomainError.InitialRateTooManyDecimals, errorOf("31.0000001"))
         assertEquals(DomainError.InitialRateTooManyDecimals, errorOf("0.0000000"))
@@ -54,6 +61,7 @@ class ExchangeRateTest {
     @Test
     fun aStoredValueOfZeroOrLessIsNotARate() {
         assertEquals(31_000_000L, ExchangeRate.ofMicros(31_000_000L).micros)
-        assertFailsWith<DomainException> { ExchangeRate.ofMicros(0) }
+        assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(0) }.error)
+        assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(-1) }.error)
     }
 }

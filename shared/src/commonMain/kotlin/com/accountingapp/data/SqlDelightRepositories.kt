@@ -5,9 +5,9 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository

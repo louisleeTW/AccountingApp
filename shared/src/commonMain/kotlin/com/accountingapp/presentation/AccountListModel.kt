@@ -6,13 +6,11 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
+import com.accountingapp.domain.money.Currency
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
 object MoneyFormat {
-    fun twd(amount: Long): String {
-        val digits = kotlin.math.abs(amount).toString().reversed().chunked(3).joinToString(",").reversed()
-        return if (amount < 0) "-NT$ $digits" else "NT$ $digits"
-    }
+    fun twd(amount: Long): String = com.accountingapp.domain.money.MoneyFormat.format(amount, Currency.TWD)
 }
 
 /** The result of one user action: a message to show as success or as error. */

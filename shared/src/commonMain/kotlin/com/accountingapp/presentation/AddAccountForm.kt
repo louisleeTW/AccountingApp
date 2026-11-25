@@ -5,11 +5,11 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.AmountParse
 import com.accountingapp.domain.money.AmountProblem
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.parseAmount
 

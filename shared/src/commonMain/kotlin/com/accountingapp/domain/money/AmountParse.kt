@@ -1,7 +1,6 @@
 package com.accountingapp.domain.money
 
 import com.accountingapp.domain.Amounts
-import com.accountingapp.domain.account.Currency
 
 /** The limits of one amount that the user types, in the smallest unit of the currency. */
 object AmountLimits {
@@ -30,7 +29,8 @@ private val numberPattern = Regex("""^(-?)(\d*)(?:\.(\d*))?$""")
 /**
  * Reads the amount that the user typed for an account of [currency]. Spaces around the text and commas are ignored.
  * An integer currency takes no decimal point; a decimal currency takes at most 2 decimals. The format is checked
- * before the range. The result is within [min] to [max], in the smallest unit.
+ * before the range. The result is within [min] to [max], in the smallest unit; only a value that does not fit in a
+ * `Long` is refused before [min] and [max] are used.
  */
 fun parseAmount(text: String, currency: Currency, min: Long, max: Long): AmountParse {
     val cleaned = text.trim().replace(",", "")
@@ -43,7 +43,7 @@ fun parseAmount(text: String, currency: Currency, min: Long, max: Long): AmountP
     if (currency.isInteger && hasDecimalPoint) return AmountParse.Invalid(formatProblem)
     if (fractionText.length > currency.decimals) return AmountParse.Invalid(formatProblem)
     val whole = if (wholeText.isEmpty()) 0L else wholeText.toLongOrNull() ?: return AmountParse.Invalid(AmountProblem.OutOfRange)
-    if (whole > Amounts.MAX_INPUT) return AmountParse.Invalid(AmountProblem.OutOfRange)
+    if (whole > Long.MAX_VALUE / currency.minorPerUnit - 1) return AmountParse.Invalid(AmountProblem.OutOfRange)
     val fraction = if (currency.decimals == 0) 0L else fractionText.padEnd(currency.decimals, '0').toLong()
     val magnitude = whole * currency.minorPerUnit + fraction
     val minor = if (sign == "-") -magnitude else magnitude

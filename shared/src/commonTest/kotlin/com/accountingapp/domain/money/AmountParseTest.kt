@@ -1,6 +1,5 @@
 package com.accountingapp.domain.money
 
-import com.accountingapp.domain.account.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -71,6 +70,20 @@ class AmountParseTest {
         assertEquals(invalid(AmountProblem.OutOfRange), parse("-1", Currency.TWD, min = 0))
         assertEquals(invalid(AmountProblem.OutOfRange), parse("-0.01", Currency.USD, min = 0))
         assertEquals(AmountParse.Value(0), parse("-0", Currency.TWD, min = 0))
+    }
+
+    @Test
+    fun theRangeOfTheCallerAloneDecidesTheLimitsAndOnlyAnOverflowIsRefusedBeforeIt() {
+        assertEquals(AmountParse.Value(1_000_000_000), parseAmount("1,000,000,000", Currency.TWD, 0L, 5_000_000_000L))
+        assertEquals(AmountParse.Value(100_000_000_099), parseAmount("1,000,000,000.99", Currency.USD, 0L, 200_000_000_000L))
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("2,000,000,001", Currency.TWD, 0L, 2_000_000_000L))
+        val biggestWhole = "92,233,720,368,547,757"
+        assertEquals(
+            AmountParse.Value(9_223_372_036_854_775_700L),
+            parseAmount(biggestWhole, Currency.USD, 0L, Long.MAX_VALUE),
+        )
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("92,233,720,368,547,758", Currency.USD, 0L, Long.MAX_VALUE))
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("9,223,372,036,854,775,808", Currency.TWD, 0L, Long.MAX_VALUE))
     }
 
     @Test

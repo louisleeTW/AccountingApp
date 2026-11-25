@@ -4,8 +4,8 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.MoneyFormat
 

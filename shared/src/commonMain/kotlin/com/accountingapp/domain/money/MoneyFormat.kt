@@ -1,6 +1,5 @@
 package com.accountingapp.domain.money
 
-import com.accountingapp.domain.account.Currency
 
 /** The text of an amount. [minor] is a whole number of the smallest unit of the currency. */
 object MoneyFormat {

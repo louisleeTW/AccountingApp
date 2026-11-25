@@ -1,6 +1,5 @@
 package com.accountingapp.domain.money
 
-import com.accountingapp.domain.account.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

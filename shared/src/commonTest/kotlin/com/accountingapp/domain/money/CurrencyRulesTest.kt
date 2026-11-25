@@ -1,6 +1,5 @@
 package com.accountingapp.domain.money
 
-import com.accountingapp.domain.account.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,6 +32,15 @@ class CurrencyRulesTest {
             assertFalse(currency.isInteger, currency.name)
             assertEquals(2, currency.decimals, currency.name)
             assertEquals(100L, currency.minorPerUnit, currency.name)
+        }
+    }
+
+    @Test
+    fun theSmallestUnitIsTenToThePowerOfTheDecimalsOfEveryCurrency() {
+        for (currency in Currency.entries) {
+            var expected = 1L
+            repeat(currency.decimals) { expected *= 10 }
+            assertEquals(expected, currency.minorPerUnit, currency.name)
         }
     }
 

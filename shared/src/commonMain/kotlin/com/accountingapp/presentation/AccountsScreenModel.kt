@@ -92,9 +92,6 @@ class AccountsScreenModel(private val service: AccountService) {
             AccountType.CASH -> "隨身現金"
         }
 
-        fun formatAmount(amount: Long): String {
-            val digits = kotlin.math.abs(amount).toString().reversed().chunked(3).joinToString(",").reversed()
-            return if (amount < 0) "-$digits" else digits
-        }
+        fun formatAmount(amount: Long): String = MoneyFormat.twd(amount).replace("NT$ ", "")
     }
 }

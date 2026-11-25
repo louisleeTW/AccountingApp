@@ -3,10 +3,10 @@ package com.accountingapp.data
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.accountingapp.data.db.AccountingDatabase
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.recurring.RecurringState
 import java.util.Properties

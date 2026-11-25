@@ -2,8 +2,8 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import kotlin.test.Test
 import kotlin.test.assertEquals

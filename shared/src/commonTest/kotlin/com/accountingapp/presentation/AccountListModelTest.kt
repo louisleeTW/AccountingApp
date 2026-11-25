@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +23,13 @@ class AccountListModelTest {
         assertEquals("NT$ 0", MoneyFormat.twd(0))
         assertEquals("NT$ 1,234,567", MoneyFormat.twd(1_234_567))
         assertEquals("-NT$ 1,200", MoneyFormat.twd(-1_200))
+    }
+
+    @Test
+    fun theTwdTextIsTheSameAsTheTextOfTheMoneyFormatOfTheDomain() {
+        for (amount in listOf(0L, 7L, 999L, 1_000L, -1_200L, 1_234_567L, -999_999_999L)) {
+            assertEquals(com.accountingapp.domain.money.MoneyFormat.format(amount, Currency.TWD), MoneyFormat.twd(amount))
+        }
     }
 
     @Test

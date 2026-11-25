@@ -6,6 +6,7 @@ import com.accountingapp.domain.Names
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 
 class AccountService(
