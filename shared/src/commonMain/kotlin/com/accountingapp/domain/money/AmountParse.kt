@@ -43,8 +43,8 @@ fun parseAmount(text: String, currency: Currency, min: Long, max: Long): AmountP
     if (currency.isInteger && hasDecimalPoint) return AmountParse.Invalid(formatProblem)
     if (fractionText.length > currency.decimals) return AmountParse.Invalid(formatProblem)
     val whole = if (wholeText.isEmpty()) 0L else wholeText.toLongOrNull() ?: return AmountParse.Invalid(AmountProblem.OutOfRange)
-    if (whole > Long.MAX_VALUE / currency.minorPerUnit - 1) return AmountParse.Invalid(AmountProblem.OutOfRange)
     val fraction = if (currency.decimals == 0) 0L else fractionText.padEnd(currency.decimals, '0').toLong()
+    if (whole > (Long.MAX_VALUE - fraction) / currency.minorPerUnit) return AmountParse.Invalid(AmountProblem.OutOfRange)
     val magnitude = whole * currency.minorPerUnit + fraction
     val minor = if (sign == "-") -magnitude else magnitude
     if (minor < min || minor > max) return AmountParse.Invalid(AmountProblem.OutOfRange)

@@ -82,7 +82,16 @@ class AmountParseTest {
             AmountParse.Value(9_223_372_036_854_775_700L),
             parseAmount(biggestWhole, Currency.USD, 0L, Long.MAX_VALUE),
         )
-        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("92,233,720,368,547,758", Currency.USD, 0L, Long.MAX_VALUE))
+        assertEquals(
+            AmountParse.Value(9_223_372_036_854_775_800L),
+            parseAmount("92,233,720,368,547,758", Currency.USD, 0L, Long.MAX_VALUE),
+        )
+        assertEquals(
+            AmountParse.Value(Long.MAX_VALUE),
+            parseAmount("92,233,720,368,547,758.07", Currency.USD, 0L, Long.MAX_VALUE),
+        )
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("92,233,720,368,547,758.08", Currency.USD, 0L, Long.MAX_VALUE))
+        assertEquals(AmountParse.Value(Long.MAX_VALUE), parseAmount("9,223,372,036,854,775,807", Currency.TWD, 0L, Long.MAX_VALUE))
         assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("9,223,372,036,854,775,808", Currency.TWD, 0L, Long.MAX_VALUE))
     }
 
