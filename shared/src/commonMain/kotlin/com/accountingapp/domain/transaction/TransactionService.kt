@@ -9,6 +9,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
 import kotlin.time.Clock
 
@@ -119,9 +120,24 @@ class TransactionService(
             return
         }
         if (from.currency != Currency.TWD && to.currency != Currency.TWD) fail(DomainError.UnsupportedTransfer)
-        if (draft.rate == null) fail(DomainError.RecordRateRequired)
+        val rate = draft.rate ?: fail(DomainError.RecordRateRequired)
         val amountIn = draft.amountIn ?: fail(DomainError.AmountInRequired)
         if (amountIn !in 1..AmountLimits.maxInput(to.currency)) fail(DomainError.AmountInOutOfRange)
+        checkAmountInAgrees(draft.amount, amountIn, rate, from, to)
+    }
+
+    /**
+     * The amount in is the amount out converted at the rate, or the rate is the one that the edited amount in gives
+     * (TWD amount / foreign amount). Any other mix leaves the target balance, the latest rate and the TWD value
+     * of the foreign account out of line with the money that left the source account.
+     */
+    private fun checkAmountInAgrees(amount: Long, amountIn: Long, rate: ExchangeRate, from: Account, to: Account) {
+        val twdOut = from.currency == Currency.TWD
+        val recalculated = if (twdOut) TwdConversion.rateOf(amount, amountIn, to.currency)
+        else TwdConversion.rateOf(amountIn, amount, from.currency)
+        if (rate == recalculated) return
+        val converted = if (twdOut) TwdConversion.fromTwd(amount, to.currency, rate) else TwdConversion.toTwd(amount, from.currency, rate)
+        if (amountIn != converted) fail(DomainError.AmountInMismatch)
     }
 
     private fun checkAccount(accountId: String?, allowedArchived: Set<String>) {

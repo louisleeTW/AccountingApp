@@ -23,6 +23,9 @@ sealed class DomainError {
     data object AmountInNotAllowed : DomainError()
     data object AmountInOutOfRange : DomainError()
 
+    /** The amount in of a transfer is neither the amount out converted at the rate nor the amount that the rate was recalculated from. */
+    data object AmountInMismatch : DomainError()
+
     /** A transfer between two different foreign currencies. */
     data object UnsupportedTransfer : DomainError()
 

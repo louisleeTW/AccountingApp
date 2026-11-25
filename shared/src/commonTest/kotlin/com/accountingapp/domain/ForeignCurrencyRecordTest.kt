@@ -68,6 +68,13 @@ class ForeignCurrencyRecordTest {
             TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = rate?.let(::rate), amountIn = amountIn,
         )
 
+    /** A transfer whose amount in was edited: the rate is the TWD amount divided by the foreign amount. */
+    private fun transferWithRecalculatedRate(from: Account, to: Account, amount: Long, amountIn: Long): TransactionDraft {
+        val twdOut = from.currency == Currency.TWD
+        val rate = if (twdOut) TwdConversion.rateOf(amount, amountIn, to.currency) else TwdConversion.rateOf(amountIn, amount, from.currency)
+        return TransactionDraft(TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = rate, amountIn = amountIn)
+    }
+
     // ---- The example table of the TWD value of a foreign account ----
 
     @Test
@@ -465,16 +472,128 @@ class ForeignCurrencyRecordTest {
         assertEquals(DomainError.AmountInRequired, errorOf { transactions.add(transfer(usd, bank, 100, rate = "31.00")) })
     }
 
+    // ---- The amount in must agree with the amount out and the rate ----
+
+    @Test
+    fun aTwdToForeignTransferWithAnAmountInThatIsNeitherTheConvertedAmountNorBehindTheRateIsRefusedAndSavesNothing() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
+
+        val error = errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) }
+
+        assertEquals(DomainError.AmountInMismatch, error)
+        assertEquals(emptyList(), transactionRepo.getAll())
+        assertEquals(10_000L, balances.totalAssets() - balances.accountBalanceOf(usd.id).twdValue)
+        assertEquals(10_000L, balances.totalAssets())
+        assertEquals(0L, balances.balanceOf(usd.id))
+    }
+
+    @Test
+    fun aForeignToTwdTransferWithAnAmountInThatIsNeitherTheConvertedAmountNorBehindTheRateIsRefused() {
+        val bank = twdAccount("活存", 0)
+        val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
+
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 500)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 323)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 325)) })
+        assertEquals(emptyList(), transactionRepo.getAll())
+    }
+
+    @Test
+    fun anAmountInOneUnitAwayFromTheConvertedAmountIsRefusedWhenTheRateIsNotRecalculated() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
+        val jpy = foreignAccount("日圓", Currency.JPY, 0, "0.2150")
+
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 9_999)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_001)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, jpy, 1_000, rate = "0.2150", amountIn = 4_652)) })
+        assertEquals(emptyList(), transactionRepo.getAll())
+    }
+
+    @Test
+    fun aTransferWithTheConvertedAmountInSavesInBothDirectionsAndForJpy() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
+        val jpy = foreignAccount("日圓", Currency.JPY, 0, "0.2150")
+
+        transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 324))
+        transactions.add(transfer(bank, jpy, 1_000, rate = "0.2150", amountIn = 4_651))
+
+        assertEquals(3, transactionRepo.getAll().size)
+    }
+
+    @Test
+    fun aTransferWithAnEditedAmountInAndTheRecalculatedRateSavesInBothDirections() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
+
+        val recalculatedIn = TwdConversion.rateOf(3_215, 9_950, Currency.USD)!!
+        val into = transactions.add(
+            TransactionDraft(TransactionType.TRANSFER, day, 3_215, bank.id, toAccountId = usd.id, rate = recalculatedIn, amountIn = 9_950),
+        )
+        val recalculatedOut = TwdConversion.rateOf(330, 1_000, Currency.USD)!!
+        val out = transactions.add(
+            TransactionDraft(TransactionType.TRANSFER, day, 1_000, usd.id, toAccountId = bank.id, rate = recalculatedOut, amountIn = 330),
+        )
+
+        assertEquals("32.311558", into.rate.toString())
+        assertEquals("33.00", out.rate.toString())
+        assertEquals(2, transactionRepo.getAll().size)
+    }
+
+    @Test
+    fun anAmountInThatWasEditedButKeepsTheOldRateIsRefused() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
+
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 9_950)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 330)) })
+        assertEquals(emptyList(), transactionRepo.getAll())
+    }
+
+    @Test
+    fun editingATransferToAnAmountInThatDisagreesIsRefusedAndKeepsTheStoredRecord() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
+        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+
+        val error = errorOf { transactions.edit(moved.id, transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) }
+
+        assertEquals(DomainError.AmountInMismatch, error)
+        assertEquals(moved, transactions.get(moved.id))
+        assertEquals(10_000L, balances.balanceOf(usd.id))
+    }
+
+    @Test
+    fun theCheckOfADraftRefusesADisagreeingAmountInToo() {
+        val bank = twdAccount("活存", 10_000)
+        val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
+
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.check(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) })
+        transactions.check(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+    }
+
+    @Test
+    fun theAmountInOfARangeErrorIsReportedBeforeAMismatch() {
+        val bank = twdAccount("活存", 0)
+        val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
+
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 100_000_000_000)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 0)) })
+    }
+
     @Test
     fun theAmountInLimitFollowsTheCurrencyOfTheTargetAccount() {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         val jpy = foreignAccount("日圓", Currency.JPY, 0, "0.2150")
 
-        transactions.add(transfer(bank, usd, 100, rate = "0.000001", amountIn = 99_999_999_999))
-        transactions.add(transfer(bank, jpy, 100, rate = "0.000001", amountIn = 999_999_999))
-        transactions.add(transfer(usd, bank, 100, rate = "31.00", amountIn = 999_999_999))
-        transactions.add(transfer(bank, usd, 100, rate = "31.00", amountIn = 1))
+        transactions.add(transferWithRecalculatedRate(bank, usd, 999_999_999, amountIn = 99_999_999_999))
+        transactions.add(transferWithRecalculatedRate(bank, jpy, 999_999_999, amountIn = 999_999_999))
+        transactions.add(transferWithRecalculatedRate(usd, bank, 99_999_999_999, amountIn = 999_999_999))
+        transactions.add(transferWithRecalculatedRate(bank, usd, 100, amountIn = 1))
 
         assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rate = "1", amountIn = 100_000_000_000)) })
         assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, jpy, 100, rate = "1", amountIn = 1_000_000_000)) })
@@ -487,7 +606,7 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        transactions.add(transfer(usd, bank, 99_999_999_999, rate = "0.000001", amountIn = 1))
+        transactions.add(transfer(usd, bank, 99_999_999_999, rate = "0.000001", amountIn = 1_000))
         assertEquals(
             DomainError.AmountOutOfRange,
             errorOf { transactions.add(transfer(usd, bank, 100_000_000_000, rate = "1", amountIn = 1)) },
