@@ -96,6 +96,19 @@ class AmountParseTest {
     }
 
     @Test
+    fun aValueThatDoesNotFitInALongIsRefusedEvenWhenItsWrappedValueIsInsideTheRange() {
+        // The full Long range, so that only the overflow check can refuse these values.
+        val min = Long.MIN_VALUE
+        val max = Long.MAX_VALUE
+        // 92,233,720,368,547,758.08 is Long.MAX_VALUE + 1 smallest units; it wraps to Long.MIN_VALUE.
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("92,233,720,368,547,758.08", Currency.USD, min, max))
+        // 2^62 units of 100 wrap to 0.
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("4,611,686,018,427,387,904", Currency.USD, 0L, max))
+        // These units of 100 wrap to 84.
+        assertEquals(invalid(AmountProblem.OutOfRange), parseAmount("184,467,440,737,095,517", Currency.USD, min, max))
+    }
+
+    @Test
     fun blankTextIsBlank() {
         assertEquals(AmountParse.Blank, parse("", Currency.TWD))
         assertEquals(AmountParse.Blank, parse("  ,", Currency.USD))
