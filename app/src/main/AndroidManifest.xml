@@ -3,7 +3,8 @@
     <application
         android:name=".AccountingApplication"
         android:label="AccountingApp"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AccountingApp">
         <activity
             android:name=".MainActivity"
             android:exported="true"
