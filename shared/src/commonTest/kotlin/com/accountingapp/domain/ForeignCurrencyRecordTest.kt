@@ -38,7 +38,7 @@ class ForeignCurrencyRecordTest {
     private val salary = categories.add(CategoryType.INCOME, "薪資")
     private val day = CalendarDate(2026, 11, 21)
 
-    private fun rate(text: String) = ExchangeRate.parse(text)
+    private fun parseRate(text: String) = ExchangeRate.parse(text)
 
     private fun twdAccount(name: String, balance: Long = 0, minimum: Long? = null): Account =
         accounts.create(name, AccountType.CURRENT, balance, minimumBalance = minimum)
@@ -50,29 +50,29 @@ class ForeignCurrencyRecordTest {
         initialRate: String,
         minimum: Long? = null,
     ): Account = accounts.create(
-        name, AccountType.CURRENT, balance, minimumBalance = minimum, currency = currency, initialRate = rate(initialRate),
+        name, AccountType.CURRENT, balance, minimumBalance = minimum, currency = currency, initialRate = parseRate(initialRate),
     )
 
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 
-    private fun expense(account: Account, amount: Long, rate: String?, date: CalendarDate = day) = TransactionDraft(
-        TransactionType.EXPENSE, date, amount, account.id, categoryId = food.id, rate = rate?.let(::rate),
+    private fun expense(account: Account, amount: Long, rateText: String?, date: CalendarDate = day) = TransactionDraft(
+        TransactionType.EXPENSE, date, amount, account.id, categoryId = food.id, rate = rateText?.let(::parseRate),
     )
 
-    private fun income(account: Account, amount: Long, rate: String?, date: CalendarDate = day) = TransactionDraft(
-        TransactionType.INCOME, date, amount, account.id, categoryId = salary.id, rate = rate?.let(::rate),
+    private fun income(account: Account, amount: Long, rateText: String?, date: CalendarDate = day) = TransactionDraft(
+        TransactionType.INCOME, date, amount, account.id, categoryId = salary.id, rate = rateText?.let(::parseRate),
     )
 
-    private fun transfer(from: Account, to: Account, amount: Long, rate: String? = null, amountIn: Long? = null) =
+    private fun transfer(from: Account, to: Account, amount: Long, rateText: String? = null, amountIn: Long? = null) =
         TransactionDraft(
-            TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = rate?.let(::rate), amountIn = amountIn,
+            TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = rateText?.let(::parseRate), amountIn = amountIn,
         )
 
     /** A transfer whose amount in was edited: the rate is the TWD amount divided by the foreign amount. */
     private fun transferWithRecalculatedRate(from: Account, to: Account, amount: Long, amountIn: Long): TransactionDraft {
         val twdOut = from.currency == Currency.TWD
-        val rate = if (twdOut) TwdConversion.rateOf(amount, amountIn, to.currency) else TwdConversion.rateOf(amountIn, amount, from.currency)
-        return TransactionDraft(TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = rate, amountIn = amountIn)
+        val recalculated = if (twdOut) TwdConversion.rateOf(amount, amountIn, to.currency) else TwdConversion.rateOf(amountIn, amount, from.currency)
+        return TransactionDraft(TransactionType.TRANSFER, day, amount, from.id, toAccountId = to.id, rate = recalculated, amountIn = amountIn)
     }
 
     // ---- The example table of the TWD value of a foreign account ----
@@ -144,7 +144,7 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 100, "31.00")
         transactions.add(TransactionDraft(TransactionType.EXPENSE, day, 10, bank.id, categoryId = food.id))
 
-        assertEquals(rate("31.00"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("31.00"), balances.latestRateOf(usd.id))
         assertNull(balances.latestRateOf(bank.id))
     }
 
@@ -154,7 +154,7 @@ class ForeignCurrencyRecordTest {
         transactions.add(income(usd, 100, "33.00", CalendarDate(2026, 11, 20)))
         transactions.add(income(usd, 100, "30.00", CalendarDate(2026, 11, 1)))
 
-        assertEquals(rate("33.00"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("33.00"), balances.latestRateOf(usd.id))
     }
 
     @Test
@@ -162,13 +162,13 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         val first = transactions.add(income(usd, 100, "31.50"))
         val second = transactions.add(income(usd, 100, "31.80"))
-        assertEquals(rate("31.80"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("31.80"), balances.latestRateOf(usd.id))
 
         transactions.edit(first.id, income(usd, 100, "31.20"))
-        assertEquals(rate("31.20"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("31.20"), balances.latestRateOf(usd.id))
 
         transactions.edit(second.id, income(usd, 100, "31.90"))
-        assertEquals(rate("31.90"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("31.90"), balances.latestRateOf(usd.id))
     }
 
     @Test
@@ -177,7 +177,7 @@ class ForeignCurrencyRecordTest {
         transactions.add(income(usd, 100, "32.00", CalendarDate(2099, 1, 1)))
         transactions.add(income(usd, 100, "30.00", CalendarDate(2026, 11, 20)))
 
-        assertEquals(rate("32.00"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("32.00"), balances.latestRateOf(usd.id))
     }
 
     @Test
@@ -186,8 +186,8 @@ class ForeignCurrencyRecordTest {
         val eur = foreignAccount("歐元", Currency.EUR, 0, "35.00")
         transactions.add(income(eur, 100, "36.00"))
 
-        assertEquals(rate("31.00"), balances.latestRateOf(usd.id))
-        assertEquals(rate("36.00"), balances.latestRateOf(eur.id))
+        assertEquals(parseRate("31.00"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("36.00"), balances.latestRateOf(eur.id))
     }
 
     @Test
@@ -196,9 +196,9 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         transactions.add(income(usd, 100, "31.50", CalendarDate(2026, 11, 1)))
 
-        transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
 
-        assertEquals(rate("32.15"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("32.15"), balances.latestRateOf(usd.id))
         assertNull(balances.latestRateOf(bank.id))
     }
 
@@ -208,9 +208,9 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
         transactions.add(income(usd, 100, "31.50", CalendarDate(2026, 11, 1)))
 
-        transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 324))
+        transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 324))
 
-        assertEquals(rate("32.40"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("32.40"), balances.latestRateOf(usd.id))
     }
 
     @Test
@@ -221,7 +221,7 @@ class ForeignCurrencyRecordTest {
 
         transactions.delete(newest.id)
 
-        assertEquals(rate("31.50"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("31.50"), balances.latestRateOf(usd.id))
     }
 
     // ---- The second table of the calculation examples ----
@@ -236,9 +236,9 @@ class ForeignCurrencyRecordTest {
         assertEquals(965L, balances.twdValueOf(spend))
         assertEquals(10_000L to 47_000L, balances.balanceOf(bank.id) to balances.balanceOf(usd.id))
 
-        val amountIn = TwdConversion.fromTwd(3_215, Currency.USD, rate("32.15"))
+        val amountIn = TwdConversion.fromTwd(3_215, Currency.USD, parseRate("32.15"))
         assertEquals(10_000L, amountIn)
-        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = amountIn))
+        val moved = transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = amountIn))
         assertEquals(6_785L to 57_000L, balances.balanceOf(bank.id) to balances.balanceOf(usd.id))
 
         val recalculated = TwdConversion.rateOf(3_215, 9_950, Currency.USD)!!
@@ -282,7 +282,7 @@ class ForeignCurrencyRecordTest {
     fun aTransferHasNoTwdValue() {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
-        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        val moved = transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
 
         assertNull(balances.twdValueOf(moved))
     }
@@ -325,8 +325,8 @@ class ForeignCurrencyRecordTest {
 
         val edited = transactions.edit(added.id, expense(usd, 100, "32.123456"))
 
-        assertEquals(rate("31.50"), added.rate)
-        assertEquals(rate("32.123456"), edited.rate)
+        assertEquals(parseRate("31.50"), added.rate)
+        assertEquals(parseRate("32.123456"), edited.rate)
         assertEquals(edited, transactions.get(added.id))
     }
 
@@ -339,7 +339,7 @@ class ForeignCurrencyRecordTest {
         assertEquals(DomainError.RecordRateRequired, errorOf { transactions.edit(added.id, expense(usd, 100, null)) })
         val moved = transactions.edit(added.id, expense(usd, 100, "31.00"))
         assertEquals(usd.id, moved.accountId)
-        assertEquals(rate("31.00"), moved.rate)
+        assertEquals(parseRate("31.00"), moved.rate)
     }
 
     // ---- Amount limits by currency ----
@@ -392,7 +392,7 @@ class ForeignCurrencyRecordTest {
         assertEquals(DomainError.UnsupportedTransfer, errorOf { transactions.add(transfer(usd, jpy, 1_000)) })
         assertEquals(
             DomainError.UnsupportedTransfer,
-            errorOf { transactions.add(transfer(usd, jpy, 1_000, rate = "0.2150", amountIn = 4_651)) },
+            errorOf { transactions.add(transfer(usd, jpy, 1_000, rateText = "0.2150", amountIn = 4_651)) },
         )
         assertEquals(DomainError.UnsupportedTransfer, errorOf { transactions.add(transfer(jpy, usd, 1_000)) })
         assertEquals(emptyList(), transactionRepo.getAll())
@@ -418,9 +418,9 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 1_000)
         val cash = twdAccount("現金", 0)
 
-        assertEquals(DomainError.RecordRateNotAllowed, errorOf { transactions.add(transfer(first, second, 100, rate = "1.00")) })
+        assertEquals(DomainError.RecordRateNotAllowed, errorOf { transactions.add(transfer(first, second, 100, rateText = "1.00")) })
         assertEquals(DomainError.AmountInNotAllowed, errorOf { transactions.add(transfer(first, second, 100, amountIn = 100)) })
-        assertEquals(DomainError.RecordRateNotAllowed, errorOf { transactions.add(transfer(bank, cash, 100, rate = "1.00")) })
+        assertEquals(DomainError.RecordRateNotAllowed, errorOf { transactions.add(transfer(bank, cash, 100, rateText = "1.00")) })
         assertEquals(DomainError.AmountInNotAllowed, errorOf { transactions.add(transfer(bank, cash, 100, amountIn = 100)) })
     }
 
@@ -441,11 +441,11 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        val moved = transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
 
         assertEquals(3_215L, moved.amount)
         assertEquals(10_000L, moved.amountIn)
-        assertEquals(rate("32.15"), moved.rate)
+        assertEquals(parseRate("32.15"), moved.rate)
         assertEquals(6_785L, balances.balanceOf(bank.id))
         assertEquals(10_000L, balances.balanceOf(usd.id))
     }
@@ -455,7 +455,7 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
 
-        transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 324))
+        transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 324))
 
         assertEquals(9_000L, balances.balanceOf(usd.id))
         assertEquals(324L, balances.balanceOf(bank.id))
@@ -467,9 +467,9 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
         assertEquals(DomainError.RecordRateRequired, errorOf { transactions.add(transfer(bank, usd, 100, amountIn = 100)) })
-        assertEquals(DomainError.AmountInRequired, errorOf { transactions.add(transfer(bank, usd, 100, rate = "31.00")) })
+        assertEquals(DomainError.AmountInRequired, errorOf { transactions.add(transfer(bank, usd, 100, rateText = "31.00")) })
         assertEquals(DomainError.RecordRateRequired, errorOf { transactions.add(transfer(usd, bank, 100, amountIn = 100)) })
-        assertEquals(DomainError.AmountInRequired, errorOf { transactions.add(transfer(usd, bank, 100, rate = "31.00")) })
+        assertEquals(DomainError.AmountInRequired, errorOf { transactions.add(transfer(usd, bank, 100, rateText = "31.00")) })
     }
 
     // ---- The amount in must agree with the amount out and the rate ----
@@ -479,7 +479,7 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        val error = errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) }
+        val error = errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 50_000)) }
 
         assertEquals(DomainError.AmountInMismatch, error)
         assertEquals(emptyList(), transactionRepo.getAll())
@@ -493,9 +493,9 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
 
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 500)) })
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 323)) })
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 325)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 500)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 323)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 325)) })
         assertEquals(emptyList(), transactionRepo.getAll())
     }
 
@@ -505,9 +505,9 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         val jpy = foreignAccount("日圓", Currency.JPY, 0, "0.2150")
 
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 9_999)) })
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_001)) })
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, jpy, 1_000, rate = "0.2150", amountIn = 4_652)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 9_999)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_001)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, jpy, 1_000, rateText = "0.2150", amountIn = 4_652)) })
         assertEquals(emptyList(), transactionRepo.getAll())
     }
 
@@ -517,9 +517,9 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
         val jpy = foreignAccount("日圓", Currency.JPY, 0, "0.2150")
 
-        transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
-        transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 324))
-        transactions.add(transfer(bank, jpy, 1_000, rate = "0.2150", amountIn = 4_651))
+        transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
+        transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 324))
+        transactions.add(transfer(bank, jpy, 1_000, rateText = "0.2150", amountIn = 4_651))
 
         assertEquals(3, transactionRepo.getAll().size)
     }
@@ -548,8 +548,8 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 10_000, "31.00")
 
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 9_950)) })
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rate = "32.40", amountIn = 330)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 9_950)) })
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.add(transfer(usd, bank, 1_000, rateText = "32.40", amountIn = 330)) })
         assertEquals(emptyList(), transactionRepo.getAll())
     }
 
@@ -557,9 +557,9 @@ class ForeignCurrencyRecordTest {
     fun editingATransferToAnAmountInThatDisagreesIsRefusedAndKeepsTheStoredRecord() {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
-        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        val moved = transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
 
-        val error = errorOf { transactions.edit(moved.id, transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) }
+        val error = errorOf { transactions.edit(moved.id, transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 50_000)) }
 
         assertEquals(DomainError.AmountInMismatch, error)
         assertEquals(moved, transactions.get(moved.id))
@@ -571,8 +571,8 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.check(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 50_000)) })
-        transactions.check(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        assertEquals(DomainError.AmountInMismatch, errorOf { transactions.check(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 50_000)) })
+        transactions.check(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
     }
 
     @Test
@@ -580,8 +580,8 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 100_000_000_000)) })
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 0)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 100_000_000_000)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 0)) })
     }
 
     @Test
@@ -595,10 +595,10 @@ class ForeignCurrencyRecordTest {
         transactions.add(transferWithRecalculatedRate(usd, bank, 99_999_999_999, amountIn = 999_999_999))
         transactions.add(transferWithRecalculatedRate(bank, usd, 100, amountIn = 1))
 
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rate = "1", amountIn = 100_000_000_000)) })
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, jpy, 100, rate = "1", amountIn = 1_000_000_000)) })
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(usd, bank, 100, rate = "1", amountIn = 1_000_000_000)) })
-        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rate = "1", amountIn = 0)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rateText = "1", amountIn = 100_000_000_000)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, jpy, 100, rateText = "1", amountIn = 1_000_000_000)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(usd, bank, 100, rateText = "1", amountIn = 1_000_000_000)) })
+        assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rateText = "1", amountIn = 0)) })
     }
 
     @Test
@@ -606,14 +606,14 @@ class ForeignCurrencyRecordTest {
         val bank = twdAccount("活存", 0)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
 
-        transactions.add(transfer(usd, bank, 99_999_999_999, rate = "0.000001", amountIn = 1_000))
+        transactions.add(transfer(usd, bank, 99_999_999_999, rateText = "0.000001", amountIn = 1_000))
         assertEquals(
             DomainError.AmountOutOfRange,
-            errorOf { transactions.add(transfer(usd, bank, 100_000_000_000, rate = "1", amountIn = 1)) },
+            errorOf { transactions.add(transfer(usd, bank, 100_000_000_000, rateText = "1", amountIn = 1)) },
         )
         assertEquals(
             DomainError.AmountOutOfRange,
-            errorOf { transactions.add(transfer(bank, usd, 1_000_000_000, rate = "1", amountIn = 1)) },
+            errorOf { transactions.add(transfer(bank, usd, 1_000_000_000, rateText = "1", amountIn = 1)) },
         )
     }
 
@@ -621,9 +621,9 @@ class ForeignCurrencyRecordTest {
     fun editingATransferChangesBothSidesAndKeepsTheTypeRule() {
         val bank = twdAccount("活存", 10_000)
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
-        val moved = transactions.add(transfer(bank, usd, 3_215, rate = "32.15", amountIn = 10_000))
+        val moved = transactions.add(transfer(bank, usd, 3_215, rateText = "32.15", amountIn = 10_000))
 
-        val edited = transactions.edit(moved.id, transfer(bank, usd, 3_000, rate = "32.00", amountIn = 9_375))
+        val edited = transactions.edit(moved.id, transfer(bank, usd, 3_000, rateText = "32.00", amountIn = 9_375))
 
         assertEquals(7_000L, balances.balanceOf(bank.id))
         assertEquals(9_375L, balances.balanceOf(usd.id))
@@ -704,7 +704,7 @@ class ForeignCurrencyRecordTest {
     @Test
     fun theUsdRowOfTheMinimumBalanceExampleIsABreachAndComparesInUsd() {
         val usd = foreignAccount("美元", Currency.USD, 5_000, "32.00", minimum = 1_000)
-        val spend = Transaction("new", TransactionType.EXPENSE, day, 4_001, usd.id, categoryId = food.id, createdOrder = 1, rate = rate("32.00"))
+        val spend = Transaction("new", TransactionType.EXPENSE, day, 4_001, usd.id, categoryId = food.id, createdOrder = 1, rate = parseRate("32.00"))
 
         val breaches = balances.minimumBalanceBreaches(null, spend)
 
@@ -715,7 +715,7 @@ class ForeignCurrencyRecordTest {
     @Test
     fun anExpenseThatLeavesExactlyTheUsdMinimumIsNoBreach() {
         val usd = foreignAccount("美元", Currency.USD, 5_000, "32.00", minimum = 1_000)
-        val spend = Transaction("new", TransactionType.EXPENSE, day, 4_000, usd.id, categoryId = food.id, createdOrder = 1, rate = rate("32.00"))
+        val spend = Transaction("new", TransactionType.EXPENSE, day, 4_000, usd.id, categoryId = food.id, createdOrder = 1, rate = parseRate("32.00"))
 
         assertEquals(emptyList(), balances.minimumBalanceBreaches(null, spend))
     }
@@ -735,7 +735,7 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 5_000, "32.00", minimum = 1_000)
         val moved = Transaction(
             "new", TransactionType.TRANSFER, day, 4_500, usd.id, toAccountId = bank.id, createdOrder = 1,
-            rate = rate("32.00"), amountIn = 1_440,
+            rate = parseRate("32.00"), amountIn = 1_440,
         )
 
         val breaches = balances.minimumBalanceBreaches(null, moved)
@@ -750,7 +750,7 @@ class ForeignCurrencyRecordTest {
         val usd = foreignAccount("美元", Currency.USD, 0, "32.00", minimum = 1_000)
         val moved = Transaction(
             "new", TransactionType.TRANSFER, day, 3_200, bank.id, toAccountId = usd.id, createdOrder = 1,
-            rate = rate("32.00"), amountIn = 10_000,
+            rate = parseRate("32.00"), amountIn = 10_000,
         )
 
         val breaches = balances.minimumBalanceBreaches(null, moved)
