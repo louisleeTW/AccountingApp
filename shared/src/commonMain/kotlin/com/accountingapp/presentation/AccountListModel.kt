@@ -7,10 +7,11 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.MoneyFormat
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
-object MoneyFormat {
-    fun twd(amount: Long): String = com.accountingapp.domain.money.MoneyFormat.format(amount, Currency.TWD)
+object TwdFormat {
+    fun twd(amount: Long): String = MoneyFormat.format(amount, Currency.TWD)
 }
 
 /** The result of one user action: a message to show as success or as error. */
@@ -86,7 +87,7 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 id = it.id,
                 name = it.name,
                 typeLabel = typeLabel,
-                balanceText = MoneyFormat.twd(balance),
+                balanceText = TwdFormat.twd(balance),
                 detailText = detail,
                 archived = it.archived,
                 summaryText = listOfNotNull(
@@ -97,7 +98,7 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
             )
         }
-        return AccountListState(rows, MoneyFormat.twd(balances.totalAssets()))
+        return AccountListState(rows, TwdFormat.twd(balances.totalAssets()))
     }
 
     fun archive(id: String): ActionOutcome = run(id, "封存", "封存成功，此帳戶(%s)已封存。", "封存失敗，此帳戶(%s)已封存。") {

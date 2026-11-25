@@ -12,7 +12,7 @@ class MoneyFormatTest {
     }
 
     @Test
-    fun negativeTwdAmountPutsTheMinusSignBeforeTheSign() {
+    fun negativeTwdAmountPutsTheMinusSignBeforeTheNtDollarSign() {
         assertEquals("-NT$ 1,200", MoneyFormat.format(-1_200, Currency.TWD))
     }
 

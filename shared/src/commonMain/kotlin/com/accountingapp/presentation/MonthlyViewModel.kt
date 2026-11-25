@@ -70,7 +70,7 @@ class MonthlyViewModel(
         if (totals.rows.isEmpty()) emptyList()
         else totals.rows.map { TotalRow(it.category.name, grouped(it.amount)) } + TotalRow("合計", grouped(totals.total))
 
-    private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
+    private fun grouped(amount: Long) = TwdFormat.twd(amount).removePrefix("NT$ ")
 }
 
 /** One account of the home page. [belowMinimum] is true when its balance is below its minimum balance. */

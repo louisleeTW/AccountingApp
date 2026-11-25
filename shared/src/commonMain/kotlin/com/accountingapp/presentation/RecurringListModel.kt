@@ -351,7 +351,7 @@ class RecurringListModel(
                 TransactionType.INCOME -> "收入"
                 TransactionType.TRANSFER -> "轉帳"
             },
-            amountText = MoneyFormat.twd(rule.amount).removePrefix("NT$ "),
+            amountText = TwdFormat.twd(rule.amount).removePrefix("NT$ "),
             accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" } ?: account,
             categoryText = rule.categoryId?.let(::categoryName) ?: "-",
             periodText = when (rule.period) {

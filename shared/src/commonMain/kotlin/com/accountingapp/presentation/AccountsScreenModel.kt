@@ -92,6 +92,6 @@ class AccountsScreenModel(private val service: AccountService) {
             AccountType.CASH -> "隨身現金"
         }
 
-        fun formatAmount(amount: Long): String = MoneyFormat.twd(amount).replace("NT$ ", "")
+        fun formatAmount(amount: Long): String = TwdFormat.twd(amount).replace("NT$ ", "")
     }
 }

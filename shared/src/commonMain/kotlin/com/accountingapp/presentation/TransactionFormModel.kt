@@ -169,8 +169,8 @@ class TransactionFormModel(
         return balances.minimumBalanceBreaches(original, replacement).map {
             MinimumBalanceLine(
                 accountName = it.account.name,
-                balanceText = "儲存後餘額 ${MoneyFormat.twd(it.balanceAfter)}",
-                minimumText = "存款下限 ${MoneyFormat.twd(requireNotNull(it.account.minimumBalance))}",
+                balanceText = "儲存後餘額 ${TwdFormat.twd(it.balanceAfter)}",
+                minimumText = "存款下限 ${TwdFormat.twd(requireNotNull(it.account.minimumBalance))}",
             )
         }
     }
