@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -157,6 +158,37 @@ abstract class TransactionRepositoryContract {
         assertEquals(expense, repository.get("transaction-1"))
         assertEquals(transfer, repository.get("transaction-2"))
         assertEquals(listOf(expense, transfer), repository.getAll())
+    }
+
+    @Test
+    fun theRateTheAmountInAndTheSaveTimeReadBack() {
+        val repository = newRepository()
+        val foreignExpense = expense.copy(rate = ExchangeRate.parse("32.15"), savedAt = 1_764_000_000_123)
+        val crossCurrencyTransfer = transfer.copy(
+            amount = 3_215, rate = ExchangeRate.parse("32.311558"), amountIn = 9_950, savedAt = 1_764_000_000_456,
+        )
+
+        repository.save(foreignExpense)
+        repository.save(crossCurrencyTransfer)
+
+        assertEquals(32_150_000L, repository.get("transaction-1")!!.rate!!.micros)
+        assertEquals(foreignExpense, repository.get("transaction-1"))
+        assertEquals(crossCurrencyTransfer, repository.get("transaction-2"))
+        assertEquals(9_950L, repository.get("transaction-2")!!.amountIn)
+        assertEquals(1_764_000_000_456L, repository.get("transaction-2")!!.savedAt)
+    }
+
+    @Test
+    fun savingAgainReplacesTheRateTheAmountInAndTheSaveTime() {
+        val repository = newRepository()
+        repository.save(transfer.copy(rate = ExchangeRate.parse("32.15"), amountIn = 100, savedAt = 5))
+
+        repository.save(transfer.copy(rate = ExchangeRate.parse("31"), amountIn = 90, savedAt = 9))
+
+        val read = repository.get("transaction-2")!!
+        assertEquals(31_000_000L, read.rate!!.micros)
+        assertEquals(90L, read.amountIn)
+        assertEquals(9L, read.savedAt)
     }
 
     @Test

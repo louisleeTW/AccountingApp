@@ -1,25 +1,33 @@
 package com.accountingapp.domain.transaction
 
-import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.SequentialIds
+import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.AmountLimits
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.TwdConversion
+import kotlin.time.Clock
 
-/** Adds, edits, and deletes records. Balances are not checked; they can go negative. */
+/**
+ * Adds, edits, and deletes records. Balances are not checked; they can go negative.
+ * [clock] gives the save time in milliseconds; each save gets a time later than every stored one, also when the clock stands still or goes back.
+ */
 class TransactionService(
     private val repository: TransactionRepository,
     private val accounts: AccountRepository,
     private val categories: CategoryRepository,
     private val newId: () -> String = SequentialIds("transaction") { repository.getAll().map { it.id } },
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
-        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder())
+        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
         repository.save(transaction)
         return transaction
     }
@@ -29,7 +37,9 @@ class TransactionService(
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
-        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder, recurring = original.recurring)
+        val transaction = draft.toTransaction(
+            id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
+        )
         repository.save(transaction)
         return transaction
     }
@@ -40,8 +50,9 @@ class TransactionService(
      */
     fun prepareRecurring(drafts: List<TransactionDraft>): List<Transaction> {
         val firstOrder = nextCreatedOrder()
+        val firstSavedAt = nextSavedAt()
         return drafts.mapIndexed { index, draft ->
-            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true)
+            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
         }
     }
 
@@ -60,12 +71,15 @@ class TransactionService(
 
     private fun nextCreatedOrder(): Long = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
 
+    private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
+
     private fun validate(draft: TransactionDraft, original: Transaction?) {
         validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId)
     }
 
     private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?) {
-        if (draft.amount !in 1..Amounts.MAX_INPUT) fail(DomainError.AmountOutOfRange)
+        val source = draft.accountId?.let(accounts::get)
+        if (draft.amount !in 1..AmountLimits.maxInput(source?.currency ?: Currency.TWD)) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
         checkAccount(draft.accountId, originalAccounts)
         when (draft.type) {
@@ -73,10 +87,41 @@ class TransactionService(
                 checkAccount(draft.toAccountId, originalAccounts)
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
+                checkTransferCurrencies(draft, requireNotNull(source), requireNotNull(accounts.get(requireNotNull(draft.toAccountId))))
             }
-            TransactionType.EXPENSE -> checkCategory(draft.categoryId, CategoryType.EXPENSE, originalCategoryId)
-            TransactionType.INCOME -> checkCategory(draft.categoryId, CategoryType.INCOME, originalCategoryId)
+            TransactionType.EXPENSE, TransactionType.INCOME -> {
+                val expected = if (draft.type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME
+                checkCategory(draft.categoryId, expected, originalCategoryId)
+                checkExpenseOrIncomeCurrency(draft, requireNotNull(source))
+            }
         }
+    }
+
+    /** A foreign account needs a rate, a TWD account takes none, and neither takes an amount in. */
+    private fun checkExpenseOrIncomeCurrency(draft: TransactionDraft, account: Account) {
+        if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
+        if (account.currency == Currency.TWD) {
+            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+        } else {
+            val rate = draft.rate ?: fail(DomainError.RecordRateRequired)
+            TwdConversion.toTwd(draft.amount, account.currency, rate)
+        }
+    }
+
+    /**
+     * Two accounts of one currency: one amount, no rate. A TWD account and a foreign account: the rate and the amount
+     * in of the target currency. Two different foreign currencies: not supported.
+     */
+    private fun checkTransferCurrencies(draft: TransactionDraft, from: Account, to: Account) {
+        if (from.currency == to.currency) {
+            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+            if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
+            return
+        }
+        if (from.currency != Currency.TWD && to.currency != Currency.TWD) fail(DomainError.UnsupportedTransfer)
+        if (draft.rate == null) fail(DomainError.RecordRateRequired)
+        val amountIn = draft.amountIn ?: fail(DomainError.AmountInRequired)
+        if (amountIn !in 1..AmountLimits.maxInput(to.currency)) fail(DomainError.AmountInOutOfRange)
     }
 
     private fun checkAccount(accountId: String?, allowedArchived: Set<String>) {
@@ -98,7 +143,7 @@ class TransactionService(
 }
 
 /** The record that a draft makes: the target account only for a transfer, the category only for the other types. */
-internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false) = Transaction(
+internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false, savedAt: Long = 0) = Transaction(
     id = id,
     type = type,
     date = date,
@@ -109,4 +154,7 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     note = note,
     createdOrder = createdOrder,
     recurring = recurring,
+    rate = rate,
+    amountIn = amountIn.takeIf { type == TransactionType.TRANSFER },
+    savedAt = savedAt,
 )

@@ -1,0 +1,144 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionService
+import com.accountingapp.domain.transaction.TransactionType
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The account list rows of foreign accounts: the balance in the account currency, the TWD value, the warning, the total. */
+class AccountListCurrencyTest {
+    private val accountRepo = InMemoryAccountRepository()
+    private val categoryRepo = InMemoryCategoryRepository()
+    private val transactionRepo = InMemoryTransactionRepository()
+    private val accounts = AccountService(accountRepo)
+    private val categories = CategoryService(categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 1L })
+    private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
+    private val food = categories.add(CategoryType.EXPENSE, "餐飲")
+
+    private fun foreign(name: String, currency: Currency, balance: Long, rate: String, minimum: Long? = null): Account =
+        accounts.create(name, AccountType.CURRENT, balance, minimumBalance = minimum, currency = currency, initialRate = ExchangeRate.parse(rate))
+
+    private fun row(name: String, showArchived: Boolean = false) = model.load(showArchived).rows.first { it.name == name }
+
+    @Test
+    fun aNegativeUsdAccountShowsItsBalanceInUsdAndItsTwdValueOnASecondLine() {
+        foreign("美元", Currency.USD, -120_000, "32.00")
+
+        val usd = row("美元")
+
+        assertEquals("-USD 1,200.00", usd.balanceText)
+        assertEquals("約 -NT$ 38,400", usd.twdValueText)
+    }
+
+    @Test
+    fun aPositiveForeignAccountShowsApproximatelyWithoutASign() {
+        foreign("美元", Currency.USD, 10_000, "31.00")
+
+        assertEquals("USD 100.00", row("美元").balanceText)
+        assertEquals("約 NT$ 3,100", row("美元").twdValueText)
+    }
+
+    @Test
+    fun anIntegerForeignCurrencyShowsNoDecimalsAndRoundsTheValue() {
+        foreign("日圓", Currency.JPY, 12_000, "0.2150")
+        foreign("韓元", Currency.KRW, -2_500, "0.2150")
+
+        assertEquals("JPY 12,000", row("日圓").balanceText)
+        assertEquals("約 NT$ 2,580", row("日圓").twdValueText)
+        assertEquals("-KRW 2,500", row("韓元").balanceText)
+        assertEquals("約 -NT$ 538", row("韓元").twdValueText)
+    }
+
+    @Test
+    fun aValueThatRoundsToZeroIsShownWithoutASign() {
+        foreign("日圓", Currency.JPY, -2, "0.2")
+
+        assertEquals("約 NT$ 0", row("日圓").twdValueText)
+    }
+
+    @Test
+    fun aTwdAccountShowsItsBalanceAndNoSecondLine() {
+        accounts.create("活存", AccountType.CURRENT, -1_200)
+
+        val twd = row("活存")
+
+        assertEquals("-NT$ 1,200", twd.balanceText)
+        assertNull(twd.twdValueText)
+    }
+
+    @Test
+    fun theSecondLineUsesTheLatestRateOfTheRecordsOfTheAccount() {
+        val usd = foreign("美元", Currency.USD, 10_000, "31.00")
+        transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 2_000, usd.id, categoryId = food.id,
+                rate = ExchangeRate.parse("31.50"),
+            ),
+        )
+
+        assertEquals("USD 80.00", row("美元").balanceText)
+        assertEquals("約 NT$ 2,520", row("美元").twdValueText)
+    }
+
+    @Test
+    fun theTotalAddsTwdBalancesAndTheTwdValuesOfTheShownForeignAccounts() {
+        accounts.create("活存", AccountType.CURRENT, 10_000)
+        foreign("美元", Currency.USD, 10_000, "31.00")
+        val hidden = foreign("歐元", Currency.EUR, 10_000, "35.00")
+        accounts.archive(hidden.id)
+
+        assertEquals("NT$ 13,100", model.load(showArchived = false).totalText)
+        assertEquals("NT$ 13,100", model.load(showArchived = true).totalText)
+    }
+
+    @Test
+    fun anArchivedForeignAccountIsListedWithItsValueButNotCountedInTheTotal() {
+        val usd = foreign("美元", Currency.USD, 10_000, "31.00")
+        accounts.archive(usd.id)
+
+        val state = model.load(showArchived = true)
+
+        assertEquals("約 NT$ 3,100", state.rows.single().twdValueText)
+        assertEquals("NT$ 0", state.totalText)
+    }
+
+    @Test
+    fun theWarningComparesTheBalanceWithTheMinimumInTheAccountCurrency() {
+        foreign("美元低", Currency.USD, 999, "32.00", minimum = 1_000)
+        foreign("美元等", Currency.USD, 1_000, "32.00", minimum = 1_000)
+        foreign("日圓低", Currency.JPY, 99, "0.2", minimum = 100)
+
+        assertTrue(row("美元低").belowMinimum)
+        assertFalse(row("美元等").belowMinimum)
+        assertTrue(row("日圓低").belowMinimum)
+    }
+
+    @Test
+    fun aTwdValueOutOfRangeFailsTheLoadWithADefinedErrorInsteadOfAWrappedValue() {
+        foreign("美元", Currency.USD, 99_999_999_999, "9000000000000")
+
+        val error = assertFailsWith<DomainException> { model.load(showArchived = false) }
+
+        assertEquals(DomainError.TwdValueOutOfRange, error.error)
+    }
+}

@@ -13,6 +13,24 @@ sealed class DomainError {
     data object InitialRateRequired : DomainError()
     data object InitialRateNotPositive : DomainError()
     data object InitialRateTooManyDecimals : DomainError()
+
+    /** A foreign expense or income, or a transfer between a TWD and a foreign account, has no rate. */
+    data object RecordRateRequired : DomainError()
+
+    /** A TWD expense or income, or a transfer between two accounts of one currency, carries a rate. */
+    data object RecordRateNotAllowed : DomainError()
+    data object AmountInRequired : DomainError()
+    data object AmountInNotAllowed : DomainError()
+    data object AmountInOutOfRange : DomainError()
+
+    /** A transfer between two different foreign currencies. */
+    data object UnsupportedTransfer : DomainError()
+
+    /** An amount or a balance times its rate, or a sum of such values, does not fit in a 64-bit integer. */
+    data object TwdValueOutOfRange : DomainError()
+
+    /** A TWD amount is too large to convert to a foreign amount or to a rate in a 64-bit integer. */
+    data object ConversionOutOfRange : DomainError()
     data object AccountNotFound : DomainError()
     data object AccountArchived : DomainError()
     data object AccountNotArchived : DomainError()

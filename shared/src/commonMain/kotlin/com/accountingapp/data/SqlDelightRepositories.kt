@@ -133,6 +133,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 note = transaction.note,
                 created_order = transaction.createdOrder,
                 recurring = transaction.recurring.toLong(),
+                rate = transaction.rate?.micros,
+                amount_in = transaction.amountIn,
+                saved_at = transaction.savedAt,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -145,6 +148,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 note = transaction.note,
                 created_order = transaction.createdOrder,
                 recurring = transaction.recurring.toLong(),
+                rate = transaction.rate?.micros,
+                amount_in = transaction.amountIn,
+                saved_at = transaction.savedAt,
             )
         }
     }
@@ -164,6 +170,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         note = note,
         createdOrder = created_order,
         recurring = recurring != 0L,
+        rate = rate?.let(ExchangeRate::ofMicros),
+        amountIn = amount_in,
+        savedAt = saved_at,
     )
 }
 

@@ -12,6 +12,9 @@ import com.accountingapp.domain.money.MoneyFormat
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
 object TwdFormat {
     fun twd(amount: Long): String = MoneyFormat.format(amount, Currency.TWD)
+
+    /** The TWD value of a foreign account: `約 NT$ 3,100`, and `約 -NT$ 1,200` for a negative value. */
+    fun approximately(amount: Long): String = "約 ${twd(amount)}"
 }
 
 /** The result of one user action: a message to show as success or as error. */
@@ -29,6 +32,7 @@ data class AccountRow(
     val id: String,
     val name: String,
     val typeLabel: String,
+    /** The balance in the currency of the account: `NT$ 1,200`, `-USD 1,200.00`, `JPY 12,000`. */
     val balanceText: String,
     /** Maturity date and rate of a fixed deposit, or `-`. */
     val detailText: String,
@@ -37,6 +41,8 @@ data class AccountRow(
     val summaryText: String = typeLabel,
     /** The balance is below the minimum balance. Archived accounts show it too. */
     val belowMinimum: Boolean = false,
+    /** The second line of a foreign account: `約 NT$ 3,100`. Null for a TWD account, which shows no second line. */
+    val twdValueText: String? = null,
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) BELOW_MINIMUM_HINT else null
@@ -82,12 +88,13 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 AccountType.FIXED_DEPOSIT -> "定存"
                 AccountType.CASH -> "隨身現金"
             }
-            val balance = balances.balanceOf(it.id)
+            val shown = balances.accountBalanceOf(it.id)
+            val balance = shown.balance
             AccountRow(
                 id = it.id,
                 name = it.name,
                 typeLabel = typeLabel,
-                balanceText = TwdFormat.twd(balance),
+                balanceText = MoneyFormat.format(balance, it.currency),
                 detailText = detail,
                 archived = it.archived,
                 summaryText = listOfNotNull(
@@ -96,6 +103,7 @@ class AccountListModel(private val accounts: AccountService, private val balance
                     it.interestRate?.let { rate -> "利率 $rate%" },
                 ).joinToString(" · "),
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
+                twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
             )
         }
         return AccountListState(rows, TwdFormat.twd(balances.totalAssets()))

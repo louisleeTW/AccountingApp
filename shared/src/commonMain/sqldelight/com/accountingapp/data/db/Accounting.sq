@@ -32,7 +32,10 @@ CREATE TABLE record (
     category_id TEXT,
     note TEXT NOT NULL,
     created_order INTEGER NOT NULL,
-    recurring INTEGER NOT NULL DEFAULT 0
+    recurring INTEGER NOT NULL DEFAULT 0,
+    rate INTEGER,
+    amount_in INTEGER,
+    saved_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE budget (
@@ -97,13 +100,14 @@ selectAllRecords:
 SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
-INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
+    rate, amount_in, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
-    recurring = :recurring
+    recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at
 WHERE id = :id;
 
 deleteRecord:

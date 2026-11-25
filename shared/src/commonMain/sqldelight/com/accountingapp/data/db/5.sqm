@@ -1,0 +1,7 @@
+-- Stage 3: a record keeps the rate it used (millionths of TWD per unit of the foreign currency), the amount that the
+-- target account gets in a transfer between a TWD and a foreign account (smallest unit of the target currency), and the
+-- time of its last save (milliseconds; 0 for a record that exists before the upgrade). Existing records have no rate
+-- and no amount in, so every stage-2 record keeps its meaning.
+ALTER TABLE record ADD COLUMN rate INTEGER;
+ALTER TABLE record ADD COLUMN amount_in INTEGER;
+ALTER TABLE record ADD COLUMN saved_at INTEGER NOT NULL DEFAULT 0;
