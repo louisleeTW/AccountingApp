@@ -1,7 +1,11 @@
 package com.accountingapp.domain.money
 
+import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InMemoryAccountRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class MoneyFormatTest {
     @Test
@@ -44,5 +48,33 @@ class MoneyFormatTest {
         assertEquals("100.00", MoneyFormat.plain(10_000, Currency.USD))
         assertEquals("-0.05", MoneyFormat.plain(-5, Currency.USD))
         assertEquals("1234.56", MoneyFormat.plain(123_456, Currency.EUR))
+    }
+
+    private fun usd(text: String): Long =
+        assertIs<AmountParse.Value>(parseAmount(text, Currency.USD, Long.MIN_VALUE, Long.MAX_VALUE)).minor
+
+    @Test
+    fun sumsOfDecimalAmountsStayExactAndFormatWithTwoDecimals() {
+        val tenCentsAndTwentyCents = usd("0.10") + usd("0.20")
+        val largeAndOneCent = usd("1234567.89") + usd("0.01")
+
+        assertEquals("USD 0.30", MoneyFormat.format(tenCentsAndTwentyCents, Currency.USD))
+        assertEquals("USD 1,234,567.90", MoneyFormat.format(largeAndOneCent, Currency.USD))
+        assertEquals(usd("0.30"), tenCentsAndTwentyCents)
+    }
+
+    @Test
+    fun aStoredUsdBalanceOfTheLargestInputReadsBackExactlyAndFormatsWithGrouping() {
+        val service = AccountService(InMemoryAccountRepository())
+        val balance = usd("999999999.99")
+
+        val created = service.create(
+            "Big USD", AccountType.CURRENT, balance, currency = Currency.USD, initialRate = ExchangeRate.parse("31"),
+        )
+
+        val read = service.get(created.id)!!
+        assertEquals(99_999_999_999L, read.initialBalance)
+        assertEquals("USD 999,999,999.99", MoneyFormat.format(read.initialBalance, read.currency))
+        assertEquals("999999999.99", MoneyFormat.plain(read.initialBalance, read.currency))
     }
 }

@@ -48,6 +48,15 @@ val accountCurrencyOptions: List<Currency> = Currency.entries
 
 fun currencyOptionLabel(currency: Currency): String = if (currency == Currency.TWD) "TWD（新台幣）" else currency.name
 
+/** The type options are enabled only when adding: the type cannot change after the account exists. */
+fun accountTypeEnabled(isEdit: Boolean): Boolean = !isEdit
+
+/** The title of the disabled type options on edit; null when adding. */
+fun accountTypeDisabledTitle(isEdit: Boolean): String? = "建立後不可更改類型".takeIf { isEdit }
+
+/** The currency dropdown is enabled only when adding: the currency cannot change after the account exists. */
+fun accountCurrencyEnabled(isEdit: Boolean): Boolean = !isEdit
+
 /** The title of the disabled currency dropdown on edit; null when adding. */
 fun accountCurrencyDisabledTitle(isEdit: Boolean): String? = "建立後不可更改幣別".takeIf { isEdit }
 

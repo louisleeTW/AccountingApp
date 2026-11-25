@@ -1,8 +1,10 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import kotlin.test.Test
@@ -43,6 +45,35 @@ class AccountCurrencyFormTest {
     }
 
     @Test
+    fun aNewEmptyFormStartsWithBalanceZeroAndNoVisibleRateFieldForTwd() {
+        val form = AddAccountForm()
+
+        assertEquals("0", form.balanceText)
+        assertEquals(Currency.TWD, form.currency)
+        assertFalse(form.showsInitialRate)
+    }
+
+    @Test
+    fun eachOfTheTenForeignCurrenciesShowsAnEmptyRateFieldAndTwdHidesItAgain() {
+        val foreign = listOf(
+            Currency.USD, Currency.JPY, Currency.EUR, Currency.CNY, Currency.HKD,
+            Currency.KRW, Currency.GBP, Currency.AUD, Currency.SGD, Currency.THB,
+        )
+        var current = AddAccountForm()
+
+        for (currency in foreign) {
+            current = current.withCurrency(currency)
+            assertTrue(current.showsInitialRate, "rate field of $currency")
+            assertEquals("", current.initialRateText, "rate value of $currency")
+        }
+        current = current.withCurrency(Currency.TWD)
+
+        assertFalse(current.showsInitialRate)
+        assertEquals("", current.initialRateText)
+        assertEquals(foreign, accountCurrencyOptions.filter { it != Currency.TWD })
+    }
+
+    @Test
     fun theInitialRateFieldShowsOnlyForAForeignCurrency() {
         assertFalse(form(Currency.TWD).showsInitialRate)
         assertTrue(form(Currency.USD).showsInitialRate)
@@ -52,6 +83,18 @@ class AccountCurrencyFormTest {
     @Test
     fun theCurrencyDropdownTitleShowsOnlyOnEdit() {
         assertEquals("建立後不可更改幣別", accountCurrencyDisabledTitle(isEdit = true))
+        assertNull(accountCurrencyDisabledTitle(isEdit = false))
+    }
+
+    @Test
+    fun theTypeAndCurrencyFieldsAreDisabledWithTheirTitlesOnEditAndEnabledWhenAdding() {
+        assertFalse(accountTypeEnabled(isEdit = true))
+        assertEquals("建立後不可更改類型", accountTypeDisabledTitle(isEdit = true))
+        assertFalse(accountCurrencyEnabled(isEdit = true))
+        assertEquals("建立後不可更改幣別", accountCurrencyDisabledTitle(isEdit = true))
+        assertTrue(accountTypeEnabled(isEdit = false))
+        assertNull(accountTypeDisabledTitle(isEdit = false))
+        assertTrue(accountCurrencyEnabled(isEdit = false))
         assertNull(accountCurrencyDisabledTitle(isEdit = false))
     }
 
@@ -139,6 +182,26 @@ class AccountCurrencyFormTest {
         assertEquals("初始匯率至多六位小數。", AddAccountError.InitialRateTooManyDecimals.message)
         assertEquals(AddAccountField.InitialRate, AddAccountError.InitialRateNotPositive.field)
         assertEquals(AddAccountField.InitialRate, AddAccountError.InitialRateTooManyDecimals.field)
+    }
+
+    @Test
+    fun anInitialRateMessageDisablesTheSaveAndAValidRateEnablesItForUsdAndJpy() {
+        val cases = listOf(Currency.USD to "10.00", Currency.JPY to "10")
+        for ((currency, balance) in cases) {
+            for (rate in listOf("0", "0.000000", "-31")) {
+                val validation = form(currency, balance, rate).validate()
+                assertEquals(AddAccountError.InitialRateNotPositive, validation.initialRateError, "$currency $rate")
+                assertFalse(validation.canSave, "$currency $rate")
+            }
+            for (rate in listOf("31.1234567", "0.0000001")) {
+                val validation = form(currency, balance, rate).validate()
+                assertEquals(AddAccountError.InitialRateTooManyDecimals, validation.initialRateError, "$currency $rate")
+                assertFalse(validation.canSave, "$currency $rate")
+            }
+            val valid = form(currency, balance, "31.5").validate()
+            assertNull(valid.initialRateError, "$currency 31.5")
+            assertTrue(valid.canSave, "$currency 31.5")
+        }
     }
 
     @Test
@@ -306,6 +369,74 @@ class AccountCurrencyFormTest {
         assertEquals(Currency.USD, saved.currency)
         assertEquals(25_075L, saved.initialBalance)
         assertEquals(ExchangeRate.parse("30.5"), saved.initialRate)
+    }
+
+    @Test
+    fun editOfAUsdFixedDepositLoadsItsValuesAndKeepsTheTypeCurrencyAndRateAfterASaveWithOtherValues() {
+        val created = service.create(
+            "Edit USD", AccountType.FIXED_DEPOSIT, 10_000,
+            maturityDate = CalendarDate(2027, 12, 31), interestRate = InterestRate.parse("1.5"),
+            currency = Currency.USD, initialRate = ExchangeRate.parse("31.00"),
+        )
+
+        val loaded = assertIs<AccountEditLoad.Form>(model.loadForEdit(created.id)).form
+        assertEquals(Currency.USD, loaded.currency)
+        assertEquals(AccountType.FIXED_DEPOSIT, loaded.type)
+        assertEquals("100.00", loaded.balanceText)
+        assertEquals("31.00", loaded.initialRateText)
+        val outcome = model.update(
+            created.id,
+            loaded.copy(type = AccountType.CURRENT, currency = Currency.JPY, initialRateText = "31.00"),
+        )
+
+        assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(Edit USD)已更新。"), outcome)
+        val saved = service.get(created.id)!!
+        assertEquals(AccountType.FIXED_DEPOSIT, saved.type)
+        assertEquals(Currency.USD, saved.currency)
+        assertEquals(10_000L, saved.initialBalance)
+        assertEquals("31.00", saved.initialRate.toString())
+    }
+
+    // ---- every account type takes a foreign currency ----
+
+    @Test
+    fun everyAccountTypeSavesWithAForeignCurrencyAndReadsBackWithItsValues() {
+        val current = AddAccountForm(
+            name = "Cur EUR", type = AccountType.CURRENT, balanceText = "10.50",
+            currency = Currency.EUR, initialRateText = "34.5",
+        )
+        val fixed = AddAccountForm(
+            name = "Fix JPY", type = AccountType.FIXED_DEPOSIT, balanceText = "100000",
+            maturityDate = CalendarDate(2027, 12, 31), interestRateText = "1.5",
+            currency = Currency.JPY, initialRateText = "0.215",
+        )
+        val cash = AddAccountForm(
+            name = "Cash KRW", type = AccountType.CASH, balanceText = "50000",
+            currency = Currency.KRW, initialRateText = "0.0235",
+        )
+
+        val outcomes = listOf(current, fixed, cash).map { model.create(it) }
+
+        assertEquals(
+            listOf(
+                AccountSaveOutcome.Saved("新增成功，帳戶(Cur EUR)已建立。"),
+                AccountSaveOutcome.Saved("新增成功，帳戶(Fix JPY)已建立。"),
+                AccountSaveOutcome.Saved("新增成功，帳戶(Cash KRW)已建立。"),
+            ),
+            outcomes,
+        )
+        val saved = service.list(includeArchived = true).associateBy { it.name }
+        val eur = saved.getValue("Cur EUR")
+        val jpy = saved.getValue("Fix JPY")
+        val krw = saved.getValue("Cash KRW")
+        assertEquals(listOf(AccountType.CURRENT, Currency.EUR, 1_050L), listOf(eur.type, eur.currency, eur.initialBalance))
+        assertEquals(ExchangeRate.parse("34.5"), eur.initialRate)
+        assertEquals(listOf(AccountType.FIXED_DEPOSIT, Currency.JPY, 100_000L), listOf(jpy.type, jpy.currency, jpy.initialBalance))
+        assertEquals(ExchangeRate.parse("0.215"), jpy.initialRate)
+        assertEquals(CalendarDate(2027, 12, 31), jpy.maturityDate)
+        assertEquals("1.5", jpy.interestRate.toString())
+        assertEquals(listOf(AccountType.CASH, Currency.KRW, 50_000L), listOf(krw.type, krw.currency, krw.initialBalance))
+        assertEquals(ExchangeRate.parse("0.0235"), krw.initialRate)
     }
 
     @Test

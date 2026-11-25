@@ -72,6 +72,8 @@ import com.accountingapp.presentation.ActionGate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.accountSaveButtonLook
+import com.accountingapp.presentation.accountTypeDisabledTitle
+import com.accountingapp.presentation.accountTypeEnabled
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.rethrowCancellation
 import com.accountingapp.presentation.validate
@@ -367,7 +369,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                             placeholder = "請輸入帳戶名稱",
                             error = validation.nameError?.message ?: nameError,
                         )
-                        AccountTypeOptions(f.type, enabled = isAdd) { form = f.copy(type = it) }
+                        AccountTypeOptions(f.type, isEdit = !isAdd) { form = f.copy(type = it) }
                         FormTextField(
                             value = f.balanceText,
                             onValueChange = { form = f.copy(balanceText = it) },
@@ -454,15 +456,15 @@ internal fun LoadingCard(site: LoadingSite, margin: Dp = 16.dp) {
 
 /** Type radio buttons in one row. Disabled in the edit form: the type cannot change after the account exists. */
 @Composable
-private fun AccountTypeOptions(selected: AccountType, enabled: Boolean, onSelect: (AccountType) -> Unit) {
+private fun AccountTypeOptions(selected: AccountType, isEdit: Boolean, onSelect: (AccountType) -> Unit) {
     // Frames 24:980 and 24:1022: the radio row is one group at 0.5 with circle, dot and labels in the muted colour.
     RadioOptions(
         label = "類型 *",
         options = listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金"),
         selected = selected,
-        enabled = enabled,
+        enabled = accountTypeEnabled(isEdit),
         onSelect = onSelect,
-        disabledTitle = "建立後不可更改類型",
+        disabledTitle = accountTypeDisabledTitle(isEdit),
         style = TEAL_FINANCE_COMPACT_RADIO_STYLE,
     )
 }
