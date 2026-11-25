@@ -3,6 +3,7 @@ package com.accountingapp.data.rate
 import com.accountingapp.domain.rate.NoConnectionException
 import com.accountingapp.domain.rate.RateTransport
 import com.accountingapp.domain.rate.TransportAnswer
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,13 +26,14 @@ import kotlin.coroutines.resumeWithException
  * dispatcher; a cancellation (for example the 15 second limit of [com.accountingapp.domain.rate.RateFetcher]) closes the
  * connection, so a blocked read ends at once.
  */
-class HttpRateTransport : RateTransport {
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class HttpRateTransport(ioDispatcher: CoroutineDispatcher = Dispatchers.IO) : RateTransport {
+    private val ioScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     override suspend fun get(url: String): TransportAnswer = suspendCancellableCoroutine { continuation ->
         val open = AtomicReference<HttpURLConnection?>(null)
         ioScope.launch {
             try {
+                if (!continuation.isActive) return@launch // cancelled before the job started: open nothing
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = TIMEOUT_MILLIS
@@ -42,7 +44,7 @@ class HttpRateTransport : RateTransport {
                     setRequestProperty("User-Agent", USER_AGENT)
                 }
                 open.set(connection)
-                if (!continuation.isActive) connection.disconnect()
+                if (!continuation.isActive) return@launch // the finally block disconnects; nothing was sent yet
                 val status = connection.responseCode
                 val body = if (status in 200..299) connection.inputStream.use { readLimited(it) } else ""
                 continuation.resume(TransportAnswer(status, body))

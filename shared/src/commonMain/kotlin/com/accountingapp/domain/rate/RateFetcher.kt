@@ -19,7 +19,7 @@ class RateFetcher(private val transport: RateTransport) {
      */
     suspend fun fetch(currency: Currency, date: CalendarDate, today: CalendarDate): RateFetchResult {
         require(currency.isForeign) { "TWD has no rate to fetch" }
-        val day = if (date > today) RateDay.Latest else RateDay.On(date)
+        val day = if (date > today) RateDay.Latest else RateDay.On(date, isToday = date == today)
         return withTimeoutOrNull(TIMEOUT_MILLIS) { askInOrder(currency, day) } ?: RateFetchResult.ServiceFailure
     }
 

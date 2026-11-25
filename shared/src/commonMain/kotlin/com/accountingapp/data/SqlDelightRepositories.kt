@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.isoText
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
@@ -42,7 +43,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 name = account.name,
                 type = account.type.name,
                 initial_balance = account.initialBalance,
-                maturity_date = account.maturityDate?.toIsoText(),
+                maturity_date = account.maturityDate?.isoText(),
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
@@ -54,7 +55,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 name = account.name,
                 type = account.type.name,
                 initial_balance = account.initialBalance,
-                maturity_date = account.maturityDate?.toIsoText(),
+                maturity_date = account.maturityDate?.isoText(),
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
@@ -125,7 +126,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
             queries.insertRecordIfMissing(
                 id = transaction.id,
                 type = transaction.type.name,
-                date = transaction.date.toIsoText(),
+                date = transaction.date.isoText(),
                 amount = transaction.amount,
                 account_id = transaction.accountId,
                 to_account_id = transaction.toAccountId,
@@ -140,7 +141,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
             queries.updateRecord(
                 id = transaction.id,
                 type = transaction.type.name,
-                date = transaction.date.toIsoText(),
+                date = transaction.date.isoText(),
                 amount = transaction.amount,
                 account_id = transaction.accountId,
                 to_account_id = transaction.toAccountId,
@@ -194,12 +195,12 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 to_account_id = rule.toAccountId,
                 category_id = rule.categoryId,
                 period = rule.period.name,
-                start_date = rule.startDate.toIsoText(),
-                anchor_date = rule.anchorDate.toIsoText(),
+                start_date = rule.startDate.isoText(),
+                anchor_date = rule.anchorDate.isoText(),
                 note = rule.note,
                 state = rule.state.name,
                 created_order = rule.createdOrder,
-                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
             )
             queries.updateRecurringRule(
@@ -210,12 +211,12 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 to_account_id = rule.toAccountId,
                 category_id = rule.categoryId,
                 period = rule.period.name,
-                start_date = rule.startDate.toIsoText(),
-                anchor_date = rule.anchorDate.toIsoText(),
+                start_date = rule.startDate.isoText(),
+                anchor_date = rule.anchorDate.isoText(),
                 note = rule.note,
                 state = rule.state.name,
                 created_order = rule.createdOrder,
-                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
             )
         }
@@ -277,10 +278,6 @@ class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepositor
 }
 
 private fun Boolean.toLong(): Long = if (this) 1L else 0L
-
-/** `2026-10-30`. Text order equals date order for years 1000 to 9999. */
-private fun CalendarDate.toIsoText(): String =
-    "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
 
 private fun parseIsoDate(text: String): CalendarDate {
     val (year, month, day) = text.split('-').map(String::toInt)

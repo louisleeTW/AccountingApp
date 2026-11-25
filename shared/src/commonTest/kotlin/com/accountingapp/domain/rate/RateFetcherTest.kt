@@ -37,12 +37,15 @@ class RateFetcherTest {
     private fun fawaz(base: String, rate: String, date: String = "2026-11-02") =
         """{"date":"$date","$base":{"eur":0.91022824,"jpy":159.11094604,"twd":$rate,"usd":1}}"""
 
-    /** A fake transport: each URL has an answer, an exception, or no entry (an exception that fails the test). */
+    /**
+     * A fake transport: each URL has an answer or an exception. A URL with no entry throws an [AssertionError]: the
+     * fetcher catches every [Exception] but not an [Error], so a request that the test did not expect fails the test.
+     */
     private class FakeTransport(private val answers: Map<String, suspend () -> TransportAnswer>) : RateTransport {
         val requests = mutableListOf<String>()
         override suspend fun get(url: String): TransportAnswer {
             requests += url
-            return (answers[url] ?: error("unexpected request $url"))()
+            return (answers[url] ?: throw AssertionError("unexpected request $url"))()
         }
     }
 
@@ -58,6 +61,11 @@ class RateFetcherTest {
         date: CalendarDate = pastDay,
         currency: Currency = Currency.USD,
     ): RateFetchResult = RateFetcher(transport).fetch(currency, date, today)
+
+    /** The result for a Frankfurter answer that holds [text] as the rate; the other sources fail, so they never decide. */
+    private suspend fun rateOf(text: String): RateFetchResult = fetchUsd(
+        FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", text)), jsdelivrPast to status(500), mirrorPast to status(500))),
+    )
 
     // ---- success and the direction of the rate ----
 
@@ -94,9 +102,6 @@ class RateFetcherTest {
 
     @Test
     fun aRateWithMoreThanSixDecimalsIsRoundedToSixDecimalsAndHalfGoesUp() = runTest {
-        suspend fun rateOf(text: String): RateFetchResult =
-            fetchUsd(FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", text)))))
-
         assertEquals(success("32.987655"), rateOf("32.9876545"), ".5 goes up")
         assertEquals(success("32.987654"), rateOf("32.9876544"), "below .5 goes down")
         assertEquals(success("1.234568"), rateOf("1.2345675"), ".5 goes up on an even digit too")
@@ -109,12 +114,17 @@ class RateFetcherTest {
 
     @Test
     fun aRateThatRoundsToZeroGivesNoRateForTheDate() = runTest {
-        suspend fun rateOf(text: String): RateFetchResult =
-            fetchUsd(FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", text)))))
-
         assertEquals(RateFetchResult.NoRateForDate, rateOf("0.0000004"))
         assertEquals(RateFetchResult.NoRateForDate, rateOf("0"))
         assertEquals(success("0.000001"), rateOf("0.0000005"))
+    }
+
+    @Test
+    fun aRateFarBelowOneMillionthGivesNoRateAndAnAbsurdExponentGivesServiceFailure() = runTest {
+        assertEquals(RateFetchResult.NoRateForDate, rateOf("0.00000004"), "fewer digits than the dropped decimals")
+        assertEquals(RateFetchResult.NoRateForDate, rateOf("4e-8"), "an exponent form below one millionth")
+        assertEquals(RateFetchResult.ServiceFailure, rateOf("1e-1001"), "an exponent below the lower bound")
+        assertEquals(RateFetchResult.ServiceFailure, rateOf("1e1001"), "an exponent above the upper bound")
     }
 
     // ---- the request: past date, future date, only the code and the date ----
@@ -157,6 +167,29 @@ class RateFetcherTest {
         val future = FakeTransport(mapOf(frankfurterLatest to status(503), jsdelivrLatest to ok(fawaz("usd", "32.9"))))
         fetchUsd(future, date = CalendarDate(2027, 1, 1))
         assertEquals(listOf(frankfurterLatest, jsdelivrLatest), future.requests)
+    }
+
+    @Test
+    fun todayAsksTheLatestReleaseOfTheSecondSourceAndItsMirrorBecauseTheDatedReleaseMayNotExistYet() = runTest {
+        val frankfurterToday = "https://api.frankfurter.dev/v2/rates?base=USD&quotes=TWD&date=2026-11-25"
+        val mirrorLatest = "https://latest.currency-api.pages.dev/v1/currencies/usd.json"
+        val viaCdn = FakeTransport(mapOf(frankfurterToday to status(503), jsdelivrLatest to ok(fawaz("usd", "32.99", "2026-11-24"))))
+        assertEquals(success("32.99"), fetchUsd(viaCdn, date = today))
+        assertEquals(listOf(frankfurterToday, jsdelivrLatest), viaCdn.requests)
+
+        val viaMirror = FakeTransport(
+            mapOf(frankfurterToday to status(503), jsdelivrLatest to status(502), mirrorLatest to ok(fawaz("usd", "32.98", "2026-11-24"))),
+        )
+        assertEquals(success("32.98"), fetchUsd(viaMirror, date = today))
+        assertEquals(listOf(frankfurterToday, jsdelivrLatest, mirrorLatest), viaMirror.requests)
+    }
+
+    @Test
+    fun anUnreadableAnswerOfTheSecondSourceGivesServiceFailure() = runTest {
+        for (body in listOf("<html>Challenge</html>", "[1]", """{"date":"2026-11-02","usd":5}""")) {
+            val transport = FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to ok(body), mirrorPast to status(500)))
+            assertEquals(RateFetchResult.ServiceFailure, fetchUsd(transport), body)
+        }
     }
 
     // ---- no rate for the date ----

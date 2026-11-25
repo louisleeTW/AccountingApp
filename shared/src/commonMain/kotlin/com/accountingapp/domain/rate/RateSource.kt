@@ -1,6 +1,7 @@
 package com.accountingapp.domain.rate
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.isoText
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import kotlinx.serialization.SerializationException
@@ -11,10 +12,14 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** The day that a request asks for: a past or present date, or the latest rate (for a future date). */
+/**
+ * The day that a request asks for: a past or present date, or the latest rate (for a future date).
+ * [On.isToday] is true for the device date of today: a source that publishes one release per UTC day has no release
+ * for that date while the device date is ahead of UTC, so such a source asks its latest release instead.
+ */
 internal sealed interface RateDay {
     data object Latest : RateDay
-    data class On(val date: CalendarDate) : RateDay
+    data class On(val date: CalendarDate, val isToday: Boolean = false) : RateDay
 }
 
 /** One key-free public rate service: the URL of a request and the reading of its answer. */
@@ -25,10 +30,6 @@ internal interface RateSource {
     /** Never [RateFetchResult.NoNetwork]. An answer that cannot be read is [RateFetchResult.ServiceFailure]. */
     fun read(currency: Currency, body: String): RateFetchResult
 }
-
-/** `yyyy-MM-dd`. */
-internal fun CalendarDate.isoText(): String =
-    "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
 
 /** Frankfurter v2: `[{"date":"2026-11-02","base":"USD","quote":"TWD","rate":32.5}]`, one entry per quote. */
 internal object FrankfurterSource : RateSource {
@@ -53,7 +54,7 @@ internal object FrankfurterSource : RateSource {
  */
 internal class CurrencyApiSource(private val host: (version: String, file: String) -> String) : RateSource {
     override fun requestUrl(currency: Currency, day: RateDay): String {
-        val version = if (day is RateDay.On) day.date.isoText() else "latest"
+        val version = if (day is RateDay.On && !day.isToday) day.date.isoText() else "latest"
         return host(version, "${currency.name.lowercase()}.json")
     }
 
