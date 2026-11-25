@@ -224,6 +224,54 @@ class ForeignCurrencyRecordTest {
         assertEquals(parseRate("31.50"), balances.latestRateOf(usd.id))
     }
 
+    @Test
+    fun theLatestRateFollowsTheRecordsThatCarryARateThroughAllSavesAndDeletes() {
+        val main = twdAccount("Main TWD", 10_000)
+        val usd = foreignAccount("Main USD", Currency.USD, 10_000, "31.00")
+        val other = foreignAccount("Other USD", Currency.USD, 0, "30.00")
+        fun latest(): String? = balances.latestRateOf(usd.id)?.toString()
+        assertEquals("31.00", latest())
+
+        val t1 = transactions.add(transfer(main, usd, 3_240, rateText = "32.40", amountIn = 10_000).copy(date = CalendarDate(2026, 11, 12)))
+        assertEquals("32.40", latest())
+
+        // A transfer between two USD accounts has no rate, and a TWD record has none: the latest rate does not move.
+        transactions.add(transfer(usd, other, 1_000).copy(date = CalendarDate(2026, 11, 20)))
+        assertEquals("32.40", latest())
+        transactions.add(expense(main, 50, null, CalendarDate(2026, 11, 20)))
+        assertEquals("32.40", latest())
+        assertEquals("30.00", balances.latestRateOf(other.id).toString())
+
+        val e1 = transactions.add(expense(usd, 500, "32.10", CalendarDate(2026, 11, 12)))
+        assertEquals("32.10", latest())
+        val t3 = transactions.add(transfer(usd, main, 1_000, rateText = "32.60", amountIn = 326).copy(date = CalendarDate(2026, 11, 15)))
+        assertEquals("32.60", latest())
+        val f1 = transactions.add(income(usd, 100, "33.00", CalendarDate(2026, 12, 5)))
+        assertEquals("33.00", latest())
+
+        transactions.delete(f1.id)
+        assertEquals("32.60", latest())
+        transactions.delete(t3.id)
+        assertEquals("32.10", latest())
+        transactions.delete(e1.id)
+        assertEquals("32.40", latest())
+        transactions.delete(t1.id)
+        assertEquals("31.00", latest())
+        assertNull(balances.latestRateOf(main.id))
+    }
+
+    @Test
+    fun aSameCurrencyTransferDoesNotChangeTheLatestRateOfAnAccountThatHasARatedRecord() {
+        val usd = foreignAccount("美元一", Currency.USD, 10_000, "31.00")
+        val other = foreignAccount("美元二", Currency.USD, 0, "30.00")
+        transactions.add(income(usd, 100, "32.40", CalendarDate(2026, 11, 1)))
+
+        transactions.add(transfer(usd, other, 1_000).copy(date = CalendarDate(2026, 11, 20)))
+
+        assertEquals(parseRate("32.40"), balances.latestRateOf(usd.id))
+        assertEquals(parseRate("30.00"), balances.latestRateOf(other.id))
+    }
+
     // ---- The second table of the calculation examples ----
 
     @Test
@@ -772,6 +820,29 @@ class ForeignCurrencyRecordTest {
 
         assertEquals(13_100L, overview.totalAssets)
         assertEquals(listOf(3_100L, 10_000L), overview.accounts.map { it.twdValue }.sorted())
+    }
+
+    @Test
+    fun theTotalAssetsAddTheRoundedTwdValueOfEachForeignAccountIncludingANegativeOne() {
+        twdAccount("Main TWD", 10_000)
+        val a = foreignAccount("JPY A", Currency.JPY, 1_000, "0.2155")
+        val b = foreignAccount("JPY B", Currency.JPY, 1_000, "0.2155")
+        val c = foreignAccount("JPY C", Currency.JPY, 0, "0.2150")
+        transactions.add(expense(c, 2_500, "0.2150"))
+        val old = foreignAccount("USD Old", Currency.USD, 10_000, "31.00")
+        accounts.archive(old.id)
+
+        // 215.5 rounds up to 216 for each account; the sum of the shown values is 432, not the 431 of the exact sum.
+        assertEquals(216L, balances.accountBalanceOf(a.id).twdValue)
+        assertEquals(216L, balances.accountBalanceOf(b.id).twdValue)
+        assertEquals(-538L, balances.accountBalanceOf(c.id).twdValue)
+        assertEquals(9_894L, balances.totalAssets())
+
+        accounts.unarchive(old.id)
+        assertEquals(12_994L, balances.totalAssets())
+
+        listOf(a, b, c, old).forEach { accounts.archive(it.id) }
+        assertEquals(10_000L, balances.totalAssets())
     }
 
     @Test
