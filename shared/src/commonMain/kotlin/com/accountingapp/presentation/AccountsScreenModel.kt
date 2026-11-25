@@ -19,10 +19,16 @@ enum class AddAccountError(val message: String, val field: AddAccountField) {
     BalanceRequired("請輸入初始餘額", AddAccountField.Balance),
     BalanceNotInteger("金額需為整數。", AddAccountField.Balance),
     BalanceOutOfRange("金額需介於 -999,999,999 與 999,999,999 之間。", AddAccountField.Balance),
+    BalanceTooManyDecimals("金額至多兩位小數。", AddAccountField.Balance),
+    BalanceOutOfRangeDecimal("金額需介於 -999,999,999.99 與 999,999,999.99 之間。", AddAccountField.Balance),
     RateOutOfRange("利率需介於 0 與 100 之間。", AddAccountField.InterestRate),
     RateTooManyDecimals("利率至多兩位小數。", AddAccountField.InterestRate),
     MinimumBalanceNotInteger("存款下限需為整數。", AddAccountField.MinimumBalance),
     MinimumBalanceOutOfRange("存款下限需介於 0 與 999,999,999 之間。", AddAccountField.MinimumBalance),
+    MinimumBalanceTooManyDecimals("存款下限至多兩位小數。", AddAccountField.MinimumBalance),
+    MinimumBalanceOutOfRangeDecimal("存款下限需介於 0 與 999,999,999.99 之間。", AddAccountField.MinimumBalance),
+    InitialRateNotPositive("初始匯率需大於 0。", AddAccountField.InitialRate),
+    InitialRateTooManyDecimals("初始匯率至多六位小數。", AddAccountField.InitialRate),
 }
 
 sealed class AddAccountResult {

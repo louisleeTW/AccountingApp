@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
@@ -46,6 +47,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
+                initial_rate = account.initialRate?.micros,
             )
             queries.updateAccount(
                 id = account.id,
@@ -57,6 +59,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
+                initial_rate = account.initialRate?.micros,
             )
         }
     }
@@ -71,6 +74,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         archived = archived != 0L,
         currency = Currency.valueOf(currency),
         minimumBalance = minimum_balance,
+        initialRate = initial_rate?.let(ExchangeRate::ofMicros),
     )
 }
 

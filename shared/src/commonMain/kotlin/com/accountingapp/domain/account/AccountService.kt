@@ -1,11 +1,12 @@
 package com.accountingapp.domain.account
 
-import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.AmountLimits
+import com.accountingapp.domain.money.ExchangeRate
 
 class AccountService(
     private val repository: AccountRepository,
@@ -21,6 +22,10 @@ class AccountService(
             .filter { includeArchived || !it.archived }
             .sortedWith(compareBy<Account> { it.archived }.thenBy { it.name.lowercase() })
 
+    /**
+     * [initialBalance] and [minimumBalance] are in the smallest unit of [currency]. A foreign account needs an
+     * [initialRate]; a TWD account saves none.
+     */
     fun create(
         name: String,
         type: AccountType,
@@ -28,21 +33,28 @@ class AccountService(
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
         minimumBalance: Long? = null,
+        currency: Currency = Currency.TWD,
+        initialRate: ExchangeRate? = null,
     ): Account {
         val account = Account(
             id = newId(),
             name = uniqueName(name, exceptId = null),
             type = type,
-            initialBalance = checkedBalance(initialBalance),
+            initialBalance = checkedBalance(initialBalance, currency),
             maturityDate = maturityDate.takeIf { type == AccountType.FIXED_DEPOSIT },
             interestRate = interestRate.takeIf { type == AccountType.FIXED_DEPOSIT },
-            minimumBalance = checkedMinimumBalance(minimumBalance),
+            currency = currency,
+            minimumBalance = checkedMinimumBalance(minimumBalance, currency),
+            initialRate = checkedRate(initialRate, currency),
         )
         repository.save(account)
         return account
     }
 
-    /** Changes an active account. The type cannot change. A null [minimumBalance] clears the minimum balance. */
+    /**
+     * Changes an active account. The type and the currency cannot change. A null [minimumBalance] clears the minimum
+     * balance. A foreign account needs an [initialRate]; a TWD account saves none.
+     */
     fun update(
         id: String,
         name: String,
@@ -50,16 +62,18 @@ class AccountService(
         maturityDate: CalendarDate? = null,
         interestRate: InterestRate? = null,
         minimumBalance: Long? = null,
+        initialRate: ExchangeRate? = null,
     ): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (current.archived) fail(DomainError.AccountArchived)
         val isFixed = current.type == AccountType.FIXED_DEPOSIT
         val updated = current.copy(
             name = uniqueName(name, exceptId = id),
-            initialBalance = checkedBalance(initialBalance),
+            initialBalance = checkedBalance(initialBalance, current.currency),
             maturityDate = maturityDate.takeIf { isFixed },
             interestRate = interestRate.takeIf { isFixed },
-            minimumBalance = checkedMinimumBalance(minimumBalance),
+            minimumBalance = checkedMinimumBalance(minimumBalance, current.currency),
+            initialRate = checkedRate(initialRate, current.currency),
         )
         repository.save(updated)
         return updated
@@ -86,13 +100,19 @@ class AccountService(
         return name
     }
 
-    private fun checkedMinimumBalance(value: Long?): Long? {
-        if (value != null && value !in 0..Amounts.MAX_INPUT) fail(DomainError.MinimumBalanceOutOfRange)
+    private fun checkedMinimumBalance(value: Long?, currency: Currency): Long? {
+        if (value != null && value !in 0..AmountLimits.maxInput(currency)) fail(DomainError.MinimumBalanceOutOfRange)
         return value
     }
 
-    private fun checkedBalance(value: Long): Long {
-        if (value !in -Amounts.MAX_INPUT..Amounts.MAX_INPUT) fail(DomainError.AmountOutOfRange)
+    private fun checkedBalance(value: Long, currency: Currency): Long {
+        val max = AmountLimits.maxInput(currency)
+        if (value !in -max..max) fail(DomainError.AmountOutOfRange)
         return value
+    }
+
+    private fun checkedRate(rate: ExchangeRate?, currency: Currency): ExchangeRate? {
+        if (!currency.isForeign) return null
+        return rate ?: fail(DomainError.InitialRateRequired)
     }
 }

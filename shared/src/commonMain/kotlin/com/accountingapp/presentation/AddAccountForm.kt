@@ -1,15 +1,20 @@
 package com.accountingapp.presentation
 
-import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.AmountLimits
+import com.accountingapp.domain.money.AmountParse
+import com.accountingapp.domain.money.AmountProblem
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.parseAmount
 
 /** The field of the add-account form that shows a validation message. */
-enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance }
+enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance, InitialRate }
 
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
 data class AddAccountForm(
@@ -20,10 +25,31 @@ data class AddAccountForm(
     val interestRateText: String = "",
     /** Blank means no minimum balance. */
     val minimumBalanceText: String = "",
+    val currency: Currency = Currency.TWD,
+    /** 1 unit of [currency] = this many TWD. Only a foreign currency has it. */
+    val initialRateText: String = "",
 ) {
     /** True when the user changed something since [initial], so cancel must ask before it leaves. */
     fun hasChangesFrom(initial: AddAccountForm): Boolean = this != initial
+
+    /** The initial rate field shows only for a foreign currency. */
+    val showsInitialRate: Boolean get() = currency.isForeign
+
+    /**
+     * The form after the user picks [newCurrency]: the balance and the minimum balance keep their text (they are
+     * checked again for the new currency), and the initial rate text is cleared, which also drops the rate of TWD.
+     */
+    fun withCurrency(newCurrency: Currency): AddAccountForm =
+        if (newCurrency == currency) this else copy(currency = newCurrency, initialRateText = "")
 }
+
+/** The options of the currency dropdown, in order. */
+val accountCurrencyOptions: List<Currency> = Currency.entries
+
+fun currencyOptionLabel(currency: Currency): String = if (currency == Currency.TWD) "TWD（新台幣）" else currency.name
+
+/** The title of the disabled currency dropdown on edit; null when adding. */
+fun accountCurrencyDisabledTitle(isEdit: Boolean): String? = "建立後不可更改幣別".takeIf { isEdit }
 
 /**
  * Real-time validation of the form. A field that has a message shows it under the field.
@@ -34,6 +60,7 @@ data class AddAccountValidation(
     val balanceError: AddAccountError? = null,
     val interestRateError: AddAccountError? = null,
     val minimumBalanceError: AddAccountError? = null,
+    val initialRateError: AddAccountError? = null,
     val canSave: Boolean,
 )
 
@@ -45,7 +72,7 @@ fun AddAccountForm.validate(): AddAccountValidation {
     val trimmedName = name.trim()
     val nameError = if (trimmedName.length > Names.MAX_LENGTH) AddAccountError.NameTooLong else null
     val balanceBlank = balanceText.isBlank()
-    val balanceError = if (balanceBlank) null else (parseBalance(balanceText) as? ParsedBalance.Error)?.error
+    val balanceError = if (balanceBlank) null else (parseBalance(balanceText, currency) as? ParsedBalance.Error)?.error
     val rateError = if (type == AccountType.FIXED_DEPOSIT && interestRateText.isNotBlank()) {
         rateError(interestRateText)
     } else {
@@ -54,11 +81,14 @@ fun AddAccountForm.validate(): AddAccountValidation {
     val minimumBalanceError = if (minimumBalanceText.isBlank()) {
         null
     } else {
-        (parseMinimumBalance(minimumBalanceText) as? ParsedMinimumBalance.Error)?.error
+        (parseMinimumBalance(minimumBalanceText, currency) as? ParsedMinimumBalance.Error)?.error
     }
-    val canSave = trimmedName.isNotEmpty() && !balanceBlank &&
+    val initialRateBlank = initialRateText.isBlank()
+    val initialRateError = if (!showsInitialRate || initialRateBlank) null else initialRateError(initialRateText)
+    val initialRateReady = !showsInitialRate || (!initialRateBlank && initialRateError == null)
+    val canSave = trimmedName.isNotEmpty() && !balanceBlank && initialRateReady &&
         nameError == null && balanceError == null && rateError == null && minimumBalanceError == null
-    return AddAccountValidation(nameError, balanceError, rateError, minimumBalanceError, canSave)
+    return AddAccountValidation(nameError, balanceError, rateError, minimumBalanceError, initialRateError, canSave)
 }
 
 /**
@@ -73,17 +103,21 @@ internal sealed class ParsedBalance {
     data class Error(val error: AddAccountError) : ParsedBalance()
 }
 
-private val integerPattern = Regex("""^-?\d+$""")
-private val decimalPattern = Regex("""^-?\d*\.\d*$""")
-
-internal fun parseBalance(text: String): ParsedBalance {
-    val cleaned = text.trim().replace(",", "")
-    if (cleaned.isEmpty()) return ParsedBalance.Error(AddAccountError.BalanceRequired)
-    if (decimalPattern.matches(cleaned)) return ParsedBalance.Error(AddAccountError.BalanceNotInteger)
-    if (!integerPattern.matches(cleaned)) return ParsedBalance.Error(AddAccountError.BalanceNotInteger)
-    val amount = cleaned.toLongOrNull() ?: return ParsedBalance.Error(AddAccountError.BalanceOutOfRange)
-    if (amount !in -Amounts.MAX_INPUT..Amounts.MAX_INPUT) return ParsedBalance.Error(AddAccountError.BalanceOutOfRange)
-    return ParsedBalance.Value(amount)
+/** The amount of the initial balance in the smallest unit of [currency], from -999,999,999 to 999,999,999 whole units. */
+internal fun parseBalance(text: String, currency: Currency = Currency.TWD): ParsedBalance {
+    val max = AmountLimits.maxInput(currency)
+    return when (val parsed = parseAmount(text, currency, -max, max)) {
+        AmountParse.Blank -> ParsedBalance.Error(AddAccountError.BalanceRequired)
+        is AmountParse.Value -> ParsedBalance.Value(parsed.minor)
+        is AmountParse.Invalid -> ParsedBalance.Error(
+            when (parsed.problem) {
+                AmountProblem.NotInteger -> AddAccountError.BalanceNotInteger
+                AmountProblem.TooManyDecimals -> AddAccountError.BalanceTooManyDecimals
+                AmountProblem.OutOfRange ->
+                    if (currency.isInteger) AddAccountError.BalanceOutOfRange else AddAccountError.BalanceOutOfRangeDecimal
+            },
+        )
+    }
 }
 
 internal sealed class ParsedMinimumBalance {
@@ -92,14 +126,34 @@ internal sealed class ParsedMinimumBalance {
     data class Error(val error: AddAccountError) : ParsedMinimumBalance()
 }
 
-/** Blank is valid (no minimum balance). Otherwise an integer from 0 to 999,999,999; commas are ignored. */
-internal fun parseMinimumBalance(text: String): ParsedMinimumBalance {
-    val cleaned = text.trim().replace(",", "")
-    if (cleaned.isEmpty()) return ParsedMinimumBalance.Value(null)
-    if (!integerPattern.matches(cleaned)) return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceNotInteger)
-    val amount = cleaned.toLongOrNull() ?: return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceOutOfRange)
-    if (amount !in 0..Amounts.MAX_INPUT) return ParsedMinimumBalance.Error(AddAccountError.MinimumBalanceOutOfRange)
-    return ParsedMinimumBalance.Value(amount)
+/** Blank is valid (no minimum balance). Otherwise from 0 to 999,999,999 whole units of [currency], in its smallest unit; commas are ignored. */
+internal fun parseMinimumBalance(text: String, currency: Currency = Currency.TWD): ParsedMinimumBalance =
+    when (val parsed = parseAmount(text, currency, 0, AmountLimits.maxInput(currency))) {
+        AmountParse.Blank -> ParsedMinimumBalance.Value(null)
+        is AmountParse.Value -> ParsedMinimumBalance.Value(parsed.minor)
+        is AmountParse.Invalid -> ParsedMinimumBalance.Error(
+            when (parsed.problem) {
+                AmountProblem.NotInteger -> AddAccountError.MinimumBalanceNotInteger
+                AmountProblem.TooManyDecimals -> AddAccountError.MinimumBalanceTooManyDecimals
+                AmountProblem.OutOfRange ->
+                    if (currency.isInteger) {
+                        AddAccountError.MinimumBalanceOutOfRange
+                    } else {
+                        AddAccountError.MinimumBalanceOutOfRangeDecimal
+                    }
+            },
+        )
+    }
+
+private fun initialRateError(text: String): AddAccountError? = try {
+    ExchangeRate.parse(text)
+    null
+} catch (e: DomainException) {
+    if (e.error == DomainError.InitialRateTooManyDecimals) {
+        AddAccountError.InitialRateTooManyDecimals
+    } else {
+        AddAccountError.InitialRateNotPositive
+    }
 }
 
 private fun rateError(text: String): AddAccountError? = try {

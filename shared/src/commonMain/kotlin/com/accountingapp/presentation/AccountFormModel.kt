@@ -4,7 +4,10 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.MoneyFormat
 
 sealed class AccountSaveOutcome {
     data class Saved(val message: String) : AccountSaveOutcome()
@@ -29,10 +32,12 @@ class AccountFormModel(private val accounts: AccountService) {
             AddAccountForm(
                 name = account.name,
                 type = account.type,
-                balanceText = account.initialBalance.toString(),
+                balanceText = MoneyFormat.plain(account.initialBalance, account.currency),
                 maturityDate = account.maturityDate,
                 interestRateText = account.interestRate?.toString() ?: "",
-                minimumBalanceText = account.minimumBalance?.toString() ?: "",
+                minimumBalanceText = account.minimumBalance?.let { MoneyFormat.plain(it, account.currency) } ?: "",
+                currency = account.currency,
+                initialRateText = account.initialRate?.toString() ?: "",
             ),
         )
     }
@@ -42,31 +47,46 @@ class AccountFormModel(private val accounts: AccountService) {
         accounts.create(
             name = form.name,
             type = form.type,
-            initialBalance = balanceOf(form),
+            initialBalance = balanceOf(form, form.currency),
             maturityDate = form.maturityDate.takeIf { isFixed },
             interestRate = rateOf(form).takeIf { isFixed },
-            minimumBalance = minimumBalanceOf(form),
+            minimumBalance = minimumBalanceOf(form, form.currency),
+            currency = form.currency,
+            initialRate = initialRateOf(form, form.currency),
         ).name to "新增成功，帳戶(%s)已建立。"
     }
 
     fun update(id: String, form: AddAccountForm): AccountSaveOutcome {
         val current = accounts.get(id) ?: return AccountSaveOutcome.GoBack("儲存失敗，此帳戶已不存在。")
         if (current.archived) return AccountSaveOutcome.GoBack("儲存失敗，此帳戶(${current.name})已封存，無法編輯。")
+        // The type and the currency cannot change: the amounts are read in the currency of the stored account.
+        val currency = current.currency
         return save {
-            accounts.update(id, form.name, balanceOf(form), form.maturityDate, rateOf(form), minimumBalanceOf(form)).name to
-                "儲存成功，帳戶(%s)已更新。"
+            accounts.update(
+                id,
+                form.name,
+                balanceOf(form, currency),
+                form.maturityDate,
+                rateOf(form),
+                minimumBalanceOf(form, currency),
+                initialRateOf(form, currency),
+            ).name to "儲存成功，帳戶(%s)已更新。"
         }
     }
 
-    private fun balanceOf(form: AddAccountForm): Long =
-        (parseBalance(form.balanceText) as? ParsedBalance.Value)?.amount
+    private fun balanceOf(form: AddAccountForm, currency: Currency): Long =
+        (parseBalance(form.balanceText, currency) as? ParsedBalance.Value)?.amount
             ?: throw DomainException(DomainError.AmountOutOfRange)
 
-    private fun minimumBalanceOf(form: AddAccountForm): Long? =
-        when (val parsed = parseMinimumBalance(form.minimumBalanceText)) {
+    private fun minimumBalanceOf(form: AddAccountForm, currency: Currency): Long? =
+        when (val parsed = parseMinimumBalance(form.minimumBalanceText, currency)) {
             is ParsedMinimumBalance.Value -> parsed.amount
             is ParsedMinimumBalance.Error -> throw DomainException(DomainError.MinimumBalanceOutOfRange)
         }
+
+    /** Null for TWD: the hidden rate field is not saved. A foreign currency without a valid rate fails. */
+    private fun initialRateOf(form: AddAccountForm, currency: Currency): ExchangeRate? =
+        if (!currency.isForeign) null else ExchangeRate.parse(form.initialRateText)
 
     private fun rateOf(form: AddAccountForm): InterestRate? =
         form.interestRateText.takeIf { it.isNotBlank() }?.let(InterestRate::parse)
