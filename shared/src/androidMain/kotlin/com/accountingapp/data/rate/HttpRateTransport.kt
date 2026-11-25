@@ -21,7 +21,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * Gets one URL with a plain `GET` and sends nothing but the URL (no body, no cookie, no key). The read runs on the IO
+ * Gets one URL with a plain `GET` and sends nothing but the URL (no body, no cookie, no key) and fixed headers that hold no device or runtime data. The read runs on the IO
  * dispatcher; a cancellation (for example the 15 second limit of [com.accountingapp.domain.rate.RateFetcher]) closes the
  * connection, so a blocked read ends at once.
  */
@@ -38,6 +38,8 @@ class HttpRateTransport : RateTransport {
                     readTimeout = TIMEOUT_MILLIS
                     useCaches = false
                     setRequestProperty("Accept", "application/json")
+                    // A fixed agent text: no OS, build, or device model leaves the device (only the code and the date are sent).
+                    setRequestProperty("User-Agent", USER_AGENT)
                 }
                 open.set(connection)
                 if (!continuation.isActive) connection.disconnect()
@@ -71,5 +73,6 @@ class HttpRateTransport : RateTransport {
     private companion object {
         const val TIMEOUT_MILLIS = 15_000
         const val MAX_BODY_BYTES = 1_000_000
+        const val USER_AGENT = "AccountingApp"
     }
 }
