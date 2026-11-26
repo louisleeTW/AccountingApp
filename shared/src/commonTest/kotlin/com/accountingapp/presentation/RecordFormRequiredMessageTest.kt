@@ -2,6 +2,7 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.transaction.TransactionType
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -201,7 +202,7 @@ class RecordFormRequiredMessageTest {
     }
 
     @Test
-    fun aFetchChangesTheViewAtItsStartAndAtItsEnd() = kotlinx.coroutines.test.runTest {
+    fun aFetchChangesTheViewAtItsStartAndAtItsEnd() = runTest {
         val m = f.expenseForm(f.usd("美元"))
         m.setAmount("30")
         val idle = m.view()
