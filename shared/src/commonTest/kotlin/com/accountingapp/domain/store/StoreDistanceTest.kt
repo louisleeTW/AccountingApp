@@ -16,10 +16,10 @@ class StoreDistanceTest {
 
     @Test
     fun exampleTableGivesTheCalculatedDistances() {
-        assertEquals(111.19, metersTo(25.0010), 0.005)
-        assertEquals(989.63, metersTo(25.0089), 0.005)
-        assertEquals(1000.75, metersTo(25.0090), 0.005)
-        assertEquals(1111.95, metersTo(25.0100), 0.005)
+        assertWithin(111.19, metersTo(25.0010), 0.005)
+        assertWithin(989.63, metersTo(25.0089), 0.005)
+        assertWithin(1000.75, metersTo(25.0090), 0.005)
+        assertWithin(1111.95, metersTo(25.0100), 0.005)
     }
 
     @Test
@@ -32,20 +32,20 @@ class StoreDistanceTest {
 
     @Test
     fun oneDegreeOfLongitudeOnTheEquatorIsTheRadiusTimesPiOver180() {
-        assertEquals(111_194.93, Distance.meters(GeoPoint(0.0, 0.0), GeoPoint(0.0, 1.0)), 0.01)
+        assertWithin(111_194.93, Distance.meters(GeoPoint(0.0, 0.0), GeoPoint(0.0, 1.0)), 0.01)
     }
 
     @Test
     fun distanceIsTheSameInBothDirectionsAndZeroForTheSamePoint() {
         val other = GeoPoint(24.1477, 120.6736)
 
-        assertEquals(Distance.meters(here, other), Distance.meters(other, here), 1e-6)
-        assertEquals(0.0, Distance.meters(here, here), 0.0)
+        assertWithin(Distance.meters(here, other), Distance.meters(other, here), 1e-6)
+        assertWithin(0.0, Distance.meters(here, here), 0.0)
     }
 
     @Test
     fun theShortWayAcrossTheDateLineIsUsed() {
-        assertEquals(111_194.93, Distance.meters(GeoPoint(0.0, 179.5), GeoPoint(0.0, -179.5)), 0.01)
+        assertWithin(111_194.93, Distance.meters(GeoPoint(0.0, 179.5), GeoPoint(0.0, -179.5)), 0.01)
     }
 
     @Test
@@ -53,17 +53,17 @@ class StoreDistanceTest {
         val meters = Distance.meters(GeoPoint(0.0, 0.0), GeoPoint(0.0, 180.0))
 
         assertTrue(abs(meters - 20_015_086.80) < 0.01, "was $meters")
-        assertEquals(20_015_087.0, Distance.meters(GeoPoint(90.0, 0.0), GeoPoint(-90.0, 0.0)), 0.5)
+        assertWithin(20_015_087.0, Distance.meters(GeoPoint(90.0, 0.0), GeoPoint(-90.0, 0.0)), 0.5)
     }
 
     @Test
     fun aPointWithBothLatitudeAndLongitudeDifferenceGivesTheHaversineDistance() {
-        assertEquals(126_353.04, Distance.meters(here, GeoPoint(24.1477, 120.6736)), 0.01)
+        assertWithin(126_353.04, Distance.meters(here, GeoPoint(24.1477, 120.6736)), 0.01)
     }
 
     @Test
     fun oneDegreeOfLongitudeOnTheSixtiethParallelIsHalfAsLongAsOnTheEquator() {
-        assertEquals(55_596.93, Distance.meters(GeoPoint(60.0, 0.0), GeoPoint(60.0, 1.0)), 0.01)
+        assertWithin(55_596.93, Distance.meters(GeoPoint(60.0, 0.0), GeoPoint(60.0, 1.0)), 0.01)
     }
 
     @Test
@@ -123,7 +123,7 @@ class StoreDistanceTest {
         assertFailsWith<IllegalArgumentException> { GeoPoint(0.0, Double.POSITIVE_INFINITY) }
     }
 
-    private fun assertEquals(expected: Double, actual: Double, tolerance: Double) {
+    private fun assertWithin(expected: Double, actual: Double, tolerance: Double) {
         assertTrue(abs(expected - actual) <= tolerance, "expected $expected but was $actual")
     }
 }
