@@ -210,7 +210,7 @@ class LineItemStorageTest {
         val database = databaseFile.upgradeFrom(STAGE2_SCHEMA_VERSION.toLong())
         val services = AccountingServices(database)
 
-        val records = SqlDelightTransactionRepository(database).getAll()
+        val records = SqlDelightTransactionRepository(database).getAllWithItems()
         assertEquals(listOf("record-1", "record-2", "record-3", "record-4"), records.map { it.id })
         assertEquals(listOf(120L, 60L, 3_000L, 400L), records.map { it.amount })
         assertEquals(listOf("午餐", "房租", "薪水", "轉入活存"), records.map { it.note })
@@ -239,7 +239,7 @@ class LineItemStorageTest {
         val database = databaseFile.upgradeFrom(7)
         val services = AccountingServices(database)
 
-        val records = SqlDelightTransactionRepository(database).getAll()
+        val records = SqlDelightTransactionRepository(database).getAllWithItems()
         assertEquals(5, records.size)
         assertEquals("store-1", records.last().storeId)
         assertEquals(1_764_000_000_000L, records.last().savedAt)

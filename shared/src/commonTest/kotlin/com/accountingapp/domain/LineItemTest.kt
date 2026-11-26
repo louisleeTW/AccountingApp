@@ -159,6 +159,59 @@ class LineItemTest {
     }
 
     @Test
+    fun aPositiveUnitPriceAndAPositiveDiscountGiveTheExactDifference() {
+        assertEquals(60L, item(price = 100, discount = 40).subtotal)
+        assertEquals(0L, item(price = Long.MAX_VALUE, discount = Long.MAX_VALUE).subtotal)
+        assertEquals(Long.MAX_VALUE - 1, item(price = Long.MAX_VALUE, discount = 1).subtotal)
+    }
+
+    @Test
+    fun aPositiveUnitPriceAndANegativeDiscountAreNullOnlyWhenTheSumIsAboveTheLargestNumber() {
+        assertEquals(150L, item(price = 100, discount = -50).subtotal)
+        assertEquals(Long.MAX_VALUE, item(price = 100, discount = -(Long.MAX_VALUE - 100)).subtotal)
+        assertNull(item(price = 100, discount = -(Long.MAX_VALUE - 99)).subtotal)
+        assertNull(item(price = Long.MAX_VALUE, discount = -1).subtotal)
+    }
+
+    @Test
+    fun aNegativeUnitPriceAndAPositiveDiscountAreNullOnlyWhenTheResultIsBelowTheSmallestNumber() {
+        assertEquals(-140L, item(price = -100, discount = 40).subtotal)
+        // -100 - (Long.MAX_VALUE - 99) is exactly Long.MIN_VALUE; one more wraps to Long.MAX_VALUE.
+        assertEquals(Long.MIN_VALUE, item(price = -100, discount = Long.MAX_VALUE - 99).subtotal)
+        assertNull(item(price = -100, discount = Long.MAX_VALUE - 98).subtotal)
+        assertNull(item(price = -9_000_000_000_000_000_000, discount = 9_000_000_000_000_000_000).subtotal)
+        assertNull(item(price = Long.MIN_VALUE, discount = 1).subtotal)
+    }
+
+    @Test
+    fun aNegativeUnitPriceAndANegativeDiscountGiveTheExactDifference() {
+        assertEquals(-50L, item(price = -100, discount = -50).subtotal)
+        assertEquals(0L, item(price = Long.MIN_VALUE, discount = Long.MIN_VALUE).subtotal)
+        assertEquals(Long.MIN_VALUE + 1, item(price = Long.MIN_VALUE, discount = -1).subtotal)
+    }
+
+    @Test
+    fun aUnitPriceOrADiscountOfZeroGivesTheOtherOneWithItsSignOrNullWhenItsNegationDoesNotFit() {
+        assertEquals(0L, item(price = 0, discount = 0).subtotal)
+        assertEquals(100L, item(price = 100, discount = 0).subtotal)
+        assertEquals(-100L, item(price = -100, discount = 0).subtotal)
+        assertEquals(-Long.MAX_VALUE, item(price = 0, discount = Long.MAX_VALUE).subtotal)
+        assertEquals(Long.MAX_VALUE, item(price = 0, discount = -Long.MAX_VALUE).subtotal)
+        assertNull(item(price = 0, discount = Long.MIN_VALUE).subtotal)
+    }
+
+    @Test
+    fun aNegativeUnitPriceTimesAQuantityIsNullWhenTheProductIsBelowTheSmallestNumberAndExactAtTheEdge() {
+        // 2 x -4_611_686_018_427_387_904 is exactly Long.MIN_VALUE; one less wraps to Long.MAX_VALUE.
+        assertEquals(Long.MIN_VALUE, LineItems.productOf(Long.MIN_VALUE / 2, 2))
+        assertNull(LineItems.productOf(Long.MIN_VALUE / 2 - 1, 2))
+        assertEquals(-9_223_372_036_854_775_806L, LineItems.productOf(Long.MIN_VALUE / 3, 3))
+        assertNull(LineItems.productOf(Long.MIN_VALUE / 3 - 1, 3))
+        assertNull(item(price = -5_000_000_000_000_000_000, quantity = 2).subtotal)
+        assertEquals(-999_000L, item(price = -1_000, quantity = 999).subtotal)
+    }
+
+    @Test
     fun aQuantityOfZeroGivesAProductAndASubtotalOfZeroAndNoCrash() {
         assertEquals(0L, LineItems.productOf(100, 0))
         assertEquals(0L, item(price = 100, quantity = 0).subtotal)

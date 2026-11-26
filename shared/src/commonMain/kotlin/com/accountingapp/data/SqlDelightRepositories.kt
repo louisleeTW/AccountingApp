@@ -24,6 +24,7 @@ import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreRepository
+import com.accountingapp.domain.transaction.ItemsNotRead
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
@@ -126,14 +127,17 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
     override fun get(id: String): Transaction? =
         queries.selectRecord(id).executeAsOneOrNull()?.toDomain(queries.selectLineItemsOf(id).executeAsList().map { it.toDomain() })
 
-    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain(emptyList()) }
+    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain(ItemsNotRead) }
 
     override fun getAllWithItems(): List<Transaction> {
         val itemsByRecord = queries.selectAllLineItems().executeAsList().groupBy({ it.record_id }, { it.toDomain() })
         return queries.selectAllRecords().executeAsList().map { it.toDomain(itemsByRecord[it.id].orEmpty()) }
     }
 
-    /** The record and its line items are written together: the items of an earlier save are replaced. */
+    /**
+     * The record and its line items are written together: the items of an earlier save are replaced. A record that
+     * [getAll] gave has no items to write, so the stored items stay.
+     */
     override fun save(transaction: Transaction) {
         queries.transaction {
             queries.insertRecordIfMissing(
@@ -170,16 +174,18 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 store_id = transaction.storeId,
                 receipt_discount = transaction.receiptDiscount,
             )
-            queries.deleteLineItemsOf(transaction.id)
-            transaction.lineItems.forEachIndexed { position, item ->
-                queries.insertLineItem(
-                    record_id = transaction.id,
-                    position = position.toLong(),
-                    name = item.name,
-                    unit_price = item.unitPrice,
-                    quantity = item.quantity.toLong(),
-                    discount = item.discount,
-                )
+            if (transaction.lineItems !== ItemsNotRead) {
+                queries.deleteLineItemsOf(transaction.id)
+                transaction.lineItems.forEachIndexed { position, item ->
+                    queries.insertLineItem(
+                        record_id = transaction.id,
+                        position = position.toLong(),
+                        name = item.name,
+                        unit_price = item.unitPrice,
+                        quantity = item.quantity.toLong(),
+                        discount = item.discount,
+                    )
+                }
             }
         }
     }

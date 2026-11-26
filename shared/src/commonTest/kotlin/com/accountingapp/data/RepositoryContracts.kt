@@ -175,6 +175,67 @@ abstract class TransactionRepositoryContract {
     }
 
     @Test
+    fun aRecordReadWithGetAllAndSavedAgainKeepsItsStoredItems() {
+        val repository = newRepository()
+        val items = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5))
+        repository.save(expense.copy(amount = 205, lineItems = items, receiptDiscount = 5))
+        val withoutItems = repository.getAll().single()
+
+        repository.save(withoutItems.copy(note = "改"))
+
+        val after = repository.get("transaction-1")!!
+        assertEquals(items, after.lineItems)
+        assertEquals("改", after.note)
+        assertEquals(205L, after.amount)
+        assertEquals(5L, after.receiptDiscount)
+        assertEquals(items, repository.getAllWithItems().single().lineItems)
+    }
+
+    @Test
+    fun aRecordReadWithGetAllAndSavedAgainAsItIsKeepsTheItemsOfEveryRecord() {
+        val repository = newRepository()
+        val firstItems = listOf(LineItem("甲", 100, 2, 5))
+        val secondItems = listOf(LineItem("乙", 7, 3, 1), LineItem("丙", 9, 1, 0))
+        repository.save(expense.copy(amount = 195, lineItems = firstItems, receiptDiscount = 0))
+        repository.save(expense.copy(id = "transaction-3", amount = 28, lineItems = secondItems, receiptDiscount = 1, createdOrder = 3))
+        repository.save(transfer)
+
+        repository.getAll().forEach { repository.save(it) }
+
+        assertEquals(firstItems, repository.get("transaction-1")!!.lineItems)
+        assertEquals(secondItems, repository.get("transaction-3")!!.lineItems)
+        assertEquals(emptyList(), repository.get("transaction-2")!!.lineItems)
+    }
+
+    @Test
+    fun aRecordReadWithItemsStillReplacesOrRemovesItsItemsWhenItIsSavedWithOtherItems() {
+        val repository = newRepository()
+        val items = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5))
+        repository.save(expense.copy(amount = 205, lineItems = items, receiptDiscount = 5))
+        val read = repository.getAllWithItems().single()
+
+        repository.save(read.copy(amount = 7, lineItems = listOf(LineItem("丁", 7, 1, 0)), receiptDiscount = 0))
+        assertEquals(listOf(LineItem("丁", 7, 1, 0)), repository.get("transaction-1")!!.lineItems)
+
+        repository.save(read.copy(amount = 50, lineItems = emptyList(), receiptDiscount = 0))
+        assertEquals(emptyList(), repository.get("transaction-1")!!.lineItems)
+        assertEquals(emptyList(), repository.getAllWithItems().single().lineItems)
+    }
+
+    @Test
+    fun aRecordReadWithGetAllAndSavedAfterItWasDeletedHasNoItems() {
+        val repository = newRepository()
+        repository.save(expense.copy(amount = 205, lineItems = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5)), receiptDiscount = 5))
+        val withoutItems = repository.getAll().single()
+        repository.delete("transaction-1")
+
+        repository.save(withoutItems)
+
+        assertEquals(emptyList(), repository.get("transaction-1")!!.lineItems)
+        assertEquals(1, repository.getAll().size)
+    }
+
+    @Test
     fun theRateTheAmountInAndTheSaveTimeReadBack() {
         val repository = newRepository()
         val foreignExpense = expense.copy(rate = ExchangeRate.parse("32.15"), savedAt = 1_764_000_000_123)

@@ -1155,7 +1155,7 @@ class RecordFormLineItemsTest {
 
         assertIs<SaveOutcome.Saved>(f.save(m))
 
-        val saved = f.transactionRepo.getAll().single()
+        val saved = f.transactionRepo.getAllWithItems().single()
         assertEquals(120L, saved.amount)
         assertEquals(emptyList(), saved.lineItems)
         assertEquals(0L, saved.receiptDiscount)

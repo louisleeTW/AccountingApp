@@ -53,14 +53,26 @@ data class Transaction(
 data class LineItem(val name: String, val unitPrice: Long, val quantity: Int, val discount: Long) {
     /**
      * Unit price x quantity - discount, or null when the product, or the product minus the discount, does not fit in a
-     * 64-bit integer. The service refuses a discount below 0 and above the product; this property does not depend on that.
+     * 64-bit integer, in either direction. The service refuses a unit price below 1 and a discount below 0 or above the
+     * product; this property does not depend on that. The quantity is 0 or more.
      */
     val subtotal: Long?
         get() {
             val product = LineItems.productOf(unitPrice, quantity) ?: return null
             if (discount < 0 && product > Long.MAX_VALUE + discount) return null
+            if (discount > 0 && product < Long.MIN_VALUE + discount) return null
             return product - discount
         }
+}
+
+/**
+ * The item list of a record that a repository read without its line items ([TransactionRepository.getAll]). It is
+ * empty and equal to every other empty list, so the record shows no items; a repository that gets such a record in
+ * [TransactionRepository.save] keeps the items that it has stored. Any other list, also an empty one, replaces them.
+ */
+internal object ItemsNotRead : AbstractList<LineItem>() {
+    override val size: Int get() = 0
+    override fun get(index: Int): LineItem = throw IndexOutOfBoundsException("Index: $index, Size: 0")
 }
 
 /** The limits and the calculation of the line items of a record. */
@@ -70,10 +82,11 @@ object LineItems {
     const val MIN_QUANTITY = 1
     const val MAX_QUANTITY = 999
 
-    /** Unit price x quantity, or null when it does not fit in a 64-bit integer. Both are 0 or more. */
+    /** Unit price x quantity, or null when it does not fit in a 64-bit integer, in either direction. The quantity is 0 or more. */
     fun productOf(unitPrice: Long, quantity: Int): Long? {
         if (unitPrice == 0L || quantity == 0) return 0
         if (unitPrice > Long.MAX_VALUE / quantity) return null
+        if (unitPrice < Long.MIN_VALUE / quantity) return null
         return unitPrice * quantity
     }
 
