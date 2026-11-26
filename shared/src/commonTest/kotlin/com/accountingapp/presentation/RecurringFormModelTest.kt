@@ -660,15 +660,17 @@ class RecurringFormModelTest {
     fun theAmountMissingGivesThePromptAndIsNotShown() {
         val m = opened()
 
-        assertEquals("請輸入金額", m.check.messages[RecurringField.Amount])
+        assertEquals("請輸入金額。", m.check.messages[RecurringField.Amount])
         assertNull(m.shownError(RecurringField.Amount))
         m.setAmount("   ")
-        assertEquals("請輸入金額", m.check.messages[RecurringField.Amount])
+        assertEquals("請輸入金額。", m.check.messages[RecurringField.Amount])
     }
 
     @Test
     fun anAmountBelowOneOrWithDecimalsGivesTheIntegerMessage() {
         val m = opened()
+        // Stage 3: the decimal places are checked by the currency of the account, so a TWD account is chosen first.
+        m.selectAccount(fx.bank.id)
 
         listOf("0", "-5", "1.5", "abc", "０").forEach { text ->
             m.setAmount(text)

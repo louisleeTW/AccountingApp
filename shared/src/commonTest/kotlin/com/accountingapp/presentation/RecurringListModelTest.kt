@@ -110,7 +110,7 @@ class RecurringListModelTest {
 
         assertEquals("支出", row.typeText)
         assertEquals(TransactionType.EXPENSE, row.type)
-        assertEquals("12,000", row.amountText)
+        assertEquals("NT$ 12,000", row.amountText)
         assertEquals("活存", row.accountText)
         assertEquals("餐飲", row.categoryText)
         assertEquals("每月", row.periodText)
@@ -127,7 +127,7 @@ class RecurringListModelTest {
         val row = opened().rows.single()
 
         assertEquals("收入", row.typeText)
-        assertEquals("45,000", row.amountText)
+        assertEquals("NT$ 45,000", row.amountText)
         assertEquals("薪資", row.categoryText)
         assertEquals("每年", row.periodText)
     }

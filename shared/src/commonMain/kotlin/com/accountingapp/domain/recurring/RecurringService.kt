@@ -85,6 +85,8 @@ class RecurringService(
             note = draft.note,
             createdOrder = (rules.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
             anchorDate = draft.startDate,
+            rate = draft.rate,
+            amountIn = draft.amountIn.takeIf { draft.type == TransactionType.TRANSFER },
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -119,6 +121,8 @@ class RecurringService(
             startDate = if (startChanged) draft.startDate else skipped.startDate,
             note = draft.note,
             anchorDate = anchor,
+            rate = draft.rate,
+            amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -219,8 +223,9 @@ class RecurringService(
     }
 
     private fun RecurringRuleDraft.toTransactionDraft() =
-        TransactionDraft(type, startDate, amount, accountId, toAccountId, categoryId, note)
+        TransactionDraft(type, startDate, amount, accountId, toAccountId, categoryId, note, rate, amountIn)
 
+    /** The record copies the amount, the rate and the amount in of the rule as they are now; it has no store and no line items. */
     private fun RecurringRule.toTransactionDraft(date: CalendarDate) =
-        TransactionDraft(type, date, amount, accountId, toAccountId, categoryId, note)
+        TransactionDraft(type, date, amount, accountId, toAccountId, categoryId, note, rate, amountIn)
 }

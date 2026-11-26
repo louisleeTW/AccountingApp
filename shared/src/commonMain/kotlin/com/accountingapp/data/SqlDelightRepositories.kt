@@ -281,6 +281,8 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 created_order = rule.createdOrder,
                 last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
+                rate = rule.rate?.micros,
+                amount_in = rule.amountIn,
             )
             queries.updateRecurringRule(
                 id = rule.id,
@@ -297,6 +299,8 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 created_order = rule.createdOrder,
                 last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
+                rate = rule.rate?.micros,
+                amount_in = rule.amountIn,
             )
         }
     }
@@ -328,6 +332,8 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
         anchorDate = parseIsoDate(anchor_date),
         lastProcessedDue = last_processed_due?.let(::parseIsoDate),
         generated = generated != 0L,
+        rate = rate?.let(ExchangeRate::ofMicros),
+        amountIn = amount_in,
     )
 }
 
