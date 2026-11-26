@@ -11,10 +11,13 @@ import com.accountingapp.presentation.StoreListMemory
 import com.accountingapp.presentation.StoreListModel
 import com.accountingapp.presentation.StoreSort
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,13 +44,47 @@ class StoreScreenActionsTest {
 
     private class Page(val actions: StoreScreenActions, val screen: StoreScreenState, val shown: MutableList<Pair<String, Boolean>>)
 
+    /**
+     * Counts each call and, while [gate] is not complete, holds the call before its block runs: the work waits, and the test
+     * reads the wait state. Completing [gate] resumes the call on the completing thread (the scope is unconfined).
+     */
+    private class GatedRunner : InlineRunner() {
+        var gate: CompletableDeferred<Unit>? = null
+        var calls = 0
+
+        override suspend fun <T> run(block: () -> T): T {
+            calls++
+            gate?.await()
+            return block()
+        }
+    }
+
+    /** Gives a position only when [position] completes; counts the requests and records the coroutine name of each request. */
+    private class GatedSource : LocationSource {
+        val position = CompletableDeferred<GeoPoint?>()
+        var requests = 0
+        var context: String? = null
+
+        override suspend fun permissionGranted() = true
+
+        override suspend fun positionOrNull(): GeoPoint? {
+            requests++
+            context = currentCoroutineContext()[CoroutineName]?.name
+            return position.await()
+        }
+    }
+
     /** The page after its entry: the model exists and the first read ended. Coroutines of the handlers start at once, on this thread. */
-    private fun page(runner: BlockingRunner = InlineRunner()): Page {
+    private fun page(
+        runner: BlockingRunner = InlineRunner(),
+        locations: LocationSource = source,
+        io: CoroutineContext = EmptyCoroutineContext,
+    ): Page {
         val shown = mutableListOf<Pair<String, Boolean>>()
         val screen = StoreScreenState(ENTERING) { text, isError -> shown += text to isError }
         val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
-        val actions = StoreScreenActions(screen, scope, runner, io = EmptyCoroutineContext)
-        runBlocking { actions.enter { StoreListModel(stores, source, StoreListMemory()) } }
+        val actions = StoreScreenActions(screen, scope, runner, io = io)
+        runBlocking { actions.enter { StoreListModel(stores, locations, StoreListMemory()) } }
         return Page(actions, screen, shown)
     }
 
@@ -332,5 +369,182 @@ class StoreScreenActionsTest {
 
         assertEquals(true, page.screen.list.formOpen)
         assertEquals(emptyList(), stores.list())
+    }
+
+    // --- the wait states, the second tap while a handler waits, and where the work runs ---
+
+    @Test
+    fun aTapThatEndedLetsTheNextTapStart() {
+        val id = addStore("A店")
+        val page = page()
+
+        page.actions.openAdd()
+        page.actions.cancelForm()
+        page.actions.openEdit(id)
+
+        assertEquals("編輯商店", page.screen.form?.title)
+    }
+
+    @Test
+    fun theDropdownShowsThePickedOptionWhileThePositionIsRequestedAndASecondPickStartsNothing() {
+        addStore("A店")
+        val gated = GatedSource()
+        val page = page(locations = gated)
+
+        page.actions.pickSort(StoreSort.DISTANCE)
+        page.actions.pickSort(StoreSort.DISTANCE)
+
+        assertEquals(StoreSort.DISTANCE, page.screen.choosing)
+        assertEquals(StoreSort.DISTANCE, shownSort(page.screen.list, page.screen.choosing))
+        assertEquals(StoreSort.DEFAULT, page.screen.list.sort)
+        assertEquals(true, page.screen.list.loading)
+        assertEquals(false, page.screen.list.sortEnabled)
+        assertEquals(1, gated.requests)
+
+        gated.position.complete(GeoPoint(25.0, 121.5))
+
+        assertEquals(StoreSort.DISTANCE, page.screen.list.sort)
+        assertNull(page.screen.choosing)
+        assertEquals(false, page.screen.list.loading)
+        assertEquals(true, page.screen.list.sortEnabled)
+        assertEquals(1, gated.requests)
+    }
+
+    @Test
+    fun theMaskCoversTheListWhileAnEnableRunsAndASecondTapStartsNothing() {
+        val id = addStore("A店", enabled = false)
+        val runner = GatedRunner()
+        val page = page(runner)
+        runner.calls = 0
+        runner.gate = CompletableDeferred()
+
+        page.actions.enable(id)
+        page.actions.enable(id)
+
+        assertTrue(page.screen.list.busy)
+        assertEquals(listOf(false), stores.list().map { it.store.enabled }) // the write waits in the runner
+        assertEquals(1, runner.calls)
+
+        runner.gate?.complete(Unit)
+
+        assertFalse(page.screen.list.busy)
+        assertEquals(listOf(true), page.screen.list.rows.map { it.enabled })
+        assertEquals(1, runner.calls)
+        assertEquals(listOf("啟用成功，此商店(A店)已啟用。" to false), page.shown)
+    }
+
+    @Test
+    fun theMaskCoversTheDisableDialogWhileTheDisableRunsAndASecondTapStartsNothing() {
+        val id = addStore("A店")
+        val runner = GatedRunner()
+        val page = page(runner)
+        page.actions.openDisable(id)
+        runner.calls = 0
+        runner.gate = CompletableDeferred()
+
+        page.actions.confirmDisable()
+        page.actions.confirmDisable()
+
+        assertEquals(true, page.screen.list.disableDialog?.saving)
+        assertEquals(listOf(true), stores.list().map { it.store.enabled }) // the write waits in the runner
+        assertEquals(1, runner.calls)
+
+        runner.gate?.complete(Unit)
+
+        assertNull(page.screen.list.disableDialog)
+        assertEquals(listOf(false), page.screen.list.rows.map { it.enabled })
+        assertEquals(1, runner.calls)
+        assertEquals(listOf("停用成功，此商店(A店)已停用。" to false), page.shown)
+    }
+
+    @Test
+    fun theDialogShowsTheSaveWhileTheWriteRunsAndASecondTapStartsNothing() {
+        val runner = GatedRunner()
+        val page = page(runner)
+        page.actions.openAdd()
+        val handlers = page.actions.formHandlers(page.actions.model!!.form!!)
+        handlers.onName("A店")
+        runner.calls = 0
+        runner.gate = CompletableDeferred()
+
+        handlers.onSave()
+        handlers.onSave()
+
+        assertEquals(true, page.screen.form?.saving)
+        assertEquals(emptyList(), stores.list()) // the write waits in the runner
+        assertEquals(1, runner.calls)
+
+        runner.gate?.complete(Unit)
+
+        assertNull(page.screen.form)
+        assertEquals(listOf("A店"), stores.list().map { it.store.name })
+        assertEquals(1, runner.calls)
+    }
+
+    @Test
+    fun theUseLocationButtonShowsTheWaitAndASecondTapStartsNoSecondRequest() {
+        val gated = GatedSource()
+        val page = page(locations = gated)
+        page.actions.openAdd()
+        val handlers = page.actions.formHandlers(page.actions.model!!.form!!)
+
+        handlers.onLocate()
+        handlers.onLocate()
+
+        assertEquals(true, page.screen.form?.locating)
+        assertEquals(1, gated.requests)
+
+        gated.position.complete(GeoPoint(25.0, 121.5))
+
+        assertEquals(false, page.screen.form?.locating)
+        assertEquals("已設定", page.screen.form?.locationText)
+        assertEquals(1, gated.requests)
+    }
+
+    @Test
+    fun everyHandlerThatReadsOrWritesGoesThroughTheRunner() {
+        val id = addStore("A店")
+        val runner = GatedRunner()
+
+        val page = page(runner)
+        assertEquals(1, runner.calls) // the read of the entry
+
+        page.actions.openEdit(id)
+        assertEquals(2, runner.calls)
+        page.actions.cancelForm()
+        assertEquals(2, runner.calls) // closing the dialog reads nothing
+
+        page.actions.openDisable(id)
+        assertEquals(3, runner.calls)
+        page.actions.confirmDisable()
+        assertEquals(4, runner.calls)
+
+        page.actions.enable(id)
+        assertEquals(5, runner.calls)
+
+        page.actions.openAdd()
+        assertEquals(6, runner.calls)
+        val handlers = page.actions.formHandlers(page.actions.model!!.form!!)
+        handlers.onName("B店")
+        handlers.onSave()
+        assertEquals(7, runner.calls)
+        assertEquals(listOf("A店", "B店"), stores.list().map { it.store.name }.sorted())
+    }
+
+    @Test
+    fun thePositionRequestsOfTheSortAndOfTheDialogRunInTheIoContext() {
+        addStore("A店")
+        val gated = GatedSource().also { it.position.complete(GeoPoint(25.0, 121.5)) }
+        val page = page(locations = gated, io = CoroutineName("io"))
+
+        page.actions.pickSort(StoreSort.DISTANCE)
+        assertEquals(1, gated.requests)
+        assertEquals("io", gated.context)
+
+        gated.context = null
+        page.actions.openAdd()
+        page.actions.formHandlers(page.actions.model!!.form!!).onLocate()
+        assertEquals(2, gated.requests)
+        assertEquals("io", gated.context)
     }
 }
