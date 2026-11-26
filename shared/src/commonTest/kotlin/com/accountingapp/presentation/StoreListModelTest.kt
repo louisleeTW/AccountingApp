@@ -17,6 +17,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
@@ -67,6 +68,9 @@ internal class FlakyStoreRepository(private val inner: StoreRepository = InMemor
     /** After the next successful write every read fails: the write goes through, the reload after it fails. */
     var failReadsAfterNextWrite = false
 
+    /** The number of `getAll` calls that still work; the next one fails. Null: no such limit. */
+    var getAllCallsBeforeFailure: Int? = null
+
     override fun get(id: String): Store? {
         if (failReads) throw IllegalStateException("read failed")
         return inner.get(id)
@@ -74,6 +78,10 @@ internal class FlakyStoreRepository(private val inner: StoreRepository = InMemor
 
     override fun getAll(): List<Store> {
         if (failReads) throw IllegalStateException("read failed")
+        getAllCallsBeforeFailure?.let { left ->
+            if (left <= 0) throw IllegalStateException("read failed")
+            getAllCallsBeforeFailure = left - 1
+        }
         return inner.getAll()
     }
 
@@ -147,19 +155,19 @@ class StoreListModelTest {
     @Test
     fun rowsHaveEnabledStoresFirstThenDisabledOnesEachInTheDefaultOrderNumberedFromOne() {
         val a = service.add(StoreDraft("A店"))
-        val b = service.add(StoreDraft("B店"))
+        val z = service.add(StoreDraft("Z店"))
         val c = service.add(StoreDraft("C店"))
         val d = service.add(StoreDraft("D店"))
         use(c.id, CalendarDate(2026, 11, 20))
         use(a.id, CalendarDate(2026, 11, 10))
-        use(b.id, CalendarDate(2026, 11, 25))
-        service.disable(b.id)
+        use(z.id, CalendarDate(2026, 11, 25))
+        service.disable(z.id)
         service.disable(d.id)
 
         val state = enter()
 
-        // enabled: C (11/20), A (11/10); disabled: B (11/25), D (never used)
-        assertEquals(listOf("C店", "A店", "B店", "D店"), names(state))
+        // enabled: C (11/20), A (11/10); disabled: Z (11/25), D (never used): the name order of the disabled group is D, Z
+        assertEquals(listOf("C店", "A店", "Z店", "D店"), names(state))
         assertEquals(listOf(1, 2, 3, 4), state.rows.map { it.number })
         assertEquals(listOf(true, true, false, false), state.rows.map { it.enabled })
         assertNull(state.emptyText)
@@ -245,6 +253,67 @@ class StoreListModelTest {
     }
 
     @Test
+    fun aFailedQueryOnALaterEntryAfterAnEmptyListKeepsTheEmptyText() {
+        enter()
+        repository.failReads = true
+
+        val laterVisit = StoreListModel(service, source, memory)
+        laterVisit.open()
+        val after = laterVisit.load()
+
+        assertTrue(after.rows.isEmpty())
+        assertEquals("尚無商店", after.emptyText)
+        assertFalse(after.loading)
+        assertEquals("查詢失敗，請重新操作。", after.message?.text)
+        assertEquals(true, after.message?.isError)
+    }
+
+    @Test
+    fun aFailedQueryOnALaterEntryShowsTheStateOfTheLastWriteDoneInTheDistanceOrder() = runTest {
+        val a = service.add(StoreDraft("A店", location = near(100.0)))
+        source.position = here
+        enter()
+        chooseDistance()
+        assertTrue(model.tapDisable(a.id))
+        assertTrue(model.beginDisable())
+        assertEquals("已停用", model.confirmDisable().rows.single().stateText)
+        repository.failReads = true
+
+        val laterVisit = StoreListModel(service, source, memory)
+        laterVisit.open()
+        val after = laterVisit.load()
+
+        assertEquals("已停用", after.rows.single().stateText)
+        assertEquals(listOf(StoreAction.EDIT, StoreAction.ENABLE), after.rows.single().actions)
+        assertEquals("查詢失敗，請重新操作。", after.message?.text)
+    }
+
+    @Test
+    fun aFailedExtraReadOfTheDefaultOrderAfterAWriteInTheDistanceOrderKeepsTheOldMemory() = runTest {
+        val a = service.add(StoreDraft("A店", location = near(100.0)))
+        source.position = here
+        enter()
+        chooseDistance()
+        assertTrue(model.tapDisable(a.id))
+        assertTrue(model.beginDisable())
+        // the reload in the distance order reads once and works; the extra read of the default order fails
+        repository.getAllCallsBeforeFailure = 1
+        val afterWrite = model.confirmDisable()
+        repository.getAllCallsBeforeFailure = null
+        assertEquals("已停用", afterWrite.rows.single().stateText)
+        assertEquals("停用成功，此商店(A店)已停用。", afterWrite.message?.text)
+        repository.failReads = true
+
+        val laterVisit = StoreListModel(service, source, memory)
+        laterVisit.open()
+        val after = laterVisit.load()
+
+        // the memory still holds the rows of the entry, before the write
+        assertEquals("啟用中", after.rows.single().stateText)
+        assertEquals("查詢失敗，請重新操作。", after.message?.text)
+    }
+
+    @Test
     fun aRetryAfterAFailedQueryShowsTheRows() {
         service.add(StoreDraft("全聯"))
         repository.failReads = true
@@ -279,18 +348,21 @@ class StoreListModelTest {
 
     @Test
     fun choosingTheDefaultOrderAgainRearrangesTheListAndHidesTheDistanceColumn() = runTest {
-        service.add(StoreDraft("B店", location = near(500.0)))
-        service.add(StoreDraft("A店", location = near(100.0)))
+        service.add(StoreDraft("近店", location = near(100.0)))
+        val far = service.add(StoreDraft("遠店", location = near(900.0)))
+        use(far.id, CalendarDate(2026, 11, 20))
         source.position = here
         enter()
-        chooseDistance()
+        // the distance order and the default order differ: the used store is far away
+        assertEquals(listOf("近店", "遠店"), names(chooseDistance()))
 
         assertTrue(model.beginSort(StoreSort.DEFAULT))
         val state = model.completeSort()
 
         assertEquals(StoreSort.DEFAULT, state.sort)
         assertFalse(state.showsDistance)
-        assertEquals(listOf("A店", "B店"), names(state))
+        assertEquals(listOf("遠店", "近店"), names(state))
+        assertEquals(listOf(1, 2), state.rows.map { it.number })
         assertTrue(state.rows.all { it.distanceText == null })
     }
 
@@ -325,9 +397,9 @@ class StoreListModelTest {
 
     @Test
     fun byDistanceKeepsDisabledStoresAfterTheEnabledOnes() = runTest {
-        val near = service.add(StoreDraft("近的停用", location = near(10.0)))
+        val nearOff = service.add(StoreDraft("近的停用", location = near(10.0)))
         service.add(StoreDraft("遠的啟用", location = near(900.0)))
-        service.disable(near.id)
+        service.disable(nearOff.id)
         source.position = here
         enter()
 
@@ -338,13 +410,32 @@ class StoreListModelTest {
     }
 
     @Test
+    fun byDistanceOrdersTheDisabledStoresNearToFarAndNotByName() = runTest {
+        service.add(StoreDraft("啟用", location = near(500.0)))
+        val nearOff = service.add(StoreDraft("Z近停用", location = near(100.0)))
+        val farOff = service.add(StoreDraft("A遠停用", location = near(800.0)))
+        service.disable(nearOff.id)
+        service.disable(farOff.id)
+        source.position = here
+        enter()
+
+        val state = chooseDistance()
+
+        // the name order of the disabled group is A遠停用, Z近停用; the distance order is the reverse
+        assertEquals(listOf("啟用", "Z近停用", "A遠停用"), names(state))
+        assertEquals(listOf(true, false, false), state.rows.map { it.enabled })
+    }
+
+    @Test
     fun withNoStoreThatHasALocationTheDistanceIsDashForEveryStoreInTheDefaultOrder() = runTest {
-        val a = service.add(StoreDraft("A店"))
+        val z = service.add(StoreDraft("Z店"))
+        service.add(StoreDraft("A店"))
         service.add(StoreDraft("B店"))
-        service.add(StoreDraft("C店"))
-        use(a.id, CalendarDate(2026, 11, 1))
+        use(z.id, CalendarDate(2026, 11, 1))
         source.position = here
         val inDefaultOrder = names(enter())
+        // guards the data: the default order (last use first) is not the name order
+        assertEquals(listOf("Z店", "A店", "B店"), inDefaultOrder)
 
         val state = chooseDistance()
 
@@ -564,6 +655,27 @@ class StoreListModelTest {
         assertEquals(StoreSort.DISTANCE, state.sort)
         assertEquals(distanceState.rows, state.rows)
         assertEquals("查詢失敗，請重新操作。", state.message?.text)
+    }
+
+    @Test
+    fun aCanceledPositionRequestEndsTheLoadingAndTheDropdownWorksAgain() = runTest {
+        service.add(StoreDraft("店", location = near(50.0)))
+        source.never = true
+        enter()
+        assertTrue(model.beginSort(StoreSort.DISTANCE))
+        val job = launch { model.completeSort() }
+        runCurrent()
+        assertTrue(model.state.loading)
+        assertFalse(model.state.sortEnabled)
+
+        job.cancel()
+        runCurrent()
+
+        assertFalse(model.state.loading)
+        assertTrue(model.state.sortEnabled)
+        assertEquals(StoreSort.DEFAULT, model.state.sort)
+        assertNull(model.state.message)
+        assertTrue(model.acceptsTaps)
     }
 
     @Test
@@ -906,6 +1018,37 @@ class StoreListModelTest {
         val retried = model.confirmDisable()
         assertNull(retried.disableDialog)
         assertEquals("停用成功，此商店(A店)已停用。", retried.message?.text)
+    }
+
+    @Test
+    fun aTapOnEditWhoseStoreCannotBeReadOpensNoDialogAndShowsTheQueryFailure() {
+        val store = service.add(StoreDraft("全聯"))
+        enter()
+        repository.failReads = true
+
+        val opened = model.tapEdit(store.id)
+
+        assertNull(opened)
+        assertFalse(model.state.formOpen)
+        assertNull(model.form)
+        assertEquals("查詢失敗，請重新操作。", model.state.message?.text)
+        assertEquals(true, model.state.message?.isError)
+        assertTrue(model.acceptsTaps)
+    }
+
+    @Test
+    fun aTapOnDisableWhoseStoreCannotBeReadOpensNoDialogAndShowsTheQueryFailure() {
+        val store = service.add(StoreDraft("全聯"))
+        enter()
+        repository.failReads = true
+
+        val opened = model.tapDisable(store.id)
+
+        assertFalse(opened)
+        assertNull(model.state.disableDialog)
+        assertEquals("查詢失敗，請重新操作。", model.state.message?.text)
+        assertEquals(true, model.state.message?.isError)
+        assertTrue(model.acceptsTaps)
     }
 
     @Test

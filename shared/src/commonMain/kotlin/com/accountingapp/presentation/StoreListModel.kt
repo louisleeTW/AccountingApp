@@ -159,7 +159,7 @@ class StoreListModel(
             state.copy(loading = false, rows = rows, emptyText = emptyTextOf(rows), message = null)
         } catch (e: Exception) {
             rethrowCancellation(e)
-            state.copy(loading = false, message = post(QUERY_FAILED_MESSAGE))
+            state.copy(loading = false, emptyText = memory.rows?.let(::emptyTextOf), message = post(QUERY_FAILED_MESSAGE))
         }
         pendingLoad = false
         return state
@@ -398,9 +398,17 @@ class StoreListModel(
         state = if (rows == null) {
             closed.copy(message = post(QUERY_FAILED_MESSAGE))
         } else {
-            if (sort == StoreSort.DEFAULT) memory.rows = rows
+            memory.rows = if (sort == StoreSort.DEFAULT) rows else defaultRowsOrKeep()
             closed.copy(rows = rows, emptyText = emptyTextOf(rows), message = post(text, isError))
         }
+    }
+
+    /** The rows in the default order after a write done in the distance order; a failed read keeps the old memory. */
+    private fun defaultRowsOrKeep(): List<StoreRow>? = try {
+        readRows(StoreSort.DEFAULT, null)
+    } catch (e: Exception) {
+        rethrowCancellation(e)
+        memory.rows
     }
 
     /** Enabled stores first, then the disabled ones, each group in the order of the entries; numbered from 1. */

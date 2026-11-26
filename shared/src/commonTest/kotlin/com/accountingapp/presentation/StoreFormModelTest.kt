@@ -352,6 +352,8 @@ class StoreFormModelTest {
         val store = service.add(StoreDraft("全聯", taipei))
         source.permission = false
         val form = editForm(store.id)
+        form.setName("全聯店") // a valid change, so that canSave can show the restore
+        assertTrue(form.state.canSave)
 
         val state = locate(form)
 
@@ -361,6 +363,8 @@ class StoreFormModelTest {
         assertFalse(state.locating)
         assertTrue(state.canUseLocation)
         assertTrue(state.canCancel)
+        assertTrue(state.canSave)
+        assertNull(state.nameError)
         assertEquals(0, source.positionAsks)
     }
 
@@ -409,6 +413,8 @@ class StoreFormModelTest {
         val store = service.add(StoreDraft("全聯", taipei))
         source.position = null
         val form = editForm(store.id)
+        form.setName("全聯店") // a valid change, so that canSave can show the restore
+        assertTrue(form.state.canSave)
 
         val state = locate(form)
 
@@ -417,6 +423,8 @@ class StoreFormModelTest {
         assertEquals(true, state.message?.isError)
         assertTrue(state.canUseLocation)
         assertTrue(state.canCancel)
+        assertTrue(state.canSave)
+        assertNull(state.nameError)
     }
 
     @Test
@@ -425,6 +433,8 @@ class StoreFormModelTest {
         source.never = true
         source.permissionDelay = 45_000
         val form = editForm(store.id)
+        form.setName("全聯店") // a valid change, so that canSave can show the restore
+        assertTrue(form.state.canSave)
         val start = currentTime
 
         val state = locate(form)
@@ -436,18 +446,24 @@ class StoreFormModelTest {
         assertFalse(state.locating)
         assertTrue(state.canUseLocation)
         assertTrue(state.canCancel)
+        assertTrue(state.canSave)
+        assertNull(state.nameError)
     }
 
     @Test
     fun withNoPermissionQuestionTheTenSecondsStartAtTheTap() = runTest {
         source.never = true
         val form = addForm()
+        form.setName("全聯") // a valid name, so that canSave can show the restore
+        assertTrue(form.state.canSave)
         val start = currentTime
 
         val state = locate(form)
 
         assertEquals(10_000L, currentTime - start)
         assertEquals("無法取得目前位置，請稍後再試。", state.message?.text)
+        assertTrue(state.canSave)
+        assertNull(state.nameError)
     }
 
     @Test
