@@ -48,6 +48,13 @@ sealed class DomainError {
     data object CategoryNotAllowed : DomainError()
     data object SameTransferAccounts : DomainError()
     data object NoteTooLong : DomainError()
+    data object StoreNotFound : DomainError()
+
+    /** A disable of a store that is already disabled. */
+    data object StoreDisabled : DomainError()
+
+    /** An enable of a store that is not disabled. */
+    data object StoreNotDisabled : DomainError()
     data object RecurringRuleNotFound : DomainError()
     data object RecurringRuleAlreadyPaused : DomainError()
     data object RecurringRuleAlreadyActive : DomainError()
@@ -58,14 +65,14 @@ class DomainException(val error: DomainError) : RuntimeException(error.toString(
 
 internal fun fail(error: DomainError): Nothing = throw DomainException(error)
 
-/** Shared name rules of accounts and categories. */
+/** Shared name rules of accounts, categories and stores. */
 internal object Names {
     const val MAX_LENGTH = 20
 
-    fun normalize(raw: String): String {
+    fun normalize(raw: String, maxLength: Int = MAX_LENGTH): String {
         val name = raw.trim()
         if (name.isEmpty()) fail(DomainError.NameRequired)
-        if (name.length > MAX_LENGTH) fail(DomainError.NameTooLong)
+        if (name.length > maxLength) fail(DomainError.NameTooLong)
         return name
     }
 

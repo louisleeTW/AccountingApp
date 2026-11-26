@@ -1,0 +1,12 @@
+-- Stage 3: stores, and the store of a record. A store has a name, an optional location (latitude and longitude in
+-- degrees, both null or both set), a note and a state. Existing records have no store, so every stage-2 record keeps
+-- its meaning.
+CREATE TABLE store (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL,
+    note TEXT NOT NULL,
+    enabled INTEGER NOT NULL
+);
+ALTER TABLE record ADD COLUMN store_id TEXT;

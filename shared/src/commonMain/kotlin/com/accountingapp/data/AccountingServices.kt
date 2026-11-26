@@ -8,6 +8,7 @@ import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.recurring.RecurringService
+import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.systemToday
 import com.accountingapp.domain.transaction.TransactionService
 
@@ -21,6 +22,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val transactionRepository = SqlDelightTransactionRepository(database)
     private val budgetRepository = SqlDelightBudgetRepository(database)
     private val recurringRepository = SqlDelightRecurringRuleRepository(database)
+    private val storeRepository = SqlDelightStoreRepository(database)
 
     val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository)
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
@@ -29,4 +31,5 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val balances = BalanceService(accountRepository, transactionRepository)
     val monthly = MonthlyService(transactionRepository, categoryRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
+    val stores = StoreService(storeRepository, transactionRepository)
 }

@@ -21,6 +21,9 @@ import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringRuleRepository
 import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.location.GeoPoint
+import com.accountingapp.domain.store.Store
+import com.accountingapp.domain.store.StoreRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -28,6 +31,7 @@ import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Record as RecordRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
+import com.accountingapp.data.db.Store as StoreRow
 
 class SqlDelightAccountRepository(database: AccountingDatabase) : AccountRepository {
     private val queries = database.accountingQueries
@@ -137,6 +141,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 rate = transaction.rate?.micros,
                 amount_in = transaction.amountIn,
                 saved_at = transaction.savedAt,
+                store_id = transaction.storeId,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -152,6 +157,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 rate = transaction.rate?.micros,
                 amount_in = transaction.amountIn,
                 saved_at = transaction.savedAt,
+                store_id = transaction.storeId,
             )
         }
     }
@@ -174,6 +180,44 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         rate = rate?.let(ExchangeRate::ofMicros),
         amountIn = amount_in,
         savedAt = saved_at,
+        storeId = store_id,
+    )
+}
+
+class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): Store? = queries.selectStore(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<Store> = queries.selectAllStores().executeAsList().map { it.toDomain() }
+
+    override fun save(store: Store) {
+        queries.transaction {
+            queries.insertStoreIfMissing(
+                id = store.id,
+                name = store.name,
+                latitude = store.location?.latitude,
+                longitude = store.location?.longitude,
+                note = store.note,
+                enabled = store.enabled.toLong(),
+            )
+            queries.updateStore(
+                id = store.id,
+                name = store.name,
+                latitude = store.location?.latitude,
+                longitude = store.location?.longitude,
+                note = store.note,
+                enabled = store.enabled.toLong(),
+            )
+        }
+    }
+
+    private fun StoreRow.toDomain() = Store(
+        id = id,
+        name = name,
+        location = if (latitude != null && longitude != null) GeoPoint(latitude, longitude) else null,
+        note = note,
+        enabled = enabled != 0L,
     )
 }
 

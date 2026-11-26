@@ -38,6 +38,8 @@ data class Transaction(
     val amountIn: Long? = null,
     /** When the record was last saved (added or edited); a later save has a larger value. 0 for a record of stage 2. */
     val savedAt: Long = 0,
+    /** The store of the record, or null. A record keeps the id; the name of the store is read from the store. */
+    val storeId: String? = null,
 )
 
 /** The values that the user enters to add or edit a record. */

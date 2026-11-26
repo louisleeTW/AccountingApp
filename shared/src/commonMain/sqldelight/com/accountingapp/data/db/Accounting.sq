@@ -35,7 +35,17 @@ CREATE TABLE record (
     recurring INTEGER NOT NULL DEFAULT 0,
     rate INTEGER,
     amount_in INTEGER,
-    saved_at INTEGER NOT NULL DEFAULT 0
+    saved_at INTEGER NOT NULL DEFAULT 0,
+    store_id TEXT
+);
+
+CREATE TABLE store (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL,
+    note TEXT NOT NULL,
+    enabled INTEGER NOT NULL
 );
 
 CREATE TABLE budget (
@@ -101,17 +111,31 @@ SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
 INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
-    rate, amount_in, saved_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    rate, amount_in, saved_at, store_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
-    recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at
+    recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at, store_id = :store_id
 WHERE id = :id;
 
 deleteRecord:
 DELETE FROM record WHERE id = ?;
+
+selectStore:
+SELECT * FROM store WHERE id = ?;
+
+selectAllStores:
+SELECT * FROM store ORDER BY rowid;
+
+insertStoreIfMissing:
+INSERT OR IGNORE INTO store (id, name, latitude, longitude, note, enabled)
+VALUES (?, ?, ?, ?, ?, ?);
+
+updateStore:
+UPDATE store SET name = :name, latitude = :latitude, longitude = :longitude, note = :note, enabled = :enabled
+WHERE id = :id;
 
 selectBudgetsOf:
 SELECT * FROM budget WHERE kind = ? AND target_id = ?;
