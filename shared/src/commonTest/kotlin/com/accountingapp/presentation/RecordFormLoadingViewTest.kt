@@ -3,7 +3,9 @@ package com.accountingapp.presentation
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -63,18 +65,60 @@ class RecordFormLoadingViewTest {
         assertTrue(RecordFormModel.showsFormButtons(null, null))
     }
 
-    @Test
-    fun withAViewTheCircleAndTheRowFollowTheStateOfTheRecordRead() {
-        val id = storedRecordId()
-        val loading = f.newModel(id).also { it.open() }.view()
-        val loaded = f.opened(id).view()
-        val added = f.opened().view()
+    // ---- with a view: one assertion pair for each state of the record read ----
 
-        assertTrue(RecordFormModel.showsRecordLoading(id, loading))
-        assertFalse(RecordFormModel.showsFormButtons(id, loading))
-        assertFalse(RecordFormModel.showsRecordLoading(id, loaded))
-        assertTrue(RecordFormModel.showsFormButtons(id, loaded))
-        assertFalse(RecordFormModel.showsRecordLoading(null, added))
-        assertTrue(RecordFormModel.showsFormButtons(null, added))
+    @Test
+    fun aNewFormWithItsViewShowsNoLoadingCircleAndTheButtonRow() {
+        val view = f.opened().view()
+
+        assertFalse(RecordFormModel.showsRecordLoading(null, view))
+        assertTrue(RecordFormModel.showsFormButtons(null, view))
+    }
+
+    @Test
+    fun anEditFormWhileTheRecordLoadsShowsTheLoadingCircleAndNoButtonRow() {
+        val id = storedRecordId()
+        val view = f.newModel(id).also { it.open() }.view()
+
+        assertEquals(LoadState.LOADING, view.state.recordLoad)
+        assertTrue(RecordFormModel.showsRecordLoading(id, view))
+        assertFalse(RecordFormModel.showsFormButtons(id, view))
+    }
+
+    @Test
+    fun anEditFormWithTheRecordReadShowsNoLoadingCircleAndTheButtonRow() {
+        val id = storedRecordId()
+        val view = f.opened(id).view()
+
+        assertEquals(LoadState.READY, view.state.recordLoad)
+        assertFalse(RecordFormModel.showsRecordLoading(id, view))
+        assertTrue(RecordFormModel.showsFormButtons(id, view))
+    }
+
+    @Test
+    fun anEditFormWhoseReadFailedShowsNoLoadingCircleAndTheButtonRowBesideTheErrorBox() {
+        val id = storedRecordId()
+        val m = f.newModel(id)
+        m.open()
+        assertNull(m.finishRecordRead(RecordRead.Failed))
+        val view = m.view()
+
+        assertEquals(LoadState.FAILED, view.state.recordLoad)
+        assertFalse(RecordFormModel.showsRecordLoading(id, view))
+        assertTrue(RecordFormModel.showsFormButtons(id, view))
+    }
+
+    @Test
+    fun anEditFormWhoseRecordIsMissingKeepsTheLoadingCircleAndNoButtonRowWhileThePageGoesBack() {
+        val id = "record-that-was-deleted"
+        val m = f.newModel(id)
+        m.open()
+        val goBackMessage = m.finishRecordRead(m.readRecord())
+        val view = m.view()
+
+        assertEquals("編輯失敗，此紀錄已不存在。", goBackMessage)
+        assertEquals(LoadState.LOADING, view.state.recordLoad)
+        assertTrue(RecordFormModel.showsRecordLoading(id, view))
+        assertFalse(RecordFormModel.showsFormButtons(id, view))
     }
 }
