@@ -72,6 +72,15 @@ import com.accountingapp.presentation.ActionGate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.accountSaveButtonLook
+import com.accountingapp.presentation.AccountFormExit
+import com.accountingapp.presentation.INTEREST_RATE_HINT
+import com.accountingapp.presentation.accountCurrencyDisabledTitle
+import com.accountingapp.presentation.accountCurrencyEnabled
+import com.accountingapp.presentation.accountCurrencyOptions
+import com.accountingapp.presentation.accountFormExit
+import com.accountingapp.presentation.bodyLines
+import com.accountingapp.presentation.currencyOptionLabel
+import com.accountingapp.presentation.initialRateHint
 import com.accountingapp.presentation.accountTypeDisabledTitle
 import com.accountingapp.presentation.accountTypeEnabled
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
@@ -89,7 +98,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_COMPACT_RADIO_STYLE
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
 import com.accountingapp.app.theme.tealFinanceAccountCardHeight
 
-/** Account list. Layout of the `stage-2 ` frames of account management: top bar, page actions, account cards, archive dialog. */
+/** Account list. Layout of the `stage-2 ` and `stage-3 ` frames of account management: top bar, page actions, account cards, archive dialog. */
 @Composable
 fun AccountListScreen(
     app: AppContainer,
@@ -270,8 +279,12 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
                     )
                 }
             }
-            Text(row.balanceText, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_BALANCE_LINE), style = MaterialTheme.typography.titleMedium, color = primary)
-            Text(row.summaryText, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_SUMMARY_LINE), style = MaterialTheme.typography.bodyMedium, color = secondary)
+            // The lines follow `bodyLines`: balance, the TWD value of a foreign account, then the summary (frames 70:2, 70:113).
+            val (balance, rest) = row.bodyLines.let { it.first() to it.drop(1) }
+            Text(balance, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_BALANCE_LINE), style = MaterialTheme.typography.titleMedium, color = primary)
+            rest.forEach { line ->
+                Text(line, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_SUMMARY_LINE), style = MaterialTheme.typography.bodyMedium, color = secondary)
+            }
         }
         // 40 x 40 buttons side by side (pitch 40); the touch target of each is still 48 high (frames 24:22, 24:25, 24:177).
         DrawnControlSizes {
@@ -317,7 +330,7 @@ private fun ArchiveDialog(accountName: String, busy: Boolean, onCancel: () -> Un
     }
 }
 
-/** Add form when [editId] is null, else the edit form of that account. Layout of the `stage-2 ` frames of account management. */
+/** Add form when [editId] is null, else the edit form of that account. Layout of the `stage-2 ` and `stage-3 ` frames of account management. */
 @Composable
 fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Boolean) -> Unit, onDone: (String?, Boolean) -> Unit) {
     var form by remember { mutableStateOf(if (editId == null) AddAccountForm() else null) }
@@ -343,9 +356,11 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
 
     val f = form
     fun cancel() {
-        if (saving) return
-        val start = initial
-        if (f == null || start == null || !f.hasChangesFrom(start)) onDone(null, false) else discarding = true
+        when (accountFormExit(f, initial, saving)) {
+            AccountFormExit.Leave -> onDone(null, false)
+            AccountFormExit.ShowDiscardDialog -> discarding = true
+            AccountFormExit.Ignored -> Unit
+        }
     }
     androidx.activity.compose.BackHandler { cancel() }
 
@@ -370,6 +385,15 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                             error = validation.nameError?.message ?: nameError,
                         )
                         AccountTypeOptions(f.type, isEdit = !isAdd) { form = f.copy(type = it) }
+                        // Frames 71:2, 71:57, 71:323: the currency sits between the type and the balance; disabled on edit.
+                        FormDropdownField(
+                            label = "幣別 *",
+                            options = accountCurrencyOptions.map { it to currencyOptionLabel(it) },
+                            selected = f.currency,
+                            enabled = accountCurrencyEnabled(isEdit = !isAdd),
+                            onPick = { form = f.withCurrency(it) },
+                            disabledTitle = accountCurrencyDisabledTitle(isEdit = !isAdd),
+                        )
                         FormTextField(
                             value = f.balanceText,
                             onValueChange = { form = f.copy(balanceText = it) },
@@ -377,6 +401,16 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                             placeholder = "請輸入初始餘額",
                             error = validation.balanceError?.message,
                         )
+                        if (f.showsInitialRate) {
+                            FormTextField(
+                                value = f.initialRateText,
+                                onValueChange = { form = f.copy(initialRateText = it) },
+                                label = "初始匯率 *",
+                                placeholder = "請輸入初始匯率",
+                                error = validation.initialRateError?.message,
+                                helper = initialRateHint(f.currency),
+                            )
+                        }
                         if (f.type == AccountType.FIXED_DEPOSIT) {
                             DateField("到期日", f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true, showIcon = true)
                             FormTextField(
@@ -385,6 +419,7 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                                 label = "利率 (%)",
                                 placeholder = "請輸入年利率",
                                 error = validation.interestRateError?.message,
+                                helper = INTEREST_RATE_HINT,
                             )
                         }
                         FormTextField(

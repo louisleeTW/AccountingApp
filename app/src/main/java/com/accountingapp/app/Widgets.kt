@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -412,6 +413,8 @@ private fun PressField(
     /** The kind of the field; it decides the opacity while the field cannot be used. */
     kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
+    /** Draws the 2dp accent border and the accent label while the menu of the field is open (frame 71:57). */
+    focused: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     FieldFrame(
@@ -419,7 +422,8 @@ private fun PressField(
         error = error,
         helper = helper,
         helperWarning = helperWarning,
-        focused = false,
+        focused = focused,
+        accentLabelWhenFocused = focused,
         minHeight = tealFinanceTextFieldMinHeight(singleLine = true),
         shape = shape,
         alpha = fieldAlpha(kind, enabled),
@@ -596,6 +600,71 @@ fun PickerField(
         }
     }
 }
+
+/**
+ * A drop-down field over [options] (id, text), as the currency field of the account form draws it (frames 71:2, 71:57,
+ * 71:323): the arrow at the end, a menu as wide as the field with 40 high rows and the chosen row tinted, and the accent
+ * border and label while the menu is open. When [enabled] is false the field is dimmed, takes no tap, and [disabledTitle]
+ * is its spoken description.
+ */
+@Composable
+fun <T> FormDropdownField(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    onPick: (T) -> Unit,
+    disabledTitle: String? = null,
+) {
+    var open by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableStateOf(0) }
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
+        PressField(
+            value = options.firstOrNull { it.first == selected }?.second.orEmpty(),
+            label = label,
+            placeholder = "",
+            error = null,
+            enabled = enabled,
+            onClick = { open = true },
+            trailing = {
+                Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(scheme))
+            },
+            disabledTitle = disabledTitle,
+            focused = open,
+        )
+        DropdownMenu(
+            expanded = open && enabled,
+            onDismissRequest = { open = false },
+            modifier = Modifier.width(with(LocalDensity.current) { widthPx.toDp() }),
+            shape = MaterialTheme.shapes.small,
+            containerColor = scheme.surface,
+        ) {
+            options.forEach { (id, text) ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(FORM_DROPDOWN_ROW_HEIGHT)
+                        .background(if (id == selected) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
+                        .clickable(role = Role.Button) {
+                            open = false
+                            onPick(id)
+                        }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/** A row of the drop-down menu of [FormDropdownField] is 40 high (frame 71:57). */
+private val FORM_DROPDOWN_ROW_HEIGHT = 40.dp
+
+/** The chosen row of the menu is the accent colour at 14% (frame 71:106). */
+private const val FORM_DROPDOWN_SELECTED_ALPHA = 0.14f
 
 /** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
 internal const val DISABLED_FIELD_ALPHA = 0.6f
