@@ -216,3 +216,161 @@ The scope also holds the update of the stage-1 and stage-2 documents that stage-
 
 ### Confirmed
 2026-11-21T12:17:12+0800 — the user confirmed this file as the shared understanding (「確認，繼續」).
+
+## stage-4 2026-11-25
+
+## Clarification: accounting app, stage-4
+
+### Request
+/Volumes/SSD/ai-agent-tasks/20261125/232238-記帳App階段四規格設計/details/pm/request.md
+
+The request has two sources and two later additions of the user: the stage-4 row of `docs/規劃/roadmap.md`; items 1 to 6 of `/Volumes/SSD/ai-agent-tasks/20261120/192626-記帳App階段二至六開發/details/stage-4-additions.en.md`; and the note in the list of recurring rules (the words of the user in this Session).
+
+### Baseline
+/Volumes/SSD/ai-agent-tasks/20261125/232238-記帳App階段四規格設計/details/pm/baseline-summary.md
+
+Earlier decisions D-1 to D-73 (stage-2 and stage-3) are in `docs/規劃/clarification.md` and in the stage-3 task folder. They stay settled, except where a decision below changes them.
+
+### Questions and answers
+
+1. Question: 信用卡在 App 裡要用哪一種形式？（刷卡先累計未繳金額、繳款時才從帳戶扣款，兩種形式都做得到）
+   - Recommended: 帳戶類型「信用卡」。
+   - Answer of the user: 應該會屬於帳戶的付款方式，而不是新增帳戶，這樣會不好管理，因為信用卡還是會綁定某個帳戶
+2. Question: 信用卡要不要記錄「結帳日」與「繳款截止日」？
+   - Recommended: 選填。
+   - Answer of the user: 選填 (Recommended)
+3. Question: 刷卡消費要在哪一天計入月度報表與預算？
+   - Recommended: 消費日。
+   - Answer of the user: 消費日 (Recommended)
+4. Question: 每張信用卡的回饋規則要多細？
+   - Recommended: 每張卡一個回饋率。
+   - Answer of the user: 每張卡一個回饋率 (Recommended)
+5. Question: 信用卡要在哪裡管理（新增、編輯、看未繳明細、繳款）？
+   - Recommended: 帳戶分頁內：每個帳戶列的下方列出綁定它的信用卡與未繳金額；點卡片進入信用卡頁。
+   - Answer of the user: 帳戶分頁內 (Recommended)
+6. Question: 繳款紀錄要怎麼產生？（繳款會減少綁定帳戶的餘額與該卡的未繳金額，不計入報表與預算）
+   - Recommended: 手動繳款，可部分繳：金額預設帶入本期應繳（沒填結帳日就帶未繳總額），可改金額與日期。
+   - Answer of the user: 手動繳款，可部分繳 (Recommended)
+7. Question: 信用卡未繳金額要怎麼反映在首頁的總資產？
+   - Recommended: 另列未繳與淨資產：總資產算法不變；下方多顯示「信用卡未繳」合計與「淨資產」（總資產 − 未繳）。
+   - Answer of the user: 另列未繳與淨資產 (Recommended)
+8. Question: 要不要記錄信用卡的「信用額度」？
+   - Recommended: 不做。
+   - Answer of the user: 不做 (Recommended)
+9. Question: 信用卡回饋可以存入哪裡？（每筆刷卡支出儲存時，依回饋率自動算出回饋並入帳；現金回饋是一筆固定分類「信用卡回饋」的收入，計入當月收入）
+   - Recommended: 現金帳戶或點數帳戶。
+   - Answer of the user: 現金帳戶或點數帳戶 (Recommended)
+10. Question: 用信用卡刷外幣消費時要怎麼記？
+    - Recommended: 一律記新台幣。
+    - Answer of the user: 可輸入外幣金額與匯率（刷卡時可選消費幣別，輸入外幣金額與匯率（可按「取得匯率」），App 換算成新台幣計入未繳金額，並保存外幣金額。）
+11. Question: 轉帳的手續費（選填）要怎麼計算？
+    - Recommended: 轉出帳戶付，計為支出：轉出帳戶多扣手續費（轉入帳戶收到的金額不變）；手續費計為轉出帳戶的支出，固定分類「手續費」，計入月度報表與預算；轉帳本金仍不計入。
+    - Answer of the user: 轉出帳戶付，計為支出 (Recommended)
+12. Question: 週期紀錄新增「每 N 天」週期（從起始日起每 N 天到期一次）。沿用現有規則：產生第一筆紀錄後起始日不可改；改 N 之後，下一次到期日 = 最後一次到期日 + 新的 N 天，已產生的紀錄不變。N 的範圍要多大？
+    - Recommended: 2 到 365 天。
+    - Answer of the user: 2 到 365 天 (Recommended)
+13. Question: 週期紀錄的「轉帳」規則也要有手續費欄位嗎？
+    - Recommended: 要。
+    - Answer of the user: 要 (Recommended)
+14. Question: 週期紀錄規則（支出）可以選信用卡付款嗎？（例如每 30 天刷卡扣款的訂閱）
+    - Recommended: 可以。
+    - Answer of the user: 可以 (Recommended)
+15. Question: 點數帳戶（自訂單位，例如「點」「哩」；餘額為整數；不計入總資產、報表與預算）除了自動入帳的信用卡回饋之外，可以手動記哪些紀錄？
+    - Recommended: 手動增加與減少（只有點數、日期、備註，沒有分類）。
+    - Answer of the user: 手動增加與減少 (Recommended)
+16. Question: 刷卡紀錄自動算出的回饋（紀錄金額 × 回饋率，四捨五入到整數）可以手動修改嗎？
+    - Recommended: 可以。
+    - Answer of the user: 可以 (Recommended)
+17. Message of the user during the clarification: stage-4 另外增加三項：圖表、週期紀錄的月與年收支統計、每月對帳。請重新讀取 stage-4-additions.en.md 的第 4 到第 6 項。
+18. Message of the user during the clarification: stage-4也在週期紀錄的清單顯示備注，不然我現在其實看不出來是什麼
+19. Question: 圖表要呈現哪些資料？（可複選）
+    - Recommended: 當月分類支出佔比、近 12 個月收支、週期紀錄收支。
+    - Answer of the user: 當月分類支出佔比 (Recommended), 近 12 個月收支 (Recommended), 週期紀錄收支 (Recommended), 淨資產走勢
+20. Question: 月度收支的圖表要放在哪裡？（週期紀錄的圖會放在週期紀錄頁）
+    - Recommended: 「月份」分頁內，加上「清單／圖表」切換。
+    - Answer of the user: 「月份」分頁內 (Recommended)
+21. Question: 週期紀錄的「一個月、一年收支」要怎麼算？
+    - Recommended: 換算成平均：每日×365、每週×52、每月×12、每年×1、每 N 天×(365÷N)；月金額 = 年金額 ÷ 12。
+    - Answer of the user: 換算成平均 (Recommended)
+22. Question: 週期紀錄的收支統計要計入哪些規則？（外幣規則用規則內的固定匯率換算成新台幣）
+    - Recommended: 只計啟用中的收入規則與支出規則；暫停的規則不計。轉帳規則的本金不計，只有它的手續費計入支出。
+    - Answer of the user: 啟用中的收入與支出 (Recommended)
+23. Question: 每月對帳時，要拿 App 的什麼跟銀行的資料比對？
+    - Recommended: 比對月底餘額。
+    - Answer of the user: 比對月底餘額 (Recommended)
+24. Question: 對帳發現差額時，要怎麼修正？
+    - Recommended: 可建立調整紀錄（固定分類「對帳調整」，日期為該月最後一天，計入報表）。
+    - Answer of the user: 可建立調整紀錄 (Recommended)
+25. Question: 一個月對帳完成後，該月的紀錄要鎖定嗎？
+    - Recommended: 不鎖，但會提醒；儲存後該帳戶該月的狀態變回「未對帳」。
+    - Answer of the user: 不鎖，但會提醒 (Recommended)
+26. Question: 信用卡要不要也納入每月對帳？
+    - Recommended: 要，比對帳單金額（有填結帳日的卡比對帳單金額；沒填的卡比對月底未繳總額）。
+    - Answer of the user: 要，比對帳單金額 (Recommended)
+27. Message of the user during the clarification: 有問題都先以建議進行沒關係
+    - Effect: every point that was still open after this message uses the recommended answer and is recorded below as `assumed`.
+
+### Decisions
+
+#### Credit cards
+- D-74 (validated; changes the roadmap text): A credit card is a payment method that is bound to one account (綁定帳戶). It is not an account and not an account type. A purchase with a card does not change the balance of an account. It adds to the unpaid amount (未繳金額) of the card. The balance of an account decreases only when the user pays the card.
+- D-75 (assumed): The bound account is an active account of the type 活存 in TWD. The user can change the bound account of a card; the change applies to later payments only. An account that is the bound account or the reward account of a card that is not archived cannot be archived; a message tells the user to archive the card or to change its account first.
+- D-76 (assumed): Card fields: 名稱 (required, at most 20 characters, no two cards with the same name), 綁定帳戶 (required), 結帳日 (optional, a day from 1 to 31), 繳款截止日 (optional, a day from 1 to 31, only when 結帳日 has a value), 回饋率 (optional), 回饋帳戶 (required when 回饋率 has a value), 初始未繳金額 (optional, an integer from 0 to 999,999,999, default 0: the amount that was unpaid before the user started to record the card). In a month that does not have the day of 結帳日 or 繳款截止日, the date is the last day of the month. A card can be archived and restored, by the same pattern as an account; it cannot be deleted. An archived card is not offered for a new record; its records stay.
+- D-77 (validated): Cards are managed on the tab 「帳戶」. Below each account row, the tab lists the cards that are bound to the account, each with its unpaid amount. A tap on a card opens the card page: the unpaid amount, the list of the records of the card (purchases, refunds, payments), 「繳款」, and 「編輯」. The tab 「帳戶」 has an entry 「新增信用卡」 (assumed).
+- D-78 (validated; the field details are assumed): The record form for an expense and for an income gets the field 「付款方式」 after the account field. Its options are 「帳戶扣款」 (default: the record changes the account balance, as before) and each active card that is bound to the selected account. The field shows only when the selected account has at least one active card. A transfer has no payment method. An expense with a card adds its TWD amount to the unpaid amount of the card. An income with a card is a refund (刷退): it lowers the unpaid amount of the card and does not change the account balance.
+- D-79 (assumed): Unpaid amount of a card = 初始未繳金額 + card expenses − card refunds − payments, in TWD. Future-dated records count, as for an account balance in stage-1. The unpaid amount can be less than 0 (after a refund or a payment that is larger than the unpaid amount); it then shows as 「溢繳」 with the positive amount. A purchase with a card never opens the minimum-balance dialog (D-14), because the account balance does not change.
+- D-80 (validated): A card expense counts in the reports and budgets on the date of the purchase: the monthly expense total, the category totals, the category budget, and the account budget of the bound account at the time of the record. A card refund counts as income on its date, as an income record does. A payment never counts in reports and budgets.
+- D-81 (validated; the formulas are assumed): 結帳日 and 繳款截止日 are optional. For a card with 結帳日, the card page and the card row show 「本期應繳」 and 「未出帳」 next to the unpaid amount. 本期應繳 = the larger of 0 and (初始未繳金額 + card expenses − card refunds dated on or before the latest statement date that is not after today − all payments). 未出帳 = unpaid amount − 本期應繳. The card page shows the next 繳款截止日 as a date only. There is no push notification. A card without 結帳日 shows only the unpaid amount.
+- D-82 (validated; the field details are assumed): A payment (繳款) is a record that the user makes on the card page with 「繳款」. Fields: 金額 (default: 本期應繳 when it is larger than 0, else the unpaid amount; the user can change it, so a partial payment is possible; an integer from 1 to 999,999,999), 日期 (default today), 扣款帳戶 (default the bound account; the user can select another active TWD account), 備註 (optional, at most 100 characters). The payment lowers the balance of 扣款帳戶 and the unpaid amount of the card by the amount. It has no category and no fee field. It shows in the month list and on the card page, and it can be edited and deleted. The minimum-balance dialog (D-14 to D-17) applies to 扣款帳戶.
+- D-83 (validated): The home page keeps 總資產 with its stage-3 calculation. Below it, the home page shows 「信用卡未繳」 (the sum of the unpaid amounts of all cards that are not archived) and 「淨資產」 (= 總資產 − 信用卡未繳). Each account row of the home page shows the total unpaid amount of its cards, when it has cards (assumed).
+- D-84 (validated): No credit limit. The limit is a deferred need.
+- D-85 (validated; the details are assumed): For a record with a card, the form has 「消費幣別」: TWD (default) or one of the ten foreign currencies of D-34. With a foreign currency, the user enters the foreign amount and the rate (typed, or from 「取得匯率」; the rules D-41 to D-44 apply). The app calculates 「入帳金額」 in TWD = foreign amount × rate, rounded half up to an integer. The user can change 入帳金額 (for example to the amount on the bank statement); the app then calculates the rate again from the two amounts (the pattern of D-50). The record stores the foreign amount, the currency, the rate, and 入帳金額. The unpaid amount, the reports, the budgets, and the reward use 入帳金額. Line items of such a record are in the purchase currency. An overseas service fee is not a separate field (deferred need).
+- D-86 (validated; the details are assumed): A recurring rule of type 支出 can select a card of its account as 付款方式. Each generated record adds to the unpaid amount of the card and gets its reward (D-89). A card rule with a foreign 消費幣別 stores a fixed rate (the pattern of D-52). When the card of a rule is archived, the rule generates no record and the rule list shows the reason (the pattern of D-28).
+
+#### Rewards
+- D-87 (validated): Each card has at most one reward rate (回饋率): a percentage larger than 0 and at most 100, with at most 2 decimal places (assumed limits). A card without a rate gives no reward. A monthly cap and a rate for each category are deferred needs.
+- D-88 (validated, from the roadmap): Each card with a rate names one reward account (回饋帳戶): an active TWD account that is not a points account (a cash reward), or an active points account (a points reward). A reward that lowers the unpaid amount of the card (折抵卡費) is a deferred need.
+- D-89 (validated; the details are assumed): When a card expense is saved, the app calculates the reward = 入帳金額 in TWD × 回饋率, rounded half up to an integer (New Taiwan dollars, or points). The record form shows the reward and the user can change it (an integer from 0 to 999,999,999). After the user changes it, the app does not calculate it again for that record, until the user selects 「重新計算」. A change of the rate of a card applies only to records that are saved later. A card refund gets no reward and changes no reward.
+- D-90 (assumed): The reward is posted on the date of the purchase. A reward of 0 posts nothing. A cash reward is an income record on the reward account in the fixed income category 「信用卡回饋」; it counts in the monthly income. A points reward is a record 「增加」 on the points account. The posted reward is linked to the purchase: a change of the reward on the purchase changes it, and the delete of the purchase deletes it. The user cannot edit or delete the posted reward itself.
+- D-91 (assumed): Three fixed categories exist from stage-4 on: 「手續費」 (expense), 「信用卡回饋」 (income), and 「對帳調整」 (one expense category and one income category). The user cannot rename or disable a fixed category. The user can select a fixed category for a manual record, and can set a category budget for a fixed expense category. When the user already has a category of the same name and type, that category becomes the fixed category.
+
+#### Points accounts
+- D-92 (validated, from the roadmap; the limits are assumed): A points account is a new account type 「點數」. Fields: 名稱, 點數單位 (required, at most 5 characters, for example 點, 哩), 初始點數 (an integer from 0 to 999,999,999, default 0). It has no currency, no rate, no minimum balance, no budget, and no cards. Its balance is an integer and shows with the unit, for example `1,234 點`. The type cannot change after save. It can be archived and restored as an account.
+- D-93 (validated, from the roadmap): A points account never counts in 總資產, 淨資產, the reports, the budgets, the charts, and the reconciliation. A conversion of points to a TWD value is out of scope. A points account is not offered in the account fields of an expense, an income, a transfer, a payment, or a recurring rule.
+- D-94 (validated; the details are assumed): The records of a points account are the posted rewards (D-90) and the manual records 「增加」 and 「減少」. A manual record has 點數 (an integer from 1 to 999,999,999), 日期, and 備註 (optional, at most 100 characters), and no category. The user makes, edits, and deletes them on the page of the points account, which lists all its records. A manual 「減少」 that would make the balance less than 0 is blocked. Points records do not show in the month list.
+- D-95 (assumed): The tab 「帳戶」 and the home page show the points accounts in a separate group 「點數」, after the other accounts.
+
+#### Fee of a transfer
+- D-96 (validated): A record of type 轉帳 has the optional field 「手續費」. The source account pays it: the source account decreases by 轉出金額 + 手續費, and the target account increases by 轉入金額 as before. The fee is an expense of the source account in the fixed category 「手續費」. It counts in the monthly expense total, the category totals, the category budget of 「手續費」, and the account budget of the source account. The amount of the transfer itself still never counts.
+- D-97 (assumed): The fee is in the currency of the source account, with its decimals, from 0 to 999,999,999; empty or 0 means no fee. The fee is a part of the transfer record, not a separate record. For a foreign source account, the TWD value of the fee = fee × the rate of the transfer. For a transfer between two accounts of the same foreign currency (no rate, D-51), the form requires a rate when the fee is larger than 0 (the rules D-41 to D-44). The minimum-balance check of the source account uses 轉出金額 + 手續費. The month list shows the fee on the row of the transfer.
+- D-98 (validated): A recurring rule of type 轉帳 has the optional field 「手續費」. Each generated transfer copies it.
+
+#### Recurring rules
+- D-99 (validated): A new cycle 「每 N 天」: N is an integer from 2 to 365. The due dates are the start date and then each date N days after the one before (for N = 30: 2026-10-24, then 2026-11-23). This changes D-19 (interval always 1) only for this cycle.
+- D-100 (validated): The edit rules of D-26 apply. The start date can be changed only before the first record is generated. After a change of N or of the cycle, the next due date is one new cycle after the last due date that the rule handled. Records that exist do not change.
+- D-101 (validated; replaces the line of the request that said not to add it): The list of recurring rules shows the note (備註) of each rule on its row, when the rule has a note. A long note shows on one line and is cut with an ellipsis (assumed). The column 說明 does not change.
+- D-102 (validated): The page 「週期紀錄」 shows the totals of the rules: 每月收入, 每月支出, 每年收入, 每年支出, as averages. Yearly amount of a rule = its amount × 365 (每日), × 52 (每週), × 12 (每月), × 1 (每年), × (365 ÷ N) (每 N 天). Monthly amount = yearly amount ÷ 12. The totals are in TWD, rounded half up to an integer after the sum (assumed rounding).
+- D-103 (validated; the cases in brackets are assumed): Only active rules of type 收入 and 支出 count. A paused rule does not count. (A rule that generates no record because of D-28 or D-86 does not count.) A rule of type 轉帳 does not count with its amount; only its fee counts, as expense. A rule on a foreign account, or with a foreign 消費幣別, counts with amount × the fixed rate of the rule. (An expense rule with a card counts as expense.)
+
+#### Charts
+- D-104 (validated): The tab 「月份」 gets a switch 「清單／圖表」. The bottom navigation does not change. The view 「圖表」 has three charts: (1) a ring chart of the share of each category in the expense of the selected month, with amount and percentage, and a switch to the income categories; (2) a bar chart of the income and the expense of each of the last 12 months; (3) a line chart of 淨資產 at the end of each of the last 12 months. The place of chart (3) in this view is assumed.
+- D-105 (validated): The page 「週期紀錄」 shows the totals of D-102 as charts: income against expense for one month and for one year, and the share of each rule in the expense and in the income.
+- D-106 (assumed): The charts use the same figures as the month totals (TWD value of each record, transfers excluded, fees included, card purchases at the purchase date). The 12 months end with the selected month. The ring chart shows at most the 5 largest categories and 「其他」. 淨資產 at the end of a month = 總資產 − 信用卡未繳, calculated from the records dated on or before the last day of that month (a foreign account with the latest rate among those records, else its 初始匯率). A tap on a part of a chart shows its value. A chart with no data shows an empty state. Chart colors come from the shared theme.
+
+#### Monthly reconciliation
+- D-107 (validated): The user reconciles each account for one month: the user enters the real balance at the end of the month, and the app shows the book balance (from the records dated on or before the last day of the month), and the difference. When the difference is 0, the account is 「已對帳」 for that month. A check of each record against a statement line is a deferred need.
+- D-108 (validated): With a difference, the user can add or correct records, or select 「建立調整紀錄」: the app makes one record with the amount of the difference, an income when the real balance is larger and an expense when it is smaller, in the fixed category 「對帳調整」, dated the last day of the month. It counts in the reports. The account is then 「已對帳」.
+- D-109 (validated): A reconciled month is not locked. When the user saves a new, changed, or deleted record whose date is in a month that is 「已對帳」 for its account (or card), a reminder shows before the save, and after the save that account (or card) is 「未對帳」 for that month. A record that a recurring rule generates in such a month also sets 「未對帳」, with no dialog (assumed).
+- D-110 (validated; the formulas are assumed): Cards are reconciled too. For a card with 結帳日, the user enters the statement amount of the statement whose date is in the month, and the app compares it with the unpaid amount of the card at that statement date (records and payments dated on or before it). For a card without 結帳日, the comparison uses the unpaid amount at the end of the month. An adjustment record for a card is a card expense or a card refund in 「對帳調整」, dated the statement date or the last day of the month, with no reward.
+- D-111 (assumed): The page 「對帳」 opens from a button at the top of the home page, next to 「週期紀錄」 and 「商店」. It shows one month (default: the month before the current month; the user can go to other months up to the current month) and lists the active accounts that are not points accounts and the active cards, each with its status. A foreign account is reconciled in its own currency; its adjustment record uses the latest rate of the account. The app keeps the entered real balance and the date of the reconciliation, and the user can undo a reconciliation.
+- D-112 (assumed): There is no push notification. When the month before the current month has an account or a card that is 「未對帳」, the home page shows a hint 「上個月尚未對帳」 that opens the page 「對帳」.
+
+#### Documents, design, and process
+- D-113 (assumed): The stage-1 to stage-3 documents are updated where stage-4 changes them: the deferral rows that name credit cards and points accounts (baseline S-1 to S-3), the account types, the balance formula, the transfer rules, the cycle list, the total assets, and the report and budget rules (baseline C-1 to C-12, C-14).
+- D-114 (validated, from the request): The design uses the shared theme TealFinance (Figma variable collection `AccountingApp/TealFinance`, style file `style-teal-finance.md`). No new style. No frame of an earlier stage in Figma is changed or deleted. New frames go below the frames that exist in the section of the same name, or in a new section, on the Figma page `Android`.
+- D-115 (validated, from the request): Only stage-4. Stage-5 and stage-6 are not written. No development and no change under `app/` or `shared/`. When an approved specification and the roadmap do not agree, the approved specification applies.
+- D-116 (assumed, by answer 27): The roadmap is planned again, because the decisions of the user change the scope of stage-4 (D-74, and the added functions). All functions of this file are in stage-4; stage-4 is not split. The rows of stage-1, stage-2, stage-3, stage-5, and stage-6 keep their ID, label, scope, out-of-scope list, and blockers, word for word. In the stage-4 row, 「信用卡帳單、繳款與額度管理」 leaves the out-of-scope list; the credit limit and the automatic payment stay out of scope.
+- D-117 (assumed): Deferred needs to record in the documents: credit limit; automatic payment and push reminders; a monthly reward cap and a reward rate for each category; a reward that lowers the unpaid amount; an overseas service fee field; a fee on a card payment; installments; the TWD value of points; a check of each record against a statement line; a lock of a reconciled month; reconciliation of points accounts.
+
+### Confirmed
+2026-11-25T23:45:43+0800 — the user approved the scope of stage-4 and this file at Gate A (「核准，開始寫規格」), after the replan of the roadmap (`roadmap.html`). By answer 27, the open points use the recommended answers and are marked `assumed`.
