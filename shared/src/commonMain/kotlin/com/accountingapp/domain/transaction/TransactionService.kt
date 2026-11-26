@@ -83,6 +83,7 @@ class TransactionService(
         if (draft.amount !in 1..AmountLimits.maxInput(source?.currency ?: Currency.TWD)) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
         checkAccount(draft.accountId, originalAccounts)
+        checkLineItems(draft)
         when (draft.type) {
             TransactionType.TRANSFER -> {
                 checkAccount(draft.toAccountId, originalAccounts)
@@ -96,6 +97,39 @@ class TransactionService(
                 checkExpenseOrIncomeCurrency(draft, requireNotNull(source))
             }
         }
+    }
+
+    /**
+     * A transfer has no line items and no receipt discount. A record without items has no receipt discount. A record
+     * with items has 1 to 100 of them, each valid, and its amount is the sum of the subtotals minus the receipt discount.
+     * The range of the amount is checked with the amount of every record.
+     */
+    private fun checkLineItems(draft: TransactionDraft) {
+        val items = draft.lineItems
+        if (draft.type == TransactionType.TRANSFER) {
+            if (items.isNotEmpty() || draft.receiptDiscount != 0L) fail(DomainError.LineItemsNotAllowed)
+            return
+        }
+        if (items.isEmpty()) {
+            if (draft.receiptDiscount != 0L) fail(DomainError.ReceiptDiscountWithoutItems)
+            return
+        }
+        if (items.size > LineItems.MAX_COUNT) fail(DomainError.TooManyLineItems)
+        items.forEach(::checkLineItem)
+        if (draft.receiptDiscount < 0) fail(DomainError.ReceiptDiscountOutOfRange)
+        val calculated = LineItems.amountOf(items, draft.receiptDiscount) ?: fail(DomainError.AmountOutOfRange)
+        if (calculated != draft.amount) fail(DomainError.LineItemsAmountMismatch)
+    }
+
+    private fun checkLineItem(item: LineItem) {
+        val name = item.name.trim()
+        if (name.isEmpty()) fail(DomainError.LineItemNameRequired)
+        if (name.length > LineItems.MAX_NAME_LENGTH) fail(DomainError.LineItemNameTooLong)
+        if (item.unitPrice < 1) fail(DomainError.LineItemPriceOutOfRange)
+        if (item.quantity !in LineItems.MIN_QUANTITY..LineItems.MAX_QUANTITY) fail(DomainError.LineItemQuantityOutOfRange)
+        // A product that does not fit in 64 bits is above any discount that fits.
+        val product = LineItems.productOf(item.unitPrice, item.quantity)
+        if (item.discount < 0 || (product != null && item.discount > product)) fail(DomainError.LineItemDiscountOutOfRange)
     }
 
     /** A foreign account needs a rate, a TWD account takes none, and neither takes an amount in. */
@@ -173,4 +207,6 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     rate = rate,
     amountIn = amountIn.takeIf { type == TransactionType.TRANSFER },
     savedAt = savedAt,
+    lineItems = lineItems.map { it.copy(name = it.name.trim()) },
+    receiptDiscount = receiptDiscount,
 )

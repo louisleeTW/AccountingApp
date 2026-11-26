@@ -1,0 +1,14 @@
+-- Stage 3: the line items of a record and the discount of the whole receipt (smallest unit of the currency of the
+-- account; the amount of a record with items is the sum of the subtotals minus the receipt discount). A line item
+-- belongs to one record and keeps its position in the order of adding. Existing records have no items and a receipt
+-- discount of 0, so every earlier record keeps its meaning.
+ALTER TABLE record ADD COLUMN receipt_discount INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE line_item (
+    record_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    unit_price INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    discount INTEGER NOT NULL,
+    PRIMARY KEY (record_id, position)
+);

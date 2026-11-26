@@ -40,7 +40,49 @@ data class Transaction(
     val savedAt: Long = 0,
     /** The store of the record, or null. A record keeps the id; the name of the store is read from the store. */
     val storeId: String? = null,
+    /** The line items of an expense or income in the order of adding; none for a transfer and for a record without items. */
+    val lineItems: List<LineItem> = emptyList(),
+    /** The discount of the whole receipt, in the smallest unit of the currency; 0 when the record has no line items. */
+    val receiptDiscount: Long = 0,
 )
+
+/**
+ * One line item of a record. The prices are in the smallest unit of the currency of the account of the record. The name
+ * has no space around it when the item is saved.
+ */
+data class LineItem(val name: String, val unitPrice: Long, val quantity: Int, val discount: Long) {
+    /** Unit price x quantity - discount, or null when unit price x quantity does not fit in a 64-bit integer. */
+    val subtotal: Long? get() = LineItems.productOf(unitPrice, quantity)?.minus(discount)
+}
+
+/** The limits and the calculation of the line items of a record. */
+object LineItems {
+    const val MAX_COUNT = 100
+    const val MAX_NAME_LENGTH = 50
+    const val MIN_QUANTITY = 1
+    const val MAX_QUANTITY = 999
+
+    /** Unit price x quantity, or null when it does not fit in a 64-bit integer. Both are 0 or more. */
+    fun productOf(unitPrice: Long, quantity: Int): Long? {
+        if (unitPrice == 0L || quantity == 0) return 0
+        if (unitPrice > Long.MAX_VALUE / quantity) return null
+        return unitPrice * quantity
+    }
+
+    /**
+     * The amount of a record with items: the sum of the subtotals minus [receiptDiscount]. Null when a product or the
+     * sum does not fit in a 64-bit integer. The result can be 0 or below 0; the caller checks the range of an amount.
+     */
+    fun amountOf(items: List<LineItem>, receiptDiscount: Long): Long? {
+        var sum = 0L
+        for (item in items) {
+            val subtotal = item.subtotal ?: return null
+            if (subtotal > Long.MAX_VALUE - sum) return null
+            sum += subtotal
+        }
+        return sum - receiptDiscount
+    }
+}
 
 /** The values that the user enters to add or edit a record. */
 data class TransactionDraft(
@@ -53,4 +95,7 @@ data class TransactionDraft(
     val note: String = "",
     val rate: ExchangeRate? = null,
     val amountIn: Long? = null,
+    /** For an expense or income: the line items, and the amount is their sum minus [receiptDiscount]. */
+    val lineItems: List<LineItem> = emptyList(),
+    val receiptDiscount: Long = 0,
 )

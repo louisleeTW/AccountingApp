@@ -50,6 +50,30 @@ sealed class DomainError {
     data object NoteTooLong : DomainError()
     data object StoreNotFound : DomainError()
 
+    /** A transfer has line items or a receipt discount. */
+    data object LineItemsNotAllowed : DomainError()
+
+    /** A record has more than 100 line items. */
+    data object TooManyLineItems : DomainError()
+    data object LineItemNameRequired : DomainError()
+    data object LineItemNameTooLong : DomainError()
+
+    /** The unit price of an item is not above 0. */
+    data object LineItemPriceOutOfRange : DomainError()
+
+    /** The quantity of an item is not a whole number from 1 to 999. */
+    data object LineItemQuantityOutOfRange : DomainError()
+
+    /** The discount of an item is below 0 or above its unit price times its quantity. */
+    data object LineItemDiscountOutOfRange : DomainError()
+    data object ReceiptDiscountOutOfRange : DomainError()
+
+    /** A receipt discount above 0 on a record that has no line items. */
+    data object ReceiptDiscountWithoutItems : DomainError()
+
+    /** The amount of a record with line items is not the sum of the subtotals minus the receipt discount. */
+    data object LineItemsAmountMismatch : DomainError()
+
     /** A disable of a store that is already disabled. */
     data object StoreDisabled : DomainError()
 

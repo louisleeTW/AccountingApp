@@ -24,11 +24,13 @@ import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreRepository
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
+import com.accountingapp.data.db.Line_item as LineItemRow
 import com.accountingapp.data.db.Record as RecordRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 import com.accountingapp.data.db.Store as StoreRow
@@ -121,10 +123,15 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
 class SqlDelightTransactionRepository(database: AccountingDatabase) : TransactionRepository {
     private val queries = database.accountingQueries
 
-    override fun get(id: String): Transaction? = queries.selectRecord(id).executeAsOneOrNull()?.toDomain()
+    override fun get(id: String): Transaction? =
+        queries.selectRecord(id).executeAsOneOrNull()?.toDomain(queries.selectLineItemsOf(id).executeAsList().map { it.toDomain() })
 
-    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain() }
+    override fun getAll(): List<Transaction> {
+        val itemsByRecord = queries.selectAllLineItems().executeAsList().groupBy({ it.record_id }, { it.toDomain() })
+        return queries.selectAllRecords().executeAsList().map { it.toDomain(itemsByRecord[it.id].orEmpty()) }
+    }
 
+    /** The record and its line items are written together: the items of an earlier save are replaced. */
     override fun save(transaction: Transaction) {
         queries.transaction {
             queries.insertRecordIfMissing(
@@ -142,6 +149,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 amount_in = transaction.amountIn,
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
+                receipt_discount = transaction.receiptDiscount,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -158,15 +166,30 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 amount_in = transaction.amountIn,
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
+                receipt_discount = transaction.receiptDiscount,
             )
+            queries.deleteLineItemsOf(transaction.id)
+            transaction.lineItems.forEachIndexed { position, item ->
+                queries.insertLineItem(
+                    record_id = transaction.id,
+                    position = position.toLong(),
+                    name = item.name,
+                    unit_price = item.unitPrice,
+                    quantity = item.quantity.toLong(),
+                    discount = item.discount,
+                )
+            }
         }
     }
 
     override fun delete(id: String) {
-        queries.deleteRecord(id)
+        queries.transaction {
+            queries.deleteLineItemsOf(id)
+            queries.deleteRecord(id)
+        }
     }
 
-    private fun RecordRow.toDomain() = Transaction(
+    private fun RecordRow.toDomain(lineItems: List<LineItem>) = Transaction(
         id = id,
         type = TransactionType.valueOf(type),
         date = parseIsoDate(date),
@@ -181,7 +204,11 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         amountIn = amount_in,
         savedAt = saved_at,
         storeId = store_id,
+        lineItems = lineItems,
+        receiptDiscount = receipt_discount,
     )
+
+    private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)
 }
 
 class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository {
