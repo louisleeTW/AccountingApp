@@ -5,6 +5,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.material3.Typography
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import kotlin.math.ceil
 import com.accountingapp.app.theme.TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_AMOUNT_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_AMOUNT_LINE
@@ -982,8 +984,40 @@ internal fun monthTextStyle(role: MonthTextRole, typography: Typography): TextSt
     return base.copy(lineHeight = role.lineBox.value.sp, lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
 }
 
-/** The box of a text of [role]: a wrapping text is at least its line box (it grows by whole lines); any other text is exactly it. */
-internal fun Modifier.monthTextBox(role: MonthTextRole): Modifier = if (role.wraps) lineBox(role.lineBox) else exactLineBox(role.lineBox)
+/**
+ * The number of lines that a month text reported in its last measure. A plain holder, not a state: the box of the text is decided
+ * in the same measure pass in which the text reports its lines.
+ */
+internal class MonthLineCount {
+    var value: Int = 1
+}
+
+/**
+ * The height in pixels of a wrapping text: one line height for each line, and not lower than the line box of the frame. A text with
+ * CJK glyphs is as high as its font (the first and the last line of a paragraph never get shorter than the font line), so the
+ * height of the text is not the height of the box. [lineBoxPx] is the line box of the frame (dp), [lineHeightPx] the line height of
+ * the text style (sp), which grows with the font scale.
+ */
+internal fun monthTextBoxHeightPx(lineCount: Int, lineBoxPx: Int, lineHeightPx: Int): Int = maxOf(lineBoxPx, maxOf(1, lineCount) * lineHeightPx)
+
+/** The top of a text of [textHeightPx] in a box of [boxHeightPx]: the text is centred, a taller text moves up (a negative top). */
+internal fun monthTextTopPx(boxHeightPx: Int, textHeightPx: Int): Int = (boxHeightPx - textHeightPx) / 2
+
+/**
+ * The box of a text of [role]: a wrapping text has [monthTextBoxHeightPx] of the lines that it reports in [lines] (it grows by
+ * whole lines); any other text is exactly its line box.
+ */
+internal fun Modifier.monthTextBox(role: MonthTextRole, lines: MonthLineCount): Modifier =
+    if (!role.wraps) {
+        exactLineBox(role.lineBox)
+    } else {
+        layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minHeight = 0))
+            val height = monthTextBoxHeightPx(lines.value, role.lineBox.roundToPx(), ceil(role.lineBox.value.sp.toPx()).toInt())
+                .coerceIn(constraints.minHeight, maxOf(constraints.minHeight, constraints.maxHeight))
+            layout(placeable.width, height) { placeable.place(0, monthTextTopPx(height, placeable.height)) }
+        }
+    }
 
 /** One text of the month list: what it says, its text style, and the role of its colour. */
 internal data class MonthText(val text: String, val style: MonthTextRole, val color: AmountRole)
@@ -1378,9 +1412,11 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
 /** A text of the month list in its style, its colour (for a card or table of [type]), and its line box. */
 @Composable
 private fun MonthLineText(text: MonthText, type: TransactionType?, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
+    val lines = remember { MonthLineCount() }
     Text(
         text.text,
-        modifier.monthTextBox(text.style),
+        modifier.monthTextBox(text.style, lines),
+        onTextLayout = { lines.value = it.lineCount },
         color = monthTextColor(text, type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
         textAlign = textAlign,
         maxLines = text.style.maxLines,

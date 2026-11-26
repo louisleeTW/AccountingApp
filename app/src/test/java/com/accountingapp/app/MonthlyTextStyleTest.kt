@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.sp
 import com.accountingapp.app.theme.TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE
 import com.accountingapp.app.theme.TealFinanceTypography
 import com.accountingapp.app.theme.exactLineBox
-import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceExtraColors
 import com.accountingapp.domain.transaction.TransactionType
@@ -92,11 +91,9 @@ class MonthlyTextStyleTest {
     }
 
     @Test
-    fun aWrappingTextIsAtLeastItsLineBoxAndAOneLineTextIsExactlyItsLineBox() {
-        assertEquals(Modifier.lineBox(19.dp), Modifier.monthTextBox(MonthTextRole.CardTitle))
-        assertEquals(Modifier.lineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Summary))
-        assertEquals(Modifier.exactLineBox(22.dp), Modifier.monthTextBox(MonthTextRole.AmountFirst))
-        assertEquals(Modifier.exactLineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Label))
+    fun aOneLineTextIsExactlyItsLineBox() {
+        assertEquals(Modifier.exactLineBox(22.dp), Modifier.monthTextBox(MonthTextRole.AmountFirst, MonthLineCount()))
+        assertEquals(Modifier.exactLineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Label, MonthLineCount()))
     }
 
     // ---- the colour of a text ----
