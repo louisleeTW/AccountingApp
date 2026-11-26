@@ -704,10 +704,10 @@ class RecurringFormModelTest {
     fun eachMissingSelectionGivesItsPromptAndIsNotShown() {
         val m = opened()
 
-        assertEquals("請選擇帳戶", m.check.messages[RecurringField.Account])
-        assertEquals("請選擇分類", m.check.messages[RecurringField.Category])
-        assertEquals("請選擇週期", m.check.messages[RecurringField.Period])
-        assertEquals("請選擇起始日", m.check.messages[RecurringField.StartDate])
+        assertEquals("請選擇帳戶。", m.check.messages[RecurringField.Account])
+        assertEquals("請選擇分類。", m.check.messages[RecurringField.Category])
+        assertEquals("請選擇週期。", m.check.messages[RecurringField.Period])
+        assertEquals("請選擇起始日。", m.check.messages[RecurringField.StartDate])
         assertEquals(
             setOf(
                 RecurringField.Amount, RecurringField.Account, RecurringField.Category,
@@ -724,7 +724,7 @@ class RecurringFormModelTest {
         val m = opened()
         m.setType(TransactionType.TRANSFER)
 
-        assertEquals("請選擇轉出帳戶", m.check.messages[RecurringField.Account])
+        assertEquals("請選擇轉出帳戶。", m.check.messages[RecurringField.Account])
         assertEquals("請選擇轉入帳戶。", m.check.messages[RecurringField.ToAccount])
         assertNull(m.check.messages[RecurringField.Category])
     }

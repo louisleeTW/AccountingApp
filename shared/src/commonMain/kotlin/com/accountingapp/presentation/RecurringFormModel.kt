@@ -556,22 +556,22 @@ class RecurringFormModel(
         val currencies = RecordFormRules.currenciesOf(record, currencyOf)
         val errors = RecordFormRules.validate(record, currencyOf)
         errors.amount?.let { if (form.amountText.isBlank()) markMissing(RecurringField.Amount, it) else messages[RecurringField.Amount] = it }
-        if (form.accountId == null) markMissing(RecurringField.Account, accountPlaceholder(transfer))
+        if (form.accountId == null) markMissing(RecurringField.Account, accountPlaceholder(transfer) + REQUIRED_STOP)
         if (transfer && form.toAccountId == null) {
             markMissing(RecurringField.ToAccount, "請選擇轉入帳戶。")
         } else if (currencies.unsupportedTransfer) {
             messages[RecurringField.ToAccount] = RecordFormRules.UNSUPPORTED_TRANSFER
         }
-        if (!transfer && form.categoryId == null) markMissing(RecurringField.Category, "請選擇分類")
+        if (!transfer && form.categoryId == null) markMissing(RecurringField.Category, "請選擇分類。")
         errors.rate?.let { if (form.rateText.isBlank()) markMissing(RecurringField.Rate, it) else messages[RecurringField.Rate] = it }
         errors.amountIn?.let {
             if (form.amountInText.isBlank() && !form.amountInOverflow) markMissing(RecurringField.AmountIn, it)
             else messages[RecurringField.AmountIn] = it
         }
-        if (form.period == null) markMissing(RecurringField.Period, "請選擇週期")
+        if (form.period == null) markMissing(RecurringField.Period, "請選擇週期。")
         val start = form.startDate
         if (start == null) {
-            markMissing(RecurringField.StartDate, "請選擇起始日")
+            markMissing(RecurringField.StartDate, "請選擇起始日。")
         } else if (start != original?.startDate && start < today()) {
             // Only a date that the user picked is checked: an edited rule may keep an original date before today.
             messages[RecurringField.StartDate] = "起始日不可早於今天"
@@ -802,6 +802,8 @@ class RecurringFormModel(
 
         private const val NO_ACCOUNTS_HINT = "尚無可用帳戶，請先新增帳戶。"
         private const val NO_CATEGORIES_HINT = "尚無可用分類，請先新增分類。"
+        /** A required-field message is its placeholder text with the final full stop (週期紀錄-新增編輯.md, 欄位說明). */
+        private const val REQUIRED_STOP = "。"
         private fun accountPlaceholder(transfer: Boolean) = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶"
 
         private const val ARCHIVED_ACCOUNT_HINT = "此規則在還原此帳戶或改選其他帳戶前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄"
