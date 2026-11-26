@@ -617,7 +617,7 @@ fun <T> FormDropdownField(
     disabledTitle: String? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    var widthPx by remember { mutableStateOf(0) }
+    var widthPx by remember { mutableIntStateOf(0) }
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
         PressField(
