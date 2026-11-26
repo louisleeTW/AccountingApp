@@ -22,79 +22,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The services of the rule form on in-memory storage, three foreign accounts, and a fake rate source. */
-internal class RuleFormFixture {
-    val fx = RecurringFixture()
-    val usd: Account = fx.accounts.create(
-        "美元", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = ExchangeRate.parse("31"),
-    )
-    val usdSavings: Account = fx.accounts.create(
-        "美元儲蓄", AccountType.CURRENT, 0, currency = Currency.USD, initialRate = ExchangeRate.parse("30"),
-    )
-    val jpy: Account = fx.accounts.create(
-        "日圓", AccountType.CURRENT, 500_000, currency = Currency.JPY, initialRate = ExchangeRate.parse("0.215"),
-    )
-    val start = CalendarDate(2027, 3, 1)
-
-    var fetchAnswer: () -> RateFetchResult = { RateFetchResult.Success(rate("32.15")) }
-    val fetchCalls = mutableListOf<Triple<Currency, CalendarDate, CalendarDate>>()
-
-    fun rate(text: String) = ExchangeRate.parse(text)
-
-    fun model(editId: String? = null) = RecurringFormModel(
-        fx.recurring, fx.accounts, fx.categories, today = { fx.today }, editId = editId,
-        fetchRate = { currency, date, asOf ->
-            fetchCalls += Triple(currency, date, asOf)
-            fetchAnswer()
-        },
-    )
-
-    /** Enters the form and applies both reads, as the screen does. */
-    fun opened(editId: String? = null): RecurringFormModel {
-        val m = model(editId)
-        m.open()
-        if (editId != null) assertNull(m.finishRuleRead(m.readRule()))
-        m.finishOptionsRead(m.readOptions())
-        return m
-    }
-
-    /** An open add form of an expense on [account] with the other required fields filled; the amount is [amount]. */
-    fun expenseOn(account: Account, amount: String = "30"): RecurringFormModel {
-        val m = opened()
-        m.selectAccount(account.id)
-        m.selectCategory(fx.food.id)
-        m.setAmount(amount)
-        m.selectPeriod(RecurringPeriod.MONTHLY)
-        m.selectStartDate(start)
-        return m
-    }
-
-    /** An open add form of a transfer with both accounts chosen and the other required fields filled. */
-    fun transferForm(from: Account, to: Account, amount: String = "3200"): RecurringFormModel {
-        val m = opened()
-        m.setType(TransactionType.TRANSFER)
-        m.selectAccount(from.id)
-        m.selectToAccount(to.id)
-        m.setAmount(amount)
-        m.selectPeriod(RecurringPeriod.WEEKLY)
-        m.selectStartDate(start)
-        return m
-    }
-
-    /** One tap on 取得匯率 from the start to the result. */
-    fun fetch(m: RecurringFormModel) = runTest {
-        val request = assertNotNull(m.beginFetchRate())
-        m.finishFetchRate(request, m.performFetchRate(request))
-    }
-
-    fun save(m: RecurringFormModel): RecurringSaveOutcome {
-        val request = assertNotNull(m.beginSave())
-        return m.finishSave(m.performSave(request))
-    }
-
-    fun storedRule(): RecurringRule = fx.recurring.list().single()
-}
-
 /** The currency fields of the rule form: amount, rate, amount in, 取得匯率, account changes, edit, and save. */
 class RecurringFormCurrencyTest {
     private val f = RuleFormFixture()
@@ -202,6 +129,15 @@ class RecurringFormCurrencyTest {
         assertEquals("不支援兩種不同外幣之間的轉帳。", m.error(RecurringField.ToAccount))
         assertFalse(m.canSave)
         assertNull(m.beginSave())
+    }
+
+    @Test
+    fun anUnchosenTargetAccountHoldsItsRequiredMessage() {
+        val m = f.opened()
+        m.setType(TransactionType.TRANSFER)
+
+        assertEquals("請選擇轉入帳戶。", m.check.messages[RecurringField.ToAccount])
+        assertTrue(RecurringField.ToAccount in m.check.missing)
     }
 
     @Test
@@ -494,6 +430,31 @@ class RecurringFormCurrencyTest {
         assertEquals("100.00", m.state.form.amountInText)
     }
 
+    @Test
+    fun anAmountInThatDoesNotFitIn64BitsIsEmptyWithTheUpperLimitMessageAndSaveIsOff() {
+        val m = f.transferForm(f.usd, f.fx.bank, amount = "999999999.99")
+
+        m.setRate("9000000000000")
+
+        assertEquals("", m.state.form.amountInText)
+        assertTrue(m.state.form.amountInOverflow)
+        assertEquals("轉入金額不可超過 999,999,999。", m.error(RecurringField.AmountIn))
+        assertFalse(m.canSave)
+        assertNull(m.beginSave())
+        m.setType(TransactionType.EXPENSE)
+        assertFalse(m.state.form.amountInOverflow)
+    }
+
+    @Test
+    fun anOverflowOfTheAmountInIsHeldAsAMessageThatTheFieldShowsWithNoEditOfTheAmountIn() {
+        val m = f.transferForm(f.usd, f.fx.bank, amount = "999999999.99")
+
+        m.setRate("9000000000000")
+
+        assertTrue(RecurringField.AmountIn !in m.check.missing)
+        assertEquals("轉入金額不可超過 999,999,999。", m.check.messages[RecurringField.AmountIn])
+    }
+
     // ---- the type and the accounts ----
 
     @Test
@@ -596,6 +557,44 @@ class RecurringFormCurrencyTest {
 
         assertNull(m.state.form.toAccountId)
         assertEquals(listOf("", ""), listOf(m.state.form.rateText, m.state.form.amountInText))
+    }
+
+    @Test
+    fun aFieldThatTheFormClearedShowsNoRequiredMessage() {
+        val account = f.expenseOn(f.usd)
+        account.setRate("32")
+        account.selectAccount(f.jpy.id)
+        assertEquals("", account.state.form.rateText)
+        assertEquals("請輸入匯率。", account.check.messages[RecurringField.Rate])
+        assertNull(account.error(RecurringField.Rate))
+
+        val type = f.expenseOn(f.usd)
+        type.setRate("32")
+        type.setType(TransactionType.INCOME)
+        type.selectAccount(f.usd.id)
+        assertEquals("", type.state.form.rateText)
+        assertNull(type.error(RecurringField.Rate))
+
+        val transfer = f.transferForm(f.fx.bank, f.usd, amount = "3200")
+        transfer.setRate("32")
+        transfer.setAmountIn("90")
+        transfer.selectToAccount(f.jpy.id)
+        assertEquals(listOf("", ""), listOf(transfer.state.form.rateText, transfer.state.form.amountInText))
+        assertNull(transfer.error(RecurringField.Rate))
+        assertNull(transfer.error(RecurringField.AmountIn))
+    }
+
+    @Test
+    fun aFieldThatTheUserEmptiedAfterAClearByTheFormShowsItsRequiredMessageAgain() {
+        val m = f.expenseOn(f.usd)
+        m.setRate("32")
+        m.selectAccount(f.jpy.id)
+        assertNull(m.error(RecurringField.Rate))
+
+        m.setRate("5")
+        m.setRate("")
+
+        assertEquals("請輸入匯率。", m.error(RecurringField.Rate))
     }
 
     // ---- 取得匯率 ----
@@ -1087,112 +1086,5 @@ class RecurringFormCurrencyTest {
         assertEquals(listOf("60", ""), listOf(m.state.form.amountText, m.state.form.rateText))
         assertFalse(m.view().showsRate)
         assertTrue(m.canSave)
-    }
-}
-
-/** The amount column of the rule list: TWD with `NT$`, a foreign amount with its code, and `轉出金額 → 轉入金額` for a TWD-foreign transfer. */
-class RecurringListCurrencyTest {
-    private val f = RuleFormFixture()
-
-    private fun draft(
-        type: TransactionType,
-        amount: Long,
-        account: Account,
-        to: Account? = null,
-        rate: String? = null,
-        amountIn: Long? = null,
-    ) = RecurringRuleDraft(
-        type = type, amount = amount, accountId = account.id, toAccountId = to?.id,
-        categoryId = (if (type == TransactionType.EXPENSE) f.fx.food.id else if (type == TransactionType.INCOME) f.fx.salary.id else null),
-        period = RecurringPeriod.MONTHLY, startDate = f.start, rate = rate?.let(f::rate), amountIn = amountIn,
-    )
-
-    private fun rows(vararg drafts: RecurringRuleDraft): List<RecurringRowItem> {
-        drafts.forEach { f.fx.recurring.create(it, f.fx.today) }
-        val model = RecurringListModel(f.fx.recurring, f.fx.accounts, f.fx.categories, today = { f.fx.today })
-        model.open()
-        // The newest rule is the first row; the drafts were created in order, so reverse to read them in order.
-        return model.load().rows.reversed()
-    }
-
-    @Test
-    fun aTwdRuleShowsNtDollarAndThousandsSeparators() {
-        val row = rows(draft(TransactionType.EXPENSE, 12_000, f.fx.bank)).single()
-
-        assertEquals("NT$ 12,000", row.amountText)
-    }
-
-    @Test
-    fun aUsdRuleShowsItsCodeAndTwoDecimals() {
-        val row = rows(draft(TransactionType.EXPENSE, 123_456, f.usd, rate = "31.5")).single()
-
-        assertEquals("USD 1,234.56", row.amountText)
-    }
-
-    @Test
-    fun aJpyRuleShowsItsCodeAndNoDecimals() {
-        val row = rows(draft(TransactionType.EXPENSE, 12_000, f.jpy, rate = "0.215")).single()
-
-        assertEquals("JPY 12,000", row.amountText)
-    }
-
-    @Test
-    fun aTransferFromTwdToUsdShowsTheAmountOutAndTheAmountIn() {
-        val row = rows(draft(TransactionType.TRANSFER, 3_200, f.fx.bank, f.usd, rate = "32", amountIn = 10_000)).single()
-
-        assertEquals("NT$ 3,200 → USD 100.00", row.amountText)
-    }
-
-    @Test
-    fun aTransferFromUsdToTwdAndFromJpyToTwdShowTheForeignAmountFirst() {
-        val rows = rows(
-            draft(TransactionType.TRANSFER, 10_000, f.usd, f.fx.bank, rate = "32", amountIn = 3_200),
-            draft(TransactionType.TRANSFER, 10_000, f.jpy, f.fx.bank, rate = "0.215", amountIn = 2_150),
-        )
-
-        assertEquals(listOf("USD 100.00 → NT$ 3,200", "JPY 10,000 → NT$ 2,150"), rows.map { it.amountText })
-    }
-
-    @Test
-    fun aTransferInOneCurrencyShowsOneAmount() {
-        val rows = rows(
-            draft(TransactionType.TRANSFER, 500, f.fx.bank, f.fx.cash),
-            draft(TransactionType.TRANSFER, 2_550, f.usd, f.usdSavings),
-        )
-
-        assertEquals(listOf("NT$ 500", "USD 25.50"), rows.map { it.amountText })
-    }
-
-    @Test
-    fun anIncomeRuleShowsTheAmountOfItsAccountCurrency() {
-        val row = rows(draft(TransactionType.INCOME, 500_000, f.usd, rate = "31")).single()
-
-        assertEquals("USD 5,000.00", row.amountText)
-    }
-
-    @Test
-    fun theTooltipIsTheFullAmountAndTheLargestAmountsAreInFull() {
-        val rows = rows(
-            draft(TransactionType.EXPENSE, 99_999_999_999, f.usd, rate = "1"),
-            draft(TransactionType.EXPENSE, 999_999_999, f.fx.bank),
-        )
-
-        assertEquals(listOf("USD 999,999,999.99", "NT$ 999,999,999"), rows.map { it.amountText })
-        assertEquals(rows.map { it.amountText }, rows.map { it.amountTooltip })
-    }
-
-    @Test
-    fun aRuleOfStage2ShowsItsTwdAmountWithNtDollar() {
-        f.fx.ruleRepo.save(
-            RecurringRule(
-                id = "rule-old", type = TransactionType.INCOME, amount = 45_000, accountId = f.fx.bank.id,
-                categoryId = f.fx.salary.id, period = RecurringPeriod.MONTHLY, startDate = f.start, createdOrder = 1,
-                anchorDate = f.start,
-            ),
-        )
-        val model = RecurringListModel(f.fx.recurring, f.fx.accounts, f.fx.categories, today = { f.fx.today })
-        model.open()
-
-        assertEquals("NT$ 45,000", model.load().rows.single().amountText)
     }
 }

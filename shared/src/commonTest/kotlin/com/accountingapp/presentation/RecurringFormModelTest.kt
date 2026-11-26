@@ -725,7 +725,7 @@ class RecurringFormModelTest {
         m.setType(TransactionType.TRANSFER)
 
         assertEquals("請選擇轉出帳戶", m.check.messages[RecurringField.Account])
-        assertEquals("請選擇轉入帳戶", m.check.messages[RecurringField.ToAccount])
+        assertEquals("請選擇轉入帳戶。", m.check.messages[RecurringField.ToAccount])
         assertNull(m.check.messages[RecurringField.Category])
     }
 

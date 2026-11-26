@@ -558,7 +558,7 @@ class RecurringFormModel(
         errors.amount?.let { if (form.amountText.isBlank()) markMissing(RecurringField.Amount, it) else messages[RecurringField.Amount] = it }
         if (form.accountId == null) markMissing(RecurringField.Account, accountPlaceholder(transfer))
         if (transfer && form.toAccountId == null) {
-            markMissing(RecurringField.ToAccount, "請選擇轉入帳戶")
+            markMissing(RecurringField.ToAccount, "請選擇轉入帳戶。")
         } else if (currencies.unsupportedTransfer) {
             messages[RecurringField.ToAccount] = RecordFormRules.UNSUPPORTED_TRANSFER
         }
@@ -625,10 +625,7 @@ class RecurringFormModel(
                     val form = next.form.withRecordForm(RecordFormRules.withRate(next.form.asRecordForm(), result.rate.toString(), currencyOf))
                     next.copy(form = form, touched = touchedAfter(next.form, form, RecurringField.Rate))
                 }
-                RateFetchResult.NoNetwork -> next.copy(fetchError = RecordFormModel.FETCH_NO_NETWORK_MESSAGE)
-                RateFetchResult.ServiceFailure -> next.copy(fetchError = RecordFormModel.FETCH_SERVICE_FAILURE_MESSAGE)
-                RateFetchResult.NoRateForDate ->
-                    next.copy(fetchError = "查無 ${request.rateCurrency.name} 於 ${formatDate(request.date)} 的匯率，請手動輸入匯率。")
+                else -> next.copy(fetchError = RecordFormRules.fetchErrorOf(result, request))
             }
         }
         state = next

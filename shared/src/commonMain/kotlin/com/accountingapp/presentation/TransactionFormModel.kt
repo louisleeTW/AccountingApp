@@ -344,6 +344,14 @@ internal object RecordFormRules {
     const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
 
+    /** The message of a failed 取得匯率 result, or null for a rate. One text for the record form and the rule form. */
+    fun fetchErrorOf(result: RateFetchResult, request: RateFetchRequest): String? = when (result) {
+        is RateFetchResult.Success -> null
+        RateFetchResult.NoNetwork -> RecordFormModel.FETCH_NO_NETWORK_MESSAGE
+        RateFetchResult.ServiceFailure -> RecordFormModel.FETCH_SERVICE_FAILURE_MESSAGE
+        RateFetchResult.NoRateForDate -> "查無 ${request.rateCurrency.name} 於 ${formatDate(request.date)} 的匯率，請手動輸入匯率。"
+    }
+
     /**
      * 取得匯率 takes a tap when the rate field shows ([rateCurrency] is not null), nothing else runs ([idle]), and the
      * date is set and valid. [date] is null when the date is empty or not valid: the button is off, with no title.
@@ -1425,10 +1433,7 @@ class RecordFormModel(
                     form = RecordFormRules.withRate(next.form, result.rate.toString(), currencyOf),
                     saveError = null,
                 )
-                RateFetchResult.NoNetwork -> next.copy(fetchError = FETCH_NO_NETWORK_MESSAGE)
-                RateFetchResult.ServiceFailure -> next.copy(fetchError = FETCH_SERVICE_FAILURE_MESSAGE)
-                RateFetchResult.NoRateForDate ->
-                    next.copy(fetchError = "查無 ${request.rateCurrency.name} 於 ${formatDate(request.date)} 的匯率，請手動輸入匯率。")
+                else -> next.copy(fetchError = RecordFormRules.fetchErrorOf(result, request))
             }
         }
         state = next
