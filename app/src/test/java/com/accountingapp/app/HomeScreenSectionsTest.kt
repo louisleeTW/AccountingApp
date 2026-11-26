@@ -41,7 +41,7 @@ class HomeScreenSectionsTest {
         val view = model.state.view(holdLoading = false)
 
         assertIs<HomeBody.Unavailable>(view.body)
-        assertEquals(HomeSections(showsTotalCard = false, showsAccountsLabel = false), homeSections(view.body))
+        assertEquals(HomeSections(showsTotalCard = false, showsAccountsLabel = false, showsAccountArea = false), homeSections(view.body))
     }
 
     @Test
@@ -52,7 +52,7 @@ class HomeScreenSectionsTest {
 
         assertIs<HomeBody.Accounts>(view.body)
         assertEquals("NT$ 100", view.totalText)
-        assertEquals(HomeSections(showsTotalCard = true, showsAccountsLabel = true), homeSections(view.body))
+        assertEquals(HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true), homeSections(view.body))
     }
 
     @Test
@@ -62,7 +62,7 @@ class HomeScreenSectionsTest {
         val empty = page { beginLoad(); load { HomeState("NT$ 0", emptyList()) } }.state.view(holdLoading = false)
 
         listOf(loading, held, empty).forEach {
-            assertEquals(HomeSections(showsTotalCard = true, showsAccountsLabel = true), homeSections(it.body))
+            assertEquals(HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true), homeSections(it.body))
         }
         assertEquals("—", loading.totalText)
         assertEquals("NT$ 0", empty.totalText)
@@ -72,7 +72,7 @@ class HomeScreenSectionsTest {
     fun aLoadThatWorksAfterAFirstFailureDrawsTheSectionsAgain() {
         val model = page { beginLoad(); load(::failing); beginLoad(); load { oneAccount } }
 
-        assertEquals(HomeSections(true, true), homeSections(model.state.view(holdLoading = false).body))
+        assertEquals(HomeSections(true, true, true), homeSections(model.state.view(holdLoading = false).body))
     }
 
     // ---- the balance column (frames 97:2, 97:97) ----

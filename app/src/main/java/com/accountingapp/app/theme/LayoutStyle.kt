@@ -469,3 +469,50 @@ fun tealFinanceDialogProperties(): DialogProperties =
  * (`decorFitsSystemWindows` true) lies between the status bar and the navigation bar and puts the dialog 12.4 too low.
  */
 fun tealFinanceDatePickerDialogProperties(): DialogProperties = tealFinanceDialogProperties()
+
+// Month list (frames `stage-3 月份清單 ...`, 102:2 and 102:186). The line boxes and gaps are the heights of the layers in the
+// Figma metadata of frame 102:2: record card 358 x 132 (title 19, tag row 20, three summary lines 17, 4 between the boxes, 1 dp
+// border + 12 padding), category table 358 x 178 (title 19, header row 17, category rows 19, divider 1, sum row 19, 10 between the
+// boxes, 1 dp border + 16 padding), label 紀錄清單 17 between two gaps of 12.
+
+/** The label 紀錄清單 (frame layer 紀錄清單 標題). */
+val TEAL_FINANCE_MONTH_LABEL_HEIGHT: Dp = 17.dp
+
+/** The card border and padding, on each side: record card 1 + 12 vertical (and 1 + 16 horizontal), table card 1 + 16. */
+val TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL: Dp = 13.dp
+val TEAL_FINANCE_MONTH_TABLE_PADDING: Dp = 17.dp
+
+/** Record card: title line, summary line (date, account, 商店 … · 備註 …), and the gap between the boxes of the text group. */
+val TEAL_FINANCE_MONTH_TITLE_LINE: Dp = 19.dp
+val TEAL_FINANCE_MONTH_SUMMARY_LINE: Dp = 17.dp
+val TEAL_FINANCE_MONTH_RECORD_GAP: Dp = 4.dp
+
+/** Category table: header row (分類, 金額), category row and sum row, the divider, and the gap between the boxes. */
+val TEAL_FINANCE_MONTH_TABLE_HEADER_LINE: Dp = 17.dp
+val TEAL_FINANCE_MONTH_TABLE_ROW_LINE: Dp = 19.dp
+val TEAL_FINANCE_MONTH_TABLE_DIVIDER: Dp = 1.dp
+val TEAL_FINANCE_MONTH_TABLE_GAP: Dp = 10.dp
+
+/** Height of a record card with [summaryLines] summary lines (3 for a record, 2 for a transfer, which has no account line): 132 / 111. */
+fun tealFinanceMonthRecordCardHeight(summaryLines: Int): Dp =
+    TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL * 2 + TEAL_FINANCE_MONTH_TITLE_LINE + TEAL_FINANCE_MONTH_RECORD_GAP +
+        tealFinanceCategoryTagHeight() + (TEAL_FINANCE_MONTH_RECORD_GAP + TEAL_FINANCE_MONTH_SUMMARY_LINE) * summaryLines
+
+/** Height of a category table with [categoryRows] category rows: 178 for two rows, 149 for one. */
+fun tealFinanceMonthTableCardHeight(categoryRows: Int): Dp =
+    TEAL_FINANCE_MONTH_TABLE_PADDING * 2 + TEAL_FINANCE_MONTH_TITLE_LINE +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_HEADER_LINE) +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_ROW_LINE) * categoryRows +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_DIVIDER) +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_ROW_LINE)
+
+/**
+ * The outline tag of a record card and the state tag of a category or store card (frames 102:186, 29:23, 90:49): 20 high, and 9 from
+ * the outer edge to the text on each side. The 1 dp border of Compose takes no space of its own, so the padding is the whole 9.
+ * The height is a minimum: at a larger font scale the tag grows with its text and the outline stays around it.
+ */
+val TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL: Dp = 9.dp
+val TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT: Dp = 20.dp
+
+/** Outer width of an outline tag whose text is [textWidth] wide: 支出 (24) is 42, 明細 3 (34) is 52, a three-character state (36) is 54. */
+fun tealFinanceOutlineTagWidth(textWidth: Dp): Dp = textWidth + TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL * 2

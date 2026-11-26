@@ -28,11 +28,16 @@ data class RecordItem(
     val storeText: String,
     /** The number of line items, or `-` (no line items, or a transfer). */
     val itemCountText: String,
+    /** The number of line items; 0 for a record without line items and for a transfer. */
+    val itemCount: Int,
     val amountText: String,
     val secondAmountText: String?,
     val noteText: String,
     val type: TransactionType,
-)
+) {
+    /** True when the record has line items: the card shows the item count tag. */
+    val hasItems: Boolean get() = itemCount > 0
+}
 
 data class MonthlyState(
     val monthText: String,
@@ -82,6 +87,7 @@ class MonthlyViewModel(private val monthly: MonthlyService) {
             accountText = if (transfer) "${record.account.name} → ${record.toAccount?.name ?: "-"}" else record.account.name,
             storeText = record.storeName ?: "-",
             itemCountText = if (record.itemCount > 0) record.itemCount.toString() else "-",
+            itemCount = record.itemCount,
             amountText = amounts.first(),
             secondAmountText = amounts.getOrNull(1),
             noteText = transaction.note.ifEmpty { "-" },
@@ -224,7 +230,7 @@ sealed class HomeBody {
     /** The Loading card: the first load, or the catch-up of the app start. */
     data object Loading : HomeBody()
 
-    /** The first load failed and nothing was shown before: skeleton rows. */
+    /** The first load failed and nothing was shown before: no total, no label, no list. */
     data object Unavailable : HomeBody()
 
     data class Empty(val message: String) : HomeBody()

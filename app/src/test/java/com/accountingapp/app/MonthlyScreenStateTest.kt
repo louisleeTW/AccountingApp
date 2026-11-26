@@ -24,12 +24,19 @@ import com.accountingapp.presentation.MonthlyViewModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 
 /** A transaction repository whose read can be told to fail, as when the database cannot be read. */
 private class FailingTransactions(private val inner: TransactionRepository) : TransactionRepository by inner {
     var fail = false
 
+    /** Runs once at the start of the next read, as when the user taps while the read runs. */
+    var onRead: (() -> Unit)? = null
+
     override fun getAllWithItems(): List<Transaction> {
+        onRead?.also { onRead = null }?.invoke()
         check(!fail) { "read failed" }
         return inner.getAllWithItems()
     }
@@ -66,8 +73,8 @@ class MonthlyScreenStateTest {
     )
 
     /** One line of what the page draws: the month of the switcher, the kind of the area, and the number of record cards. */
-    private fun drawn(): String {
-        val page = screen.page
+    private fun drawn(state: MonthlyScreenState = screen): String {
+        val page = state.page
         val area = when (val body = monthBody(page)) {
             MonthBody.Loading -> "loading"
             MonthBody.Nothing -> "nothing"
@@ -196,35 +203,120 @@ class MonthlyScreenStateTest {
     @Test
     fun theReloadAfterTheRecordEditReadsTheMonthThatWasSelected() {
         spend(2026, 10, 15, 80)
-        val seen = mutableListOf<String>()
+        screen.begin(MonthEntry.Open)
+        readAndPublish()
+        screen.previous()
+        readAndPublish()
+        spend(2026, 10, 16, 90)
+        // The screen leaves and a new MonthlyScreenState takes the kept model back (MonthlyPageKeeper).
+        val back = MonthlyScreenState(model)
 
-        withComposition({ seen += drawn() }) { nextFrame ->
-            screen.begin(MonthEntry.Open)
-            readAndPublish()
-            screen.previous()
-            readAndPublish()
-            nextFrame()
-            spend(2026, 10, 16, 90)
-            // The screen leaves and a new MonthlyScreenState takes the kept model back (MonthlyPageKeeper).
-            val back = MonthlyScreenState(model)
-            back.begin(MonthEntry.Reload)
-            assertEquals("2026/10", back.page.monthText)
-            back.publish(back.read())
-            assertEquals(2, assertIs<MonthBody.Content>(monthBody(back.page)).state.records.size)
-        }
+        back.begin(MonthEntry.Reload)
+
+        assertEquals("2026/10|loading|-", drawn(back))
+        back.publish(back.read())
+        assertEquals("2026/10|content:2|-", drawn(back))
+    }
+
+    @Test
+    fun enteringAgainAfterAVisitDrawsLoadingForTheCurrentMonthWithoutTheEarlierRows() {
+        spend(2026, 10, 15, 80)
+        screen.begin(MonthEntry.Open)
+        readAndPublish()
+        screen.previous()
+        readAndPublish()
+        val again = MonthlyScreenState(model)
+        assertEquals("2026/10|content:1|-", drawn(again))
+
+        again.begin(MonthEntry.Open)
+
+        assertEquals("2026/11|loading|-", drawn(again))
+        assertEquals(null, again.page.content)
+    }
+
+    @Test
+    fun enteringAgainAfterAFirstFailureDrawsLoadingThenTheRecords() {
+        spend(2026, 11, 3, 120)
+        transactionRepo.fail = true
+        screen.begin(MonthEntry.Open)
+        readAndPublish()
+        transactionRepo.fail = false
+        val again = MonthlyScreenState(model)
+
+        again.begin(MonthEntry.Open)
+
+        assertEquals("2026/11|loading|-", drawn(again))
+        again.publish(again.read())
+        assertEquals("2026/11|content:1|-", drawn(again))
     }
 
     @Test
     fun aReadThatEndsAfterANewerSwitchStartedDoesNotReplaceTheNewerState() {
         spend(2026, 11, 3, 120)
         screen.begin(MonthEntry.Open)
-        val first = screen.read()
-        screen.previous()
+        // The user taps 上個月 while the read of 2026/11 runs.
+        transactionRepo.onRead = { screen.previous() }
 
-        // The read of the earlier query ends after the switch: its result is the loading state of the newer query.
-        assertEquals("2026/10", screen.page.monthText)
-        assertEquals(MonthBody.Loading, monthBody(screen.page))
-        assertEquals("2026/11", first.monthText)
+        screen.publish(screen.read())
+
+        assertEquals("2026/10|loading|-", drawn())
+        readAndPublish()
+        assertEquals("2026/10|empty:本月無資料|-", drawn())
+    }
+
+    // ---- the end of a read (the code that the screen runs after each step) ----
+
+    private class Shown {
+        val messages = mutableListOf<Pair<String, Boolean>>()
+        val onMessage: (String, Boolean) -> Unit = { text, error -> messages += text to error }
+    }
+
+    @Test
+    fun theEndOfAReadPublishesTheResultAndShowsItsMessageOnce() {
+        spend(2026, 11, 3, 120)
+        screen.begin(MonthEntry.Open)
+        val shown = Shown()
+
+        runBlocking { screen.finish({ screen.read() }, shown.onMessage) }
+
+        assertEquals("2026/11|content:1|-", drawn())
+        assertEquals(emptyList(), shown.messages)
+    }
+
+    @Test
+    fun aQueryFailureOfTheModelShowsItsMessageAsAnError() {
+        transactionRepo.fail = true
+        screen.begin(MonthEntry.Open)
+        val shown = Shown()
+
+        runBlocking { screen.finish({ screen.read() }, shown.onMessage) }
+
+        assertEquals("2026/11|nothing|查詢失敗，請重新操作。", drawn())
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), shown.messages)
+    }
+
+    @Test
+    fun anErrorOutsideTheModelStopsTheLoadingAndShowsTheQueryFailureMessage() {
+        screen.begin(MonthEntry.Open)
+        val shown = Shown()
+
+        runBlocking { screen.finish({ throw IllegalStateException("database cannot open") }, shown.onMessage) }
+
+        assertEquals("2026/11|nothing|查詢失敗，請重新操作。", drawn())
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), shown.messages)
+    }
+
+    @Test
+    fun aCancelledReadShowsNoFailureMessageAndKeepsTheLoadingState() {
+        screen.begin(MonthEntry.Open)
+        val shown = Shown()
+
+        assertFailsWith<CancellationException> {
+            runBlocking { screen.finish({ throw CancellationException("left the page") }, shown.onMessage) }
+        }
+
+        assertEquals("2026/11|loading|-", drawn())
+        assertEquals(emptyList(), shown.messages)
     }
 
     @Test
@@ -261,7 +353,12 @@ class MonthlyScreenStateTest {
     }
 
     @Test
-    fun theMonthOfTheSwitcherIsTheMonthTheModelHolds() {
-        assertEquals(YearMonth(2026, 11), screen.page.month)
+    fun theMonthOfTheSwitcherIsTheMonthOfTheLastSwitch() {
+        screen.begin(MonthEntry.Open)
+        screen.previous()
+        screen.previous()
+        screen.next()
+
+        assertEquals(YearMonth(2026, 10), screen.page.month)
     }
 }

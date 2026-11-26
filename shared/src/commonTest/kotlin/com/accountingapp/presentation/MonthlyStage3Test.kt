@@ -351,6 +351,19 @@ class MonthlyStage3Test {
     }
 
     @Test
+    fun aRecordKnowsWhetherItHasLineItemsFromTheirCountNotFromTheText() {
+        expense(october, 3, 120, bank, food, items = listOf(LineItem("拿鐵", 60, 1, 0), LineItem("蛋糕", 60, 1, 0)))
+        expense(october, 4, 80, bank, food)
+        transfer(october, 20, 3_000, bank, cash)
+
+        val rows = monthly.load(october).records
+
+        // Newest first: the transfer (20th), the record without items (4th), the record with two items (3rd).
+        assertEquals(listOf(0, 0, 2), rows.map { it.itemCount })
+        assertEquals(listOf(false, false, true), rows.map { it.hasItems })
+    }
+
+    @Test
     fun aRecordWithOneItemShowsOneAndARecordWithAStoreAndNoItemsShowsADashForTheCount() {
         val shop = store("小吃店")
         expense(october, 3, 100, bank, food, storeId = shop.id, items = listOf(LineItem("麵", 100, 1, 0)))

@@ -88,6 +88,9 @@ private fun Page.kind(): PageKind = when (this) {
 fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
+    // True only for the entry of the month list that follows the return from the edit of a record (`back`): the list then reads the
+    // month that was selected. It lives in this composition, so a recreated activity (which shows Home) starts without it.
+    var monthReturning by remember { mutableStateOf(false) }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
     // Whether a dialog of the page that is open is open (reported by the page), and the reload that it holds back.
@@ -139,6 +142,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
+        monthReturning = returnTab == Tab.Month
         page = Page.Main(returnTab)
     }
 
@@ -162,7 +166,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.entries.forEach { tab ->
                                 NavigationBarItem(
                                     selected = selectedTab == tab,
-                                    onClick = { page = Page.Main(tab); reload++ },
+                                    onClick = { monthReturning = false; page = Page.Main(tab); reload++ },
                                     icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                     colors = NavigationBarItemDefaults.colors(
@@ -198,7 +202,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                             ) { pendingCategoryAdd = null }
-                            Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
                         is Page.StoreList -> StoreListScreen(
