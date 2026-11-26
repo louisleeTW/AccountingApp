@@ -135,6 +135,49 @@ class MonthTextBoxTest {
         assertEquals(2 * lineBox, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
     }
 
+    @Test
+    fun atASmallerFontScaleTheBoxOfARoleIsNotLowerThanTheLineBoxOfTheFrame() {
+        // Arrange: font scale 0.85, so the line height in pixels is lower than the frame line box in pixels. Two densities: at
+        // 2.625 px per dp the line box rounds up (17 dp = 44.625 px -> 45 px), at 2.6 px per dp it rounds down (17 dp = 44.2 px ->
+        // 44 px), so the floor must be rounded to the nearest pixel, not truncated and not rounded up.
+        val cases = listOf(
+            Triple(Density(2.625f, 0.85f), MonthTextRole.Summary, 45),
+            Triple(Density(2.625f, 0.85f), MonthTextRole.CardTitle, 50),
+            Triple(Density(2.6f, 0.85f), MonthTextRole.Summary, 44),
+            Triple(Density(2.6f, 0.85f), MonthTextRole.CardTitle, 49),
+        )
+        for ((density, role, lineBox) in cases) {
+            val lineHeight = density.monthTextLineHeightPx(role)
+            assertTrue(lineHeight < lineBox, "line height $lineHeight px of $role at ${density.density}")
+
+            // Act and assert: one line and zero lines are the line box of the frame, not the line height.
+            for (lineCount in listOf(1, 0)) {
+                val box = density.monthTextRoleBoxHeightPx(role, lineCount, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE)
+                assertEquals(lineBox, box, "$lineCount lines of $role at ${density.density}")
+            }
+        }
+    }
+
+    @Test
+    fun theBoxOfARoleIsAtLeastTheMinimumHeightOfTheParent() {
+        val density = Density(2.625f, 1f)
+
+        assertEquals(80, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 1, minHeightPx = 80, maxHeightPx = 200))
+        // A minimum above the maximum: the minimum wins.
+        assertEquals(80, density.monthTextRoleBoxHeightPx(MonthTextRole.Summary, lineCount = 1, minHeightPx = 80, maxHeightPx = 60))
+    }
+
+    @Test
+    fun withoutLimitsOfAParentTheBoxIsNeitherRaisedNorCapped() {
+        assertEquals(0, monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 0, lineHeightPx = 0))
+        assertEquals(Int.MAX_VALUE, monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 0, lineHeightPx = Int.MAX_VALUE))
+    }
+
+    @Test
+    fun aTextHasOneLineBeforeItReportsItsLines() {
+        assertEquals(1, MonthLineCount().value)
+    }
+
     /**
      * The height in pixels of a record card of [summaryLines] summary lines on [density], built from the parts of the production
      * code: the padding, the title box, the tag, and one gap and one summary box for each summary line.

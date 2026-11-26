@@ -97,6 +97,9 @@ class MonthlyTextStyleTest {
     fun aOneLineTextIsExactlyItsLineBox() {
         assertEquals(Modifier.exactLineBox(22.dp), Modifier.monthTextBox(MonthTextRole.AmountFirst, MonthLineCount()))
         assertEquals(Modifier.exactLineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Label, MonthLineCount()))
+        for (role in MonthTextRole.entries.filter { !it.wraps }) {
+            assertEquals(Modifier.exactLineBox(role.lineBox), Modifier.monthTextBox(role, MonthLineCount()), "box of $role")
+        }
     }
 
     @Test
