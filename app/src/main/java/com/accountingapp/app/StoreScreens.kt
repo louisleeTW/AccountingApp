@@ -78,9 +78,6 @@ import com.accountingapp.presentation.StoreListTexts
 import com.accountingapp.presentation.StoreRow
 import com.accountingapp.presentation.StoreSort
 import com.accountingapp.presentation.UserMessage
-import com.accountingapp.presentation.rethrowCancellation
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -218,99 +215,20 @@ fun StoreListScreen(
 ) {
     val source = rememberDeviceLocationSource()
     val scope = rememberCoroutineScope()
-    var model by remember { mutableStateOf<StoreListModel?>(null) }
     val latestOnMessage by rememberUpdatedState(onMessage)
     val screen = remember { StoreScreenState(ENTERING) { text, isError -> latestOnMessage(text, isError) } }
-    var working by remember { mutableStateOf(false) }
-
-    /** An error that no model caught (the database cannot open): the query failure shows. */
-    fun failed() {
-        working = false
-        screen.failed(hasModel = model != null)
-    }
-
-    /** Runs [block] off the caller; an error that no model caught shows the failure, and [after] runs at the end. */
-    fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) {
-        scope.launch {
-            try {
-                block()
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            } finally {
-                after()
-            }
-        }
+    val actions = remember {
+        StoreScreenActions(
+            screen,
+            scope,
+            object : BlockingRunner {
+                override suspend fun <T> run(block: () -> T): T = app.db { block() }
+            },
+        )
     }
 
     LaunchedEffect(Unit) {
-        try {
-            val m = app.db { StoreListModel(it.stores, source, app.storeListMemory) }
-            model = m
-            screen.showList(m.open())
-            screen.showList(app.db { m.load() })
-        } catch (e: Exception) {
-            rethrowCancellation(e)
-            failed()
-        }
-    }
-
-    /** One tap that reads first (edit, disable); a second tap while it runs does nothing. */
-    fun tap(run: suspend (StoreListModel) -> Unit) {
-        val m = model ?: return
-        if (working || !m.acceptsTaps) return
-        working = true
-        launchGuarded(after = { working = false }) { run(m) }
-    }
-
-    fun pickSort(sort: StoreSort) {
-        val m = model ?: return
-        if (!m.beginSort(sort)) return
-        screen.choosing = sort
-        screen.showList(m.state)
-        // The position is requested here; the permission question needs the main thread of its own and the reads need an I/O thread.
-        launchGuarded(after = { screen.choosing = null }) {
-            screen.showList(withContext(Dispatchers.IO) { m.completeSort() })
-        }
-    }
-
-    fun enable(id: String) {
-        val m = model ?: return
-        if (!m.beginEnable()) return
-        screen.showList(m.state)
-        launchGuarded { screen.showList(app.db { m.enable(id) }) }
-    }
-
-    fun openAdd() = tap { m -> screen.openDialog(app.db { m.tapAdd() }, m) }
-
-    fun openEdit(id: String) = tap { m -> screen.openDialog(app.db { m.tapEdit(id) }, m) }
-
-    fun openDisable(id: String) = tap { m ->
-        app.db { m.tapDisable(id) }
-        screen.showList(m.state)
-    }
-
-    fun confirmDisable() {
-        val m = model ?: return
-        if (!m.beginDisable()) return
-        screen.showList(m.state)
-        launchGuarded { screen.showList(app.db { m.confirmDisable() }) }
-    }
-
-    fun locate(form: StoreFormModel) {
-        launchGuarded {
-            if (screen.beginLocate(form)) screen.locate(form, Dispatchers.IO)
-        }
-    }
-
-    fun saveForm() {
-        val m = model ?: return
-        launchGuarded { screen.saveForm(m) { app.db { m.saveForm() } } }
-    }
-
-    fun cancelForm() {
-        val m = model ?: return
-        if (m.cancelForm()) screen.showList(m.state)
+        actions.enter { app.db { StoreListModel(it.stores, source, app.storeListMemory) } }
     }
 
     val state = screen.list
@@ -335,11 +253,11 @@ fun StoreListScreen(
                                 options = StoreSort.entries.map { it to it.label },
                                 selected = shownSort(state, screen.choosing),
                                 enabled = state.sortEnabled,
-                                onPick = ::pickSort,
+                                onPick = actions::pickSort,
                             )
                         }
                         Button(
-                            onClick = ::openAdd,
+                            onClick = actions::openAdd,
                             modifier = Modifier.width(widths.addButtonDp.dp),
                             contentPadding = PaddingValues(horizontal = 24.dp),
                         ) {
@@ -352,9 +270,7 @@ fun StoreListScreen(
             Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
                 StoreTable(
                     state = state,
-                    onEdit = ::openEdit,
-                    onDisable = ::openDisable,
-                    onEnable = ::enable,
+                    onRowAction = actions::onRowAction,
                 )
                 if (state.busy) SavingLayer(savingLayerOf(LayerKind.CategoryList))
             }
@@ -362,25 +278,13 @@ fun StoreListScreen(
     }
 
     ReportDialogOpen(state.formOpen || state.disableDialog != null, onDialogChange)
-    val formModel = model?.form
+    val formModel = actions.model?.form
     val formState = screen.form
     if (state.formOpen && formModel != null && formState != null) {
-        StoreFormDialog(
-            state = formState,
-            onName = { screen.editForm(formModel) { setName(it) } },
-            onNote = { screen.editForm(formModel) { setNote(it) } },
-            onLocate = { locate(formModel) },
-            onClearLocation = { screen.editForm(formModel) { clearLocation() } },
-            onCancel = ::cancelForm,
-            onSave = ::saveForm,
-        )
+        StoreFormDialog(state = formState, handlers = actions.formHandlers(formModel))
     }
     state.disableDialog?.let { dialog ->
-        StoreDisableDialogView(
-            dialog = dialog,
-            onCancel = { model?.let { screen.showList(it.cancelDisable()) } },
-            onConfirm = ::confirmDisable,
-        )
+        StoreDisableDialogView(dialog = dialog, onCancel = actions::cancelDisable, onConfirm = actions::confirmDisable)
     }
 }
 
@@ -388,9 +292,7 @@ fun StoreListScreen(
 @Composable
 private fun StoreTable(
     state: StoreListState,
-    onEdit: (String) -> Unit,
-    onDisable: (String) -> Unit,
-    onEnable: (String) -> Unit,
+    onRowAction: (StoreAction, String) -> Unit,
 ) {
     val emptyText = state.emptyText
     when {
@@ -403,13 +305,7 @@ private fun StoreTable(
             items(state.rows, key = { it.id }) { row ->
                 StoreCard(
                     row = row,
-                    onAction = { action ->
-                        when (action) {
-                            StoreAction.EDIT -> onEdit(row.id)
-                            StoreAction.DISABLE -> onDisable(row.id)
-                            StoreAction.ENABLE -> onEnable(row.id)
-                        }
-                    },
+                    onAction = { action -> onRowAction(action, row.id) },
                 )
             }
         }
@@ -523,39 +419,34 @@ private fun StoreDisableDialogView(dialog: StoreDisableDialog, onCancel: () -> U
 @Composable
 private fun StoreFormDialog(
     state: StoreFormState,
-    onName: (String) -> Unit,
-    onNote: (String) -> Unit,
-    onLocate: () -> Unit,
-    onClearLocation: () -> Unit,
-    onCancel: () -> Unit,
-    onSave: () -> Unit,
+    handlers: StoreFormHandlers,
 ) {
     DialogFrame(
         title = state.title,
         saving = state.saving,
         savingLayer = LayerKind.CategoryDialog,
-        onDismiss = onCancel,
+        onDismiss = handlers.onCancel,
         actions = {
             DialogCancelButton(
-                StoreFormTexts.CANCEL, DialogButtonLook.READY, DialogKind.InputDialog, onCancel,
+                StoreFormTexts.CANCEL, DialogButtonLook.READY, DialogKind.InputDialog, handlers.onCancel,
                 TEAL_FINANCE_CATEGORY_DIALOG_BUTTONS, enabled = state.canCancel,
             )
-            SaveButton(look = state.saveLook, onClick = onSave)
+            SaveButton(look = state.saveLook, onClick = handlers.onSave)
         },
     ) {
         FormTextField(
             value = state.name,
-            onValueChange = onName,
+            onValueChange = handlers.onName,
             label = StoreFormTexts.NAME_LABEL_REQUIRED,
             placeholder = StoreFormTexts.NAME_PLACEHOLDER,
             error = state.nameError,
             accentLabelWhenFocused = true,
             layout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
         )
-        LocationBlock(state, onLocate, onClearLocation)
+        LocationBlock(state, handlers.onLocate, handlers.onClearLocation)
         FormTextField(
             value = state.note,
-            onValueChange = onNote,
+            onValueChange = handlers.onNote,
             label = StoreFormTexts.NOTE_LABEL,
             placeholder = StoreFormTexts.NOTE_PLACEHOLDER,
             error = state.noteError,

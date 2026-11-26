@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.store.InMemoryStoreRepository
+import com.accountingapp.domain.store.StoreDraft
 import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.presentation.StoreFormModel
@@ -208,7 +209,7 @@ class StoreScreenStateTest {
 
     @Test
     fun theDialogDrawsTheErrorUnderTheNameAfterAnEdit() {
-        stores.add(com.accountingapp.domain.store.StoreDraft(name = "星巴克", location = null, note = ""))
+        stores.add(StoreDraft(name = "星巴克", location = null, note = ""))
         val form = StoreFormModel.add(stores, source)
         val screen = StoreScreenState(listState())
         screen.showForm(form.state)
@@ -392,15 +393,17 @@ class StoreScreenStateTest {
 
     @Test
     fun aFailedSaveKeepsTheDialogOpenWithTheErrorUnderTheName() {
-        stores.add(com.accountingapp.domain.store.StoreDraft(name = "星巴克", location = null, note = ""))
         val (model, screen) = openedPage()
         val form = model.tapAdd()!!
         screen.openDialog(form, model)
         screen.editForm(form) { setName("星巴克") }
+        // Another store takes the name after the dialog opened: the save finds it at the write, not before.
+        stores.add(StoreDraft(name = "星巴克", location = null, note = ""))
 
         runBlocking { screen.saveForm(model) { model.saveForm() } }
 
         assertEquals("此名稱已存在。", screen.form?.nameError)
+        assertEquals(false, screen.form?.saving)
         assertEquals(true, screen.list.formOpen)
     }
 

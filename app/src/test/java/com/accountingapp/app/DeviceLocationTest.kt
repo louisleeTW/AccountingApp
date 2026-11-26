@@ -1,17 +1,27 @@
 package com.accountingapp.app
 
+import android.location.Location
+import android.location.LocationListener
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** The decisions of the device position source that need no Android service (商店.md 位置). */
 class DeviceLocationTest {
+    /** A wait that never ends (a mutated listener) fails the test instead of hanging it. */
+    private companion object {
+        const val WAIT_LIMIT_MS = 2000L
+    }
+
     private val allEnabled: (String) -> Boolean = { true }
 
     @Test
@@ -126,5 +136,115 @@ class DeviceLocationTest {
         )
 
         assertEquals(listOf("register", "unregister"), events)
+    }
+
+    // --- the listener of the system (before Android 11): the real listener and the real start and end of the wait ---
+
+    @Test
+    fun theListenerHandsOverThePositionThatTheSystemGives() {
+        val delivered = mutableListOf<Location?>()
+        val fix = Location("network")
+
+        OneShotListener { delivered += it }.onLocationChanged(fix)
+
+        // The Location of the JVM stub has no equals: the same object is compared.
+        assertEquals(1, delivered.size)
+        assertSame(fix, delivered.single())
+    }
+
+    @Test
+    fun theListenerEndsTheWaitWithNoPositionWhenTheProviderIsSwitchedOff() {
+        val delivered = mutableListOf<Location?>()
+
+        OneShotListener { delivered += it }.onProviderDisabled("network")
+
+        assertEquals(listOf<Location?>(null), delivered)
+    }
+
+    @Test
+    fun theListenerDoesNothingWhenAProviderIsSwitchedOn() {
+        val delivered = mutableListOf<Location?>()
+
+        OneShotListener { delivered += it }.onProviderEnabled("network")
+
+        assertEquals(emptyList(), delivered)
+    }
+
+    @Test
+    fun aPositionThatTheListenerGetsEndsTheWaitAndRemovesTheSameListener() = runBlocking {
+        val fix = Location("network")
+        val requested = mutableListOf<LocationListener>()
+        val removed = mutableListOf<LocationListener>()
+
+        val position = withTimeout(WAIT_LIMIT_MS) {
+            awaitLegacyFix(
+                request = { listener -> requested += listener; listener.onLocationChanged(fix) },
+                remove = { removed += it },
+            )
+        }
+
+        assertSame(fix, position)
+        assertEquals(1, requested.size)
+        assertEquals(1, removed.size)
+        assertSame(requested.single(), removed.single())
+    }
+
+    @Test
+    fun aProviderSwitchedOffWhileWaitingEndsTheWaitWithNoPositionAndRemovesTheListener() = runBlocking {
+        val removed = mutableListOf<LocationListener>()
+        val requested = mutableListOf<LocationListener>()
+
+        val position = withTimeout(WAIT_LIMIT_MS) {
+            awaitLegacyFix(
+                request = { listener -> requested += listener; listener.onProviderDisabled("network") },
+                remove = { removed += it },
+            )
+        }
+
+        assertNull(position)
+        assertSame(requested.single(), removed.single())
+    }
+
+    @Test
+    fun aWaitThatRunsOutOfTimeRemovesTheListener() = runBlocking {
+        val requested = mutableListOf<LocationListener>()
+        val removed = mutableListOf<LocationListener>()
+
+        val position = withTimeoutOrNull(50) {
+            awaitLegacyFix(request = { requested += it }, remove = { removed += it })
+        }
+
+        assertNull(position)
+        assertEquals(1, requested.size)
+        assertSame(requested.single(), removed.single())
+    }
+
+    @Test
+    fun aCancelWhileTheListenerWaitsRemovesTheListener() = runBlocking {
+        val requested = mutableListOf<LocationListener>()
+        val removed = mutableListOf<LocationListener>()
+        val waiting = launch { awaitLegacyFix(request = { requested += it }, remove = { removed += it }) }
+        yield()
+        assertEquals(1, requested.size)
+        assertEquals(0, removed.size)
+
+        waiting.cancelAndJoin()
+
+        assertSame(requested.single(), removed.single())
+    }
+
+    @Test
+    fun aSecondDeliveryOfTheListenerChangesNothing() = runBlocking {
+        val first = Location("network")
+        val second = Location("gps")
+
+        val position = withTimeout(WAIT_LIMIT_MS) {
+            awaitLegacyFix(
+                request = { listener -> listener.onLocationChanged(first); listener.onLocationChanged(second); listener.onProviderDisabled("network") },
+                remove = {},
+            )
+        }
+
+        assertSame(first, position)
     }
 }

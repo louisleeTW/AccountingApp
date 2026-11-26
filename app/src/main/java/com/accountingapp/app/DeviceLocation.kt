@@ -103,22 +103,32 @@ class DeviceLocationSource(
 
     /** Before Android 11 there is no one-time request with a result: a listener is registered and removed when the wait ends. */
     @Suppress("MissingPermission", "DEPRECATION")
-    private suspend fun legacyFix(manager: LocationManager, provider: String): Location? {
-        var registered: LocationListener? = null
-        return awaitOneDelivery<Location>(
-            register = { deliver ->
-                val listener = OneShotListener(deliver)
-                registered = listener
-                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-            },
-            unregister = { registered?.let { manager.removeUpdates(it) } },
-        )
-    }
+    private suspend fun legacyFix(manager: LocationManager, provider: String): Location? = awaitLegacyFix(
+        request = { listener -> manager.requestSingleUpdate(provider, listener, Looper.getMainLooper()) },
+        remove = { listener -> manager.removeUpdates(listener) },
+    )
+}
+
+/**
+ * The wait for one position of a [LocationListener] (before Android 11): [request] gives the new listener to the system, and
+ * [remove] takes the same listener back when the wait ends for any reason (position, provider switched off, timeout, cancel).
+ */
+@Suppress("DEPRECATION")
+internal suspend fun awaitLegacyFix(request: (LocationListener) -> Unit, remove: (LocationListener) -> Unit): Location? {
+    var registered: LocationListener? = null
+    return awaitOneDelivery<Location>(
+        register = { deliver ->
+            val listener = OneShotListener(deliver)
+            registered = listener
+            request(listener)
+        },
+        unregister = { registered?.let(remove) },
+    )
 }
 
 /** The listener of the one-time request: a position, or a provider that is switched off (no position), ends the wait. */
 @Suppress("DEPRECATION")
-private class OneShotListener(private val deliver: (Location?) -> Unit) : LocationListener {
+internal class OneShotListener(private val deliver: (Location?) -> Unit) : LocationListener {
     override fun onLocationChanged(location: Location) = deliver(location)
 
     override fun onProviderDisabled(provider: String) = deliver(null)
