@@ -29,9 +29,6 @@ object AccountFormLabels {
     const val MaturityDate = "到期日"
     const val InterestRate = "利率"
     const val MinimumBalance = "存款下限"
-
-    /** All labels in the order of the frames (the fixed-deposit fields included). */
-    val inOrder: List<String> = listOf(Name, Type, Currency, Balance, InitialRate, MaturityDate, InterestRate, MinimumBalance)
 }
 
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
