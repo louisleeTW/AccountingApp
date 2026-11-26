@@ -16,6 +16,7 @@ import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionRepository
@@ -73,10 +74,18 @@ class BudgetTwdValueTest {
     private fun usdAccount(name: String, initialRate: String = "31.00"): Account =
         accounts.create(name, AccountType.CURRENT, 0, currency = Currency.USD, initialRate = rate(initialRate))
 
-    private fun expense(day: CalendarDate, amount: Long, account: Account, category: Category, rateText: String? = null) =
-        transactions.add(
-            TransactionDraft(TransactionType.EXPENSE, day, amount, account.id, categoryId = category.id, rate = rateText?.let(::rate)),
-        )
+    private fun expense(
+        day: CalendarDate,
+        amount: Long,
+        account: Account,
+        category: Category,
+        rateText: String? = null,
+        items: List<LineItem> = emptyList(),
+    ) = transactions.add(
+        TransactionDraft(
+            TransactionType.EXPENSE, day, amount, account.id, categoryId = category.id, rate = rateText?.let(::rate), lineItems = items,
+        ),
+    )
 
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 
@@ -260,6 +269,55 @@ class BudgetTwdValueTest {
         )
         assertEquals(
             listOf(listOf("交通", "不設限", "300", "-"), listOf("餐飲", "8,000", "7,932", "68")),
+            state.categories.map { listOf(it.name, it.budgetText, it.usedText, it.remainingText) }.sortedBy { it[0] },
+        )
+    }
+
+    @Test
+    fun aValueThatRoundsToZeroAndAValueThatRoundsToOneAreUsedAsZeroAndOneWithTheirRemainingAmounts() {
+        val euroA = accounts.create("Euro A", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        val euroB = accounts.create("Euro B", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        val food = categories.add(CategoryType.EXPENSE, "餐飲")
+        val traffic = categories.add(CategoryType.EXPENSE, "交通")
+        budgets.setAmount(BudgetTarget.category(food.id), november, 100)
+        budgets.setAmount(BudgetTarget.category(traffic.id), november, 100)
+        // EUR 0.01 at 49.99 is 0.4999, rounded half up to 0; at 50.00 it is 0.5, rounded half up to 1.
+        expense(CalendarDate(2026, 11, 5), 1, euroA, food, rateText = "49.99")
+        expense(CalendarDate(2026, 11, 6), 1, euroB, traffic, rateText = "50.00")
+
+        val state = BudgetPageModel(budgets, today = { CalendarDate(2026, 11, 15) }).load()
+
+        assertEquals(
+            listOf(listOf("交通", "100", "1", "99"), listOf("餐飲", "100", "0", "100")),
+            state.categories.map { listOf(it.name, it.budgetText, it.usedText, it.remainingText) }.sortedBy { it[0] },
+        )
+    }
+
+    @Test
+    fun aRecordWithLineItemsIsUsedOnceWithItsAmountAndItsOneCategoryAndItsAccountOnTheBudgetPage() {
+        val mainTwd = twdAccount("Main TWD", AccountType.CURRENT)
+        val mainUsd = usdAccount("Main USD")
+        val food = categories.add(CategoryType.EXPENSE, "餐飲")
+        categories.add(CategoryType.EXPENSE, "交通")
+        budgets.setAmount(BudgetTarget.category(food.id), november, 5_000)
+        budgets.setAmount(BudgetTarget.account(mainTwd.id), november, 2_000)
+        expense(
+            CalendarDate(2026, 11, 5), 600, mainTwd, food,
+            items = listOf(LineItem("A", 100, 2, 0), LineItem("B", 200, 1, 0), LineItem("C", 100, 2, 0)),
+        )
+        expense(
+            CalendarDate(2026, 11, 6), 3_000, mainUsd, food, rateText = "31.00",
+            items = listOf(LineItem("D", 1_000, 1, 0), LineItem("E", 2_000, 1, 0)),
+        )
+
+        val state = BudgetPageModel(budgets, today = { CalendarDate(2026, 11, 15) }).load()
+
+        assertEquals(
+            listOf(listOf("Main TWD", "2,000", "600", "1,400"), listOf("Main USD", "不設限", "930", "-")),
+            state.accounts.map { listOf(it.name, it.budgetText, it.usedText, it.remainingText) }.sortedBy { it[0] },
+        )
+        assertEquals(
+            listOf(listOf("交通", "不設限", "0", "-"), listOf("餐飲", "5,000", "1,530", "3,470")),
             state.categories.map { listOf(it.name, it.budgetText, it.usedText, it.remainingText) }.sortedBy { it[0] },
         )
     }

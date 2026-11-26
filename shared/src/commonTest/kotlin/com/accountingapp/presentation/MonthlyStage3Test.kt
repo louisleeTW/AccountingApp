@@ -387,6 +387,49 @@ class MonthlyStage3Test {
         assertEquals(listOf("NT$ 10", "NT$ 50"), rows.take(2).map { it.amountText })
     }
 
+    @Test
+    fun anExpenseRowShowsTheTypeExpenseAndAnIncomeRowShowsTheTypeIncomeWithTheirAmounts() {
+        val mainUsd = accounts.create("Main USD", AccountType.CURRENT, 0, currency = Currency.USD, initialRate = rate("31.00"))
+        expense(october, 5, 1_200, bank, food, note = "Lunch")
+        income(october, 6, 1_000, mainUsd, rateText = "31.456789")
+
+        val rows = monthly.load(october).records
+
+        assertEquals(listOf("收入", "支出"), rows.map { it.typeLabel })
+        assertEquals(listOf("USD 10.00", "NT$ 315"), rows[0].amounts())
+        assertEquals(listOf("NT$ 1,200"), rows[1].amounts())
+        assertEquals("Lunch", rows[1].noteText)
+        assertEquals(listOf("-", "-"), listOf(rows[1].storeText, rows[1].itemCountText))
+    }
+
+    @Test
+    fun aForeignRecordWorthZeroTwdKeepsItsRowItsCategoryRowWithZeroAndOneWorthOneShowsOne() {
+        val euroA = accounts.create("Euro A", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        val euroB = accounts.create("Euro B", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        // EUR 0.01 at 49.99 is 0.4999, rounded half up to 0; at 50.00 it is 0.5, rounded half up to 1.
+        expense(october, 5, 1, euroA, food, rateText = "49.99")
+        expense(october, 6, 1, euroB, traffic, rateText = "50.00")
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("EUR 0.01", "NT$ 1"), state.records[0].amounts())
+        assertEquals(listOf("EUR 0.01", "NT$ 0"), state.records[1].amounts())
+        assertEquals(listOf("交通" to "1", "餐飲" to "0", "合計" to "1"), state.expense.map { it.label to it.amountText })
+    }
+
+    @Test
+    fun recordsWithLineItemsShowTheirItemCountsAndCountOnceInTheCategoryTableOfTwdAndUsdRecords() {
+        val twdItems = listOf(LineItem("A", 100, 2, 0), LineItem("B", 200, 1, 0), LineItem("C", 100, 2, 0))
+        val usdItems = listOf(LineItem("D", 1_000, 1, 0), LineItem("E", 2_000, 1, 0))
+        expense(october, 5, 600, bank, food, items = twdItems)
+        expense(october, 6, 3_000, usd, food, rateText = "31.00", items = usdItems)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("2", "3"), state.records.map { it.itemCountText })
+        assertEquals(listOf("餐飲" to "1,530", "合計" to "1,530"), state.expense.map { it.label to it.amountText })
+    }
+
     // ---- reads ----
 
     @Test
