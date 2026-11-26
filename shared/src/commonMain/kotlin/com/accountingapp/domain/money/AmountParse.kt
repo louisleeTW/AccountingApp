@@ -24,7 +24,7 @@ sealed class AmountParse {
     data class Invalid(val problem: AmountProblem) : AmountParse()
 }
 
-internal val numberPattern = Regex("""^(-?)(\d*)(?:\.(\d*))?$""")
+internal val signedAmountTextPattern = Regex("""^(-?)(\d*)(?:\.(\d*))?$""")
 
 /**
  * Reads the amount that the user typed for an account of [currency]. Spaces around the text and commas are ignored.
@@ -36,7 +36,7 @@ fun parseAmount(text: String, currency: Currency, min: Long, max: Long): AmountP
     val cleaned = text.trim().replace(",", "")
     if (cleaned.isEmpty()) return AmountParse.Blank
     val formatProblem = if (currency.isInteger) AmountProblem.NotInteger else AmountProblem.TooManyDecimals
-    val match = numberPattern.matchEntire(cleaned) ?: return AmountParse.Invalid(formatProblem)
+    val match = signedAmountTextPattern.matchEntire(cleaned) ?: return AmountParse.Invalid(formatProblem)
     val (sign, wholeText, fractionText) = match.destructured
     val hasDecimalPoint = cleaned.contains('.')
     if (wholeText.isEmpty() && fractionText.isEmpty()) return AmountParse.Invalid(formatProblem)

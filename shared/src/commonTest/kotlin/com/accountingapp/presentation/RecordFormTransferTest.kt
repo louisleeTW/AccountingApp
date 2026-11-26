@@ -341,7 +341,7 @@ class RecordFormTransferTest {
     // ---- 變更帳戶 of a transfer, from the top of the table ----
 
     @Test
-    fun row1TwoDifferentForeignCurrenciesClearTheRateAndTheAmountInAndShowTheMessageOnTheTarget() {
+    fun twoDifferentForeignCurrenciesClearTheRateAndTheAmountInAndShowTheMessageOnTheTarget() {
         val usd = f.usd("美元")
         val jpy = f.jpy("日圓")
         val m = f.transferForm(f.twd("活存"), usd)
@@ -362,7 +362,7 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun row2TwoAccountsOfOneForeignCurrencyClearTheRateAndTheAmountInAndTheOutAmountStaysTheAmount() {
+    fun twoAccountsOfOneForeignCurrencyClearTheRateAndTheAmountInAndTheOutAmountStaysTheAmount() {
         val usd = f.usd("美元")
         val usd2 = f.usd("美元二")
         val m = f.transferForm(f.twd("活存"), usd)
@@ -381,7 +381,7 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun row2TwoTwdAccountsClearTheRateAndTheAmountInAndKeepTheOutAmount() {
+    fun twoTwdAccountsClearTheRateAndTheAmountInAndKeepTheOutAmount() {
         val twd2 = f.twd("現金")
         val m = f.transferForm(f.twd("活存"), f.usd("美元"))
         m.setAmount("3215")
@@ -398,7 +398,7 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun row3AnotherForeignCurrencyOfTheTargetClearsTheRateAndTheAmountIn() {
+    fun anotherForeignCurrencyOfTheTargetClearsTheRateAndTheAmountIn() {
         val jpy = f.jpy("日圓")
         val m = f.transferForm(f.twd("活存"), f.usd("美元"))
         m.setAmount("3215")
@@ -415,7 +415,7 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun row3AnotherForeignCurrencyOfTheSourceClearsTheRateAndTheAmountIn() {
+    fun anotherForeignCurrencyOfTheSourceClearsTheRateAndTheAmountIn() {
         val jpy = f.jpy("日圓")
         val m = f.transferForm(f.usd("美元"), f.twd("活存"))
         m.setAmount("100.00")
@@ -429,7 +429,7 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun row4AnotherAccountOfTheSameForeignCurrencyKeepsTheRateAndTheAmountIn() {
+    fun anotherAccountOfTheSameForeignCurrencyKeepsTheRateAndTheAmountIn() {
         val usd2 = f.usd("美元二")
         val twd2 = f.twd("現金")
         val m = f.transferForm(f.twd("活存"), f.usd("美元"))

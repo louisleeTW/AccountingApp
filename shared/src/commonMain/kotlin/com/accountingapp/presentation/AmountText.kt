@@ -7,7 +7,7 @@ import com.accountingapp.domain.money.AmountParse
 import com.accountingapp.domain.money.AmountProblem
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
-import com.accountingapp.domain.money.numberPattern
+import com.accountingapp.domain.money.signedAmountTextPattern
 import com.accountingapp.domain.money.parseAmount
 
 internal const val AMOUNT_NOT_INTEGER_MESSAGE = "金額須為大於 0 的整數。"
@@ -81,7 +81,7 @@ internal fun checkAmountText(text: String, currency: Currency?, subject: String,
 /** No account is chosen, so the currency is unknown: a positive number below 1,000,000,000 passes, with any decimals. */
 private fun checkWithoutAccount(cleaned: String, subject: String): AmountCheck {
     val formatMessage = amountFormatMessage(subject, Currency.TWD)
-    val match = numberPattern.matchEntire(cleaned) ?: return AmountCheck.Invalid(formatMessage)
+    val match = signedAmountTextPattern.matchEntire(cleaned) ?: return AmountCheck.Invalid(formatMessage)
     val (sign, whole, fraction) = match.destructured
     if (whole.isEmpty() && fraction.isEmpty()) return AmountCheck.Invalid(formatMessage)
     val wholeDigits = whole.trimStart('0')
