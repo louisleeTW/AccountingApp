@@ -7,6 +7,7 @@ import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.money.TwdSum
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -79,7 +80,7 @@ class BalanceService(
             .filter { !it.archived }
             .sortedBy { it.name.lowercase() }
             .map { accountBalance(it, all) }
-        return AssetOverview(shown, shown.fold(0L) { total, item -> addChecked(total, item.twdValue) })
+        return AssetOverview(shown, shown.fold(0L) { total, item -> TwdSum.add(total, item.twdValue) })
     }
 
     /**
@@ -126,11 +127,5 @@ class BalanceService(
             t.toAccountId -> t.amountIn ?: t.amount
             else -> 0
         }
-    }
-
-    private fun addChecked(a: Long, b: Long): Long {
-        val sum = a + b
-        if (((a xor sum) and (b xor sum)) < 0) fail(DomainError.TwdValueOutOfRange)
-        return sum
     }
 }
