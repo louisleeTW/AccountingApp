@@ -36,15 +36,19 @@ class RecurringCurrencyTest {
 
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 
-    private fun usdExpense(amount: Long = 1_250, rate: ExchangeRate? = rate("31.5"), period: RecurringPeriod = RecurringPeriod.DAILY) =
-        RecurringRuleDraft(
-            TransactionType.EXPENSE, amount, usd.id, null, f.food.id, period, start, "午餐", rate = rate,
-        )
+    private fun usdExpense(
+        amount: Long = 1_250,
+        rate: ExchangeRate? = rate("31.5"),
+        period: RecurringPeriod = RecurringPeriod.DAILY,
+        note: String = "午餐",
+    ) = RecurringRuleDraft(
+        TransactionType.EXPENSE, amount, usd.id, null, f.food.id, period, start, note, rate = rate,
+    )
 
     /** A transfer from the TWD account `活存` to the USD account: NT$ 3,200 out, rate 32, USD 100.00 in. */
-    private fun twdToUsd(amount: Long = 3_200, rate: ExchangeRate? = rate("32"), amountIn: Long? = 10_000) =
+    private fun twdToUsd(amount: Long = 3_200, rate: ExchangeRate? = rate("32"), amountIn: Long? = 10_000, note: String = "") =
         RecurringRuleDraft(
-            TransactionType.TRANSFER, amount, f.bank.id, usd.id, null, RecurringPeriod.DAILY, start,
+            TransactionType.TRANSFER, amount, f.bank.id, usd.id, null, RecurringPeriod.DAILY, start, note,
             rate = rate, amountIn = amountIn,
         )
 
@@ -311,6 +315,108 @@ class RecurringCurrencyTest {
             assertNull(it.storeId)
             assertEquals(emptyList(), it.lineItems)
             assertEquals(0L, it.receiptDiscount)
+        }
+    }
+
+    @Test
+    fun aUsdIncomeRuleGeneratesRecordsOfTheSameAmountAndRateAlsoAfterTheRateOfTheAccountChanges() {
+        f.today = start
+        f.recurring.create(
+            RecurringRuleDraft(
+                TransactionType.INCOME, 10_000, usd.id, null, f.salary.id, RecurringPeriod.DAILY, start, rate = rate("32.15"),
+            ),
+            f.today,
+        )
+        f.accounts.update(usd.id, usd.name, usd.initialBalance, initialRate = rate("30"))
+
+        catchUp(start.plusDays(2))
+
+        val records = f.records()
+        assertEquals(listOf(start, start.plusDays(1), start.plusDays(2)), records.map { it.date })
+        records.forEach {
+            assertEquals(TransactionType.INCOME, it.type)
+            assertEquals(10_000L, it.amount)
+            assertEquals(rate("32.15"), it.rate)
+            assertNull(it.amountIn)
+            assertEquals(usd.id, it.accountId)
+            assertEquals(f.salary.id, it.categoryId)
+            assertTrue(it.recurring)
+        }
+    }
+
+    @Test
+    fun aTwdTransferRuleGeneratesRecordsWithNoRateNoAmountInAndNoCategory() {
+        f.recurring.create(f.transfer(RecurringPeriod.DAILY, start, 500), f.today)
+
+        catchUp(start.plusDays(1))
+
+        val records = f.records()
+        assertEquals(2, records.size)
+        records.forEach {
+            assertEquals(TransactionType.TRANSFER, it.type)
+            assertEquals(f.bank.id, it.accountId)
+            assertEquals(f.cash.id, it.toAccountId)
+            assertEquals(500L, it.amount)
+            assertNull(it.rate)
+            assertNull(it.amountIn)
+            assertNull(it.categoryId)
+            assertTrue(it.recurring)
+        }
+    }
+
+    @Test
+    fun aTransferRuleInOneForeignCurrencyGeneratesRecordsWithNoRateNoAmountInAndNoCategory() {
+        f.recurring.create(
+            RecurringRuleDraft(TransactionType.TRANSFER, 1_000, usd.id, usdSavings.id, null, RecurringPeriod.DAILY, start),
+            f.today,
+        )
+
+        catchUp(start.plusDays(1))
+
+        val records = f.records()
+        assertEquals(2, records.size)
+        records.forEach {
+            assertEquals(usd.id, it.accountId)
+            assertEquals(usdSavings.id, it.toAccountId)
+            assertEquals(1_000L, it.amount)
+            assertNull(it.rate)
+            assertNull(it.amountIn)
+            assertNull(it.categoryId)
+            assertTrue(it.recurring)
+        }
+    }
+
+    @Test
+    fun aGeneratedExpenseRecordCopiesTheNoteOfItsRuleWithItsLineBreak() {
+        f.today = start
+        f.recurring.create(usdExpense(note = "Line 1\nLine 2"), f.today)
+
+        catchUp(start.plusDays(1))
+
+        val records = f.records()
+        assertEquals(2, records.size)
+        records.forEach {
+            assertEquals("Line 1\nLine 2", it.note)
+            assertNull(it.storeId)
+            assertEquals(emptyList(), it.lineItems)
+            assertTrue(it.recurring)
+        }
+    }
+
+    @Test
+    fun aGeneratedTransferRecordCopiesTheNoteOfItsRule() {
+        f.today = start
+        f.recurring.create(twdToUsd(note = "Move"), f.today)
+
+        catchUp(start.plusDays(1))
+
+        val records = f.records()
+        assertEquals(2, records.size)
+        records.forEach {
+            assertEquals("Move", it.note)
+            assertNull(it.storeId)
+            assertEquals(emptyList(), it.lineItems)
+            assertTrue(it.recurring)
         }
     }
 

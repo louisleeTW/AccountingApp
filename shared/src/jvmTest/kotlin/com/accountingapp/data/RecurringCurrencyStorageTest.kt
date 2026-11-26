@@ -142,6 +142,76 @@ class RecurringCurrencyStorageTest {
     }
 
     @Test
+    fun everyKindOfRuleKeepsItsValuesAndItsTwoLineNoteAndItsRecordKeepsThemAfterReopeningTheDatabaseFile() {
+        val firstDriver = databaseFile.openDriver()
+        AccountingDatabase.Schema.create(firstDriver)
+        val first = AccountingServices(AccountingDatabase(firstDriver), today = { start })
+        val bank = first.accounts.create("活存", AccountType.CURRENT, 100_000)
+        val usd = first.accounts.create(
+            "美元", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = rate("31"),
+        )
+        val yen = first.accounts.create(
+            "日圓", AccountType.CURRENT, 5_000_000, currency = Currency.JPY, initialRate = rate("0.2"),
+        )
+        val food = first.categories.add(CategoryType.EXPENSE, "餐飲")
+        val twoLines = "Line 1\nLine 2"
+        val drafts = listOf(
+            RecurringRuleDraft(
+                TransactionType.EXPENSE, 1_250, usd.id, null, food.id, RecurringPeriod.MONTHLY, start, twoLines, rate = rate("31.5"),
+            ),
+            RecurringRuleDraft(
+                TransactionType.EXPENSE, 12_000, yen.id, null, food.id, RecurringPeriod.MONTHLY, start, "Yen", rate = rate("0.215"),
+            ),
+            RecurringRuleDraft(TransactionType.EXPENSE, 1_200, bank.id, null, food.id, RecurringPeriod.MONTHLY, start, "Rent"),
+            RecurringRuleDraft(
+                TransactionType.TRANSFER, 3_200, bank.id, usd.id, null, RecurringPeriod.MONTHLY, start, "To dollar",
+                rate = rate("32"), amountIn = 10_000,
+            ),
+            RecurringRuleDraft(
+                TransactionType.TRANSFER, 10_000, usd.id, bank.id, null, RecurringPeriod.MONTHLY, start, "To checking",
+                rate = rate("32.15"), amountIn = 3_215,
+            ),
+        )
+        val saved = drafts.map { first.recurring.create(it, start).rule }
+        firstDriver.close()
+
+        val reopened = AccountingDatabase(databaseFile.openDriver())
+        val second = AccountingServices(reopened)
+
+        saved.forEach { assertEquals(it, second.recurring.get(it.id)) }
+        val rules = saved.map { second.recurring.get(it.id)!! }
+        assertEquals(
+            listOf(
+                listOf(1_250L, rate("31.5"), null),
+                listOf(12_000L, rate("0.215"), null),
+                listOf(1_200L, null, null),
+                listOf(3_200L, rate("32"), 10_000L),
+                listOf(10_000L, rate("32.15"), 3_215L),
+            ),
+            rules.map { listOf(it.amount, it.rate, it.amountIn) },
+        )
+        assertEquals(listOf(twoLines, "Yen", "Rent", "To dollar", "To checking"), rules.map { it.note })
+        assertEquals(
+            listOf(usd.id to null, yen.id to null, bank.id to null, bank.id to usd.id, usd.id to bank.id),
+            rules.map { it.accountId to it.toAccountId },
+        )
+        val records = SqlDelightTransactionRepository(reopened).getAll().sortedBy { it.createdOrder }
+        assertEquals(5, records.size)
+        assertEquals(
+            listOf(
+                listOf(1_250L, rate("31.5"), null),
+                listOf(12_000L, rate("0.215"), null),
+                listOf(1_200L, null, null),
+                listOf(3_200L, rate("32"), 10_000L),
+                listOf(10_000L, rate("32.15"), 3_215L),
+            ),
+            records.map { listOf(it.amount, it.rate, it.amountIn) },
+        )
+        assertEquals(listOf(twoLines, "Yen", "Rent", "To dollar", "To checking"), records.map { it.note })
+        assertTrue(records.all { it.recurring })
+    }
+
+    @Test
     fun theRecordsOfARuleCopyItsRateAndAmountInAndKeepThemAfterARestart() {
         val firstDriver = databaseFile.openDriver()
         AccountingDatabase.Schema.create(firstDriver)
