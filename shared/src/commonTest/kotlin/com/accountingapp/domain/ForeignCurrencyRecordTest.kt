@@ -838,6 +838,11 @@ class ForeignCurrencyRecordTest {
         assertEquals(-538L, balances.accountBalanceOf(c.id).twdValue)
         assertEquals(9_894L, balances.totalAssets())
 
+        // Without JPY C the shown values add up to 432 and the exact values to 431, so this total tells the two sums apart.
+        accounts.archive(c.id)
+        assertEquals(10_432L, balances.totalAssets())
+        accounts.unarchive(c.id)
+
         accounts.unarchive(old.id)
         assertEquals(12_994L, balances.totalAssets())
 
