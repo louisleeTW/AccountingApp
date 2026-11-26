@@ -16,6 +16,9 @@ class StoreOrderingTest {
     private fun entry(name: String, lastUsed: CalendarDate? = null, latitude: Double? = null) =
         StoreEntry(store(name, latitude), lastUsed)
 
+    /** The latitude that is `meters` north of `here` on the same meridian (one degree of latitude is 111,194.9266 m). */
+    private fun latitudeAtMeters(meters: Double) = here.latitude + meters / METERS_PER_DEGREE
+
     private fun names(entries: List<StoreEntry>) = entries.map { it.store.name }
 
     private val day18 = CalendarDate(2026, 11, 18)
@@ -46,14 +49,18 @@ class StoreOrderingTest {
 
     @Test
     fun defaultOrderIgnoresLettersCaseWhenItSortsByName() {
-        val result = StoreOrdering.default(listOf(entry("banana"), entry("Apple"), entry("cherry")))
+        val result = StoreOrdering.default(listOf(entry("cherry"), entry("Banana"), entry("apple")))
 
-        assertEquals(listOf("Apple", "banana", "cherry"), names(result))
+        // By code point "Banana" would come first.
+        assertEquals(listOf("apple", "Banana", "cherry"), names(result))
     }
 
     @Test
     fun defaultOrderGivesNoDistance() {
-        val result = StoreOrdering.default(listOf(entry("甲", latitude = 25.0010)))
+        val measured = StoreOrdering.byDistance(listOf(entry("甲", latitude = 25.0010)), here)
+        check(measured.single().distanceMeters != null)
+
+        val result = StoreOrdering.default(measured)
 
         assertNull(result.single().distanceMeters)
     }
@@ -104,9 +111,10 @@ class StoreOrderingTest {
 
     @Test
     fun distancesThatRoundToTheSameWholeMetersFollowTheDefaultOrder() {
-        // 100.4 m and 100.2 m are both 100 m. The nearer one is "z", but "z" is used earlier and "a" is not used.
-        val nearer = entry("z", day10, latitude = 25.0 + 100.2 / 111_194.9266)
-        val farther = entry("a", day18, latitude = 25.0 + 100.4 / 111_194.9266)
+        // 100.4 m and 100.2 m are both 100 m. "z" is nearer but used earlier (day10); "a" is used later (day18),
+        // so "a" comes first.
+        val nearer = entry("z", day10, latitude = latitudeAtMeters(100.2))
+        val farther = entry("a", day18, latitude = latitudeAtMeters(100.4))
 
         val result = StoreOrdering.byDistance(listOf(nearer, farther), here)
 
@@ -116,13 +124,25 @@ class StoreOrderingTest {
 
     @Test
     fun distancesThatRoundToDifferentWholeMetersFollowTheDistanceNotTheDefaultOrder() {
-        val nearer = entry("z", null, latitude = 25.0 + 100.4 / 111_194.9266)
-        val farther = entry("a", day18, latitude = 25.0 + 100.6 / 111_194.9266)
+        val nearer = entry("z", null, latitude = latitudeAtMeters(100.4))
+        val farther = entry("a", day18, latitude = latitudeAtMeters(100.6))
 
         val result = StoreOrdering.byDistance(listOf(farther, nearer), here)
 
         assertEquals(listOf("z", "a"), names(result))
         assertEquals(listOf("100 m", "101 m"), result.map { it.distanceText })
+    }
+
+    @Test
+    fun aStoreOnTheOppositeSideOfTheEarthIsLastAndTheListStillShows() {
+        val phone = GeoPoint(8.0, 0.0)
+        val far = StoreEntry(Store(id = "store-far", name = "Far", location = GeoPoint(-8.0, 180.0)), null)
+        val near = StoreEntry(Store(id = "store-near", name = "Near", location = GeoPoint(8.0, 0.001)), null)
+
+        val result = StoreOrdering.byDistance(listOf(far, near), phone)
+
+        assertEquals(listOf("Near", "Far"), names(result))
+        assertEquals("20015.1 km", result.last().distanceText)
     }
 
     @Test
@@ -139,5 +159,9 @@ class StoreOrderingTest {
         )
 
         assertEquals(listOf("y", "x", "c", "b", "a"), names(result))
+    }
+
+    private companion object {
+        const val METERS_PER_DEGREE = 111_194.9266
     }
 }

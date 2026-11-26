@@ -57,6 +57,32 @@ class StoreDistanceTest {
     }
 
     @Test
+    fun aPointWithBothLatitudeAndLongitudeDifferenceGivesTheHaversineDistance() {
+        assertEquals(126_353.04, Distance.meters(here, GeoPoint(24.1477, 120.6736)), 0.01)
+    }
+
+    @Test
+    fun oneDegreeOfLongitudeOnTheSixtiethParallelIsHalfAsLongAsOnTheEquator() {
+        assertEquals(55_596.93, Distance.meters(GeoPoint(60.0, 0.0), GeoPoint(60.0, 1.0)), 0.01)
+    }
+
+    @Test
+    fun oppositePointsThatRoundingPushesPastOneStillHaveADistance() {
+        val pairs = listOf(
+            GeoPoint(89.6, 180.0) to GeoPoint(-89.6, 0.0),
+            GeoPoint(87.4, -58.5) to GeoPoint(-87.4, 121.5),
+            GeoPoint(8.0, 0.0) to GeoPoint(-8.0, 180.0),
+        )
+
+        pairs.forEach { (from, to) ->
+            val meters = Distance.meters(from, to)
+
+            assertEquals(20_015_086.80, meters, 0.01, "$from to $to")
+            assertEquals("20015.1 km", Distance.text(meters), "$from to $to")
+        }
+    }
+
+    @Test
     fun belowOneThousandMetersTheTextIsWholeMeters() {
         assertEquals("0 m", Distance.text(0.0))
         assertEquals("100 m", Distance.text(100.4))

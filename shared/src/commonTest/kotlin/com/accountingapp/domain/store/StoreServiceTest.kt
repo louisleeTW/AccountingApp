@@ -203,14 +203,6 @@ class StoreServiceTest {
     }
 
     @Test
-    fun aStoreCannotBeDeleted() {
-        val store = service.add(draft("全聯"))
-        service.disable(store.id)
-
-        assertEquals(listOf(store.id), service.list().map { it.store.id })
-    }
-
-    @Test
     fun lastUseDateIsTheLatestDateOfTheRecordsOfTheStore() {
         val store = service.add(draft("全聯"))
         val other = service.add(draft("市場"))

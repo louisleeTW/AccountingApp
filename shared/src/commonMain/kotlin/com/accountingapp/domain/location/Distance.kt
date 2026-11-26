@@ -18,7 +18,9 @@ object Distance {
         val deltaLongitude = (to.longitude - from.longitude) * DEGREES_TO_RADIANS
         val sinLatitude = sin(deltaLatitude / 2)
         val sinLongitude = sin(deltaLongitude / 2)
-        val a = sinLatitude * sinLatitude + cos(fromLatitude) * cos(toLatitude) * sinLongitude * sinLongitude
+        // Rounding can push `a` of two opposite points slightly past 1.0, and `sqrt(1 - a)` would be NaN.
+        val a = (sinLatitude * sinLatitude + cos(fromLatitude) * cos(toLatitude) * sinLongitude * sinLongitude)
+            .coerceIn(0.0, 1.0)
         return EARTH_RADIUS_METERS * 2 * atan2(sqrt(a), sqrt(1 - a))
     }
 
