@@ -16,6 +16,24 @@ import com.accountingapp.domain.money.parseAmount
 /** The field of the add-account form that shows a validation message. */
 enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance, InitialRate }
 
+/**
+ * The label of each field of the account form (stage-3 frames 71:2, 71:323, 117:2; field table of the specification).
+ * A required field carries the marker ` *`. The rate field of a fixed deposit is `利率`: the unit is in its hint.
+ */
+object AccountFormLabels {
+    const val Name = "名稱 *"
+    const val Type = "類型 *"
+    const val Currency = "幣別 *"
+    const val Balance = "初始餘額 *"
+    const val InitialRate = "初始匯率 *"
+    const val MaturityDate = "到期日"
+    const val InterestRate = "利率"
+    const val MinimumBalance = "存款下限"
+
+    /** All labels in the order of the frames (the fixed-deposit fields included). */
+    val inOrder: List<String> = listOf(Name, Type, Currency, Balance, InitialRate, MaturityDate, InterestRate, MinimumBalance)
+}
+
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
 data class AddAccountForm(
     val name: String = "",
