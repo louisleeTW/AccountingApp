@@ -302,4 +302,164 @@ class StoreServiceTest {
 
         assertEquals("store-8", added.id)
     }
+
+    private fun changeStoreOfRecord(id: String, storeId: String?) {
+        records.save(records.get(id)!!.copy(storeId = storeId))
+    }
+
+    @Test
+    fun editTrimsTheSpacesAroundTheNewNameAndKeepsTheState() {
+        val store = service.add(draft("Store B", GeoPoint(25.033964, 121.564468), "Near the station"))
+
+        val edited = service.update(store.id, draft("  Store B2  ", store.location, store.note))
+
+        assertEquals("Store B2", edited.name)
+        assertEquals("Store B2", service.get(store.id)!!.name)
+        assertTrue(service.get(store.id)!!.enabled)
+    }
+
+    @Test
+    fun editTrimsTheNameOfADisabledStoreAndKeepsItDisabled() {
+        val store = service.add(draft("Store B"))
+        service.disable(store.id)
+
+        service.update(store.id, draft("  Store B2  "))
+
+        assertEquals("Store B2", service.get(store.id)!!.name)
+        assertFalse(service.get(store.id)!!.enabled)
+    }
+
+    @Test
+    fun editMayChangeOnlyTheLetterCaseOfTheOwnNameAndClearTheNoteWithoutTouchingTheLocation() {
+        val point = GeoPoint(25.033964, 121.564468)
+        val store = service.add(draft("Store B", point, "Near the station"))
+
+        val edited = service.update(store.id, draft("STORE B", point, ""))
+
+        assertEquals("STORE B", edited.name)
+        assertEquals("", edited.note)
+        assertEquals(point, edited.location)
+        assertEquals(edited, service.get(store.id))
+    }
+
+    @Test
+    fun refusedAddsAndEditsLeaveEveryStoreWithItsNameNoteLocationAndState() {
+        val a = service.add(draft("Store A", GeoPoint(25.0, 121.5), "Keep me"))
+        val b = service.add(draft("Store B", GeoPoint(24.0, 120.5), "Keep me"))
+        val old = service.add(draft("Old Shop", null, "Keep me"))
+        val coffee = service.add(draft("咖啡店", null, "Keep me"))
+        service.disable(old.id)
+        val before = listOf(a, b, old.copy(enabled = false), coffee)
+
+        assertEquals(DomainError.DuplicateName, errorOf { service.add(draft("store a")) })
+        assertEquals(DomainError.DuplicateName, errorOf { service.add(draft("  Store A  ")) })
+        assertEquals(DomainError.DuplicateName, errorOf { service.add(draft("old shop")) })
+        assertEquals(DomainError.DuplicateName, errorOf { service.add(draft("Old Shop")) })
+        assertEquals(DomainError.DuplicateName, errorOf { service.add(draft("咖啡店")) })
+        assertEquals(DomainError.DuplicateName, errorOf { service.update(b.id, draft("OLD SHOP", b.location, "Changed")) })
+        assertEquals(DomainError.NameTooLong, errorOf { service.add(draft("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123" + "x")) })
+        assertEquals(DomainError.NoteTooLong, errorOf { service.add(draft("Store N", note = "n".repeat(101))) })
+        assertEquals(DomainError.NoteTooLong, errorOf { service.update(a.id, draft("Store A", a.location, "n".repeat(101))) })
+
+        assertEquals(before, repositoryStores())
+        assertEquals(before.map { it.id }.toSet(), service.list().map { it.store.id }.toSet())
+        assertFalse(service.get(old.id)!!.enabled)
+    }
+
+    @Test
+    fun aRefusedEditKeepsTheNameTheNoteAndTheLocation() {
+        val point = GeoPoint(25.033964, 121.564468)
+        val store = service.add(draft("Store A", point, "Keep me"))
+
+        assertEquals(DomainError.NameRequired, errorOf { service.add(draft("")) })
+        assertEquals(DomainError.NameRequired, errorOf { service.add(draft("   ")) })
+        assertEquals(DomainError.NameRequired, errorOf { service.update(store.id, draft("", null, "Changed")) })
+        assertEquals(DomainError.NameRequired, errorOf { service.update(store.id, draft("   ", point, "Keep me")) })
+
+        assertEquals(listOf(store), service.list().map { it.store })
+        assertEquals("Store A", service.get(store.id)!!.name)
+        assertEquals("Keep me", service.get(store.id)!!.note)
+        assertEquals(point, service.get(store.id)!!.location)
+    }
+
+    @Test
+    fun disableAndEnableKeepTheNameTheLocationAndTheNoteAndTheStoreStaysInTheList() {
+        val point = GeoPoint(25.033964, 121.564468)
+        val store = service.add(draft("Store A", point, "Near the station"))
+        record(store.id, CalendarDate(2026, 11, 18), id = "transaction-9")
+
+        val disabled = service.disable(store.id)
+
+        assertEquals(store.copy(enabled = false), disabled)
+        assertEquals(store.copy(enabled = false), service.get(store.id))
+        assertEquals("Store A", service.get(store.id)!!.name)
+        assertEquals(point, service.get(store.id)!!.location)
+        assertEquals("Near the station", service.get(store.id)!!.note)
+        assertEquals(store.id, records.get("transaction-9")!!.storeId)
+        assertEquals(CalendarDate(2026, 11, 18), service.lastUseDate(store.id))
+        assertEquals(listOf(store.id), service.list().map { it.store.id })
+
+        val enabled = service.enable(store.id)
+
+        assertEquals(store, enabled)
+        assertEquals(store, service.get(store.id))
+        assertEquals(store.id, records.get("transaction-9")!!.storeId)
+        assertEquals(CalendarDate(2026, 11, 18), service.lastUseDate(store.id))
+        assertEquals(listOf(store.id), service.list().map { it.store.id })
+    }
+
+    @Test
+    fun lastUseDateAndDefaultOrderFollowADeletedRecordAndAMovedOrRemovedStore() {
+        val a = service.add(draft("Store A"))
+        val b = service.add(draft("Store B"))
+        record(a.id, CalendarDate(2026, 11, 18), id = "transaction-18")
+        record(a.id, CalendarDate(2026, 11, 5), id = "transaction-05")
+        assertEquals(CalendarDate(2026, 11, 18), service.lastUseDate(a.id))
+        assertNull(service.lastUseDate(b.id))
+
+        record(b.id, CalendarDate(2026, 11, 12), id = "transaction-12")
+        assertEquals(listOf(a.id, b.id), service.list().map { it.store.id })
+
+        records.delete("transaction-18")
+        assertEquals(CalendarDate(2026, 11, 5), service.lastUseDate(a.id))
+        assertEquals(listOf(b.id, a.id), service.list().map { it.store.id })
+
+        changeStoreOfRecord("transaction-05", b.id)
+        assertNull(service.lastUseDate(a.id))
+        assertEquals(CalendarDate(2026, 11, 12), service.lastUseDate(b.id))
+
+        changeStoreOfRecord("transaction-05", null)
+        assertNull(service.lastUseDate(a.id))
+        assertEquals(CalendarDate(2026, 11, 12), service.lastUseDate(b.id))
+        assertEquals(listOf(b.id, a.id), service.list().map { it.store.id })
+    }
+
+    @Test
+    fun aRecordRefersToOnlyItsLastStoreAndNoRecordOrStoreIsLostWhenTheStoreIsChangedOrRemoved() {
+        val a = service.add(draft("Store A"))
+        val b = service.add(draft("Store B"))
+        record(a.id, CalendarDate(2026, 11, 18), id = "r1")
+        record(null, CalendarDate(2026, 11, 18), id = "r2")
+        assertEquals(a.id, records.get("r1")!!.storeId)
+        assertNull(records.get("r2")!!.storeId)
+
+        service.update(a.id, draft("Store A2"))
+        service.disable(a.id)
+        assertEquals(a.id, records.get("r1")!!.storeId)
+        assertEquals("Store A2", service.get(records.get("r1")!!.storeId!!)!!.name)
+        assertFalse(service.get(records.get("r1")!!.storeId!!)!!.enabled)
+
+        changeStoreOfRecord("r1", b.id)
+        assertEquals(b.id, records.get("r1")!!.storeId)
+        assertNull(service.lastUseDate(a.id))
+
+        changeStoreOfRecord("r2", a.id)
+        assertEquals(a.id, records.get("r2")!!.storeId)
+        changeStoreOfRecord("r2", null)
+        assertNull(records.get("r2")!!.storeId)
+        assertEquals(setOf("r1", "r2"), records.getAll().map { it.id }.toSet())
+        assertEquals(setOf(a.id, b.id), service.list().map { it.store.id }.toSet())
+    }
+
+    private fun repositoryStores(): List<Store> = service.list().map { it.store }.sortedBy { it.id }
 }
