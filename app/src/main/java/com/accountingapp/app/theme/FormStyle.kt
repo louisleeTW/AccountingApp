@@ -358,3 +358,8 @@ val TEAL_FINANCE_MESSAGE_BAR_END_PADDING: Dp = 8.dp
 val TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING: Dp = 16.dp
 val TEAL_FINANCE_MESSAGE_BAR_ACTION_HEIGHT: Dp = 40.dp
 
+
+// Foreign currency parts of the record form (frames 75:184, 76:276, 80:190, 124:492).
+
+/** Opacity of the 取得匯率 button while it loads (frame node 76:331). */
+const val TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA = 0.38f

@@ -23,7 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontWeight
+import com.accountingapp.app.theme.TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA
+import com.accountingapp.app.theme.TEAL_FINANCE_FETCH_RATE_SPINNER
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
@@ -290,6 +294,8 @@ fun FormTextField(
     accentLabelWhenFocused: Boolean = false,
     /** Box inset and message position of the frame of the form or dialog that draws the field. */
     layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
+    /** The unit at the end of the box, such as the currency code `USD` (frame 75:184): 14 Medium, `muted`. */
+    suffix: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -321,6 +327,9 @@ fun FormTextField(
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
                 layout = layout,
+                trailing = suffix?.let { unit ->
+                    { Text(unit, style = MaterialTheme.typography.labelLarge, color = tealFinanceSecondaryTextColor(scheme)) }
+                },
             ) {
                 // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
                 Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
@@ -332,6 +341,57 @@ fun FormTextField(
             }
         },
     )
+}
+
+/**
+ * A field that shows a value and takes no input, as the frame draws 新台幣價值 (node 75:220): no border, the surface colour, a 12
+ * corner, the label above the value, and the value in Medium weight.
+ */
+@Composable
+fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = tealFinanceTextFieldMinHeight(singleLine = true))
+            .clip(MaterialTheme.shapes.small)
+            .background(scheme.surface)
+            .padding(horizontal = 16.dp, vertical = TEAL_FINANCE_FORM_FIELD_LAYOUT.textInset(hasError = false)),
+    ) {
+        Text(label, Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE), style = MaterialTheme.typography.bodySmall, color = tealFinanceFieldLabelColor(scheme, hasError = false, focused = false, accentWhenFocused = false))
+        Text(
+            value,
+            Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
+        )
+    }
+}
+
+/**
+ * 取得匯率: an outlined button that is as wide as its content. While the rate loads ([loading]) it draws the spinner before the
+ * label and is dimmed to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA] (frame 76:276); [enabled] false dims it the same way and takes no tap.
+ */
+@Composable
+fun FetchRateButton(label: String, loading: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val labelColor = tealFinanceOutlinedButtonLabelColor(scheme)
+    val dimmed = loading || !enabled
+    DrawnControlSizes {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.alpha(if (dimmed) TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA else 1f),
+            enabled = enabled && !loading,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = labelColor, disabledContentColor = labelColor),
+            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(scheme)),
+        ) {
+            if (loading) {
+                TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(label)
+        }
+    }
 }
 
 /**
@@ -358,19 +418,24 @@ internal class EmptyValueDisplay(
 }
 
 /**
- * Draws a whole number with a comma every three digits (`1250` as `1,250`). A text that is not only digits (a sign,
- * a point, a letter) is drawn as it is, so the message of the field still matches what the user sees.
- * The field text stays as typed; only the drawing and the cursor positions change.
+ * Draws a number with a comma every three digits of its whole part (`1250` as `1,250`, `1234567.89` as `1,234,567.89`). A text
+ * that is not digits with at most one decimal point (a sign, a letter, a second point, a comma) is drawn as it is, so the message of
+ * the field still matches what the user sees. The field text stays as typed; only the drawing and the cursor positions change.
  */
 internal object ThousandsSeparatorTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val digits = text.text
-        if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
-        val n = digits.length
+        val typed = text.text
+        val point = typed.indexOf('.').let { if (it < 0) typed.length else it }
+        val whole = typed.substring(0, point)
+        val decimals = typed.substring(point).drop(1)
+        val plain = whole.all { it in '0'..'9' } && decimals.all { it in '0'..'9' }
+        // The first character after the whole part is the point; only one point is allowed.
+        if (typed.isEmpty() || !plain || whole.length <= 3) return TransformedText(text, OffsetMapping.Identity)
+        val n = whole.length
         // A comma goes before the digit at index i (1 until n) when the digits after it, counting it, are a multiple of three.
         fun commaBefore(i: Int) = i in 1 until n && (n - i) % 3 == 0
         val shown = buildString {
-            digits.forEachIndexed { i, c ->
+            typed.forEachIndexed { i, c ->
                 if (commaBefore(i)) append(',')
                 append(c)
             }
@@ -381,7 +446,7 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
             override fun transformedToOriginal(offset: Int): Int {
                 var original = 0
                 var position = 0
-                while (original < n && position < offset) {
+                while (original < typed.length && position < offset) {
                     if (commaBefore(original)) position++
                     if (position < offset) {
                         position++
@@ -449,13 +514,16 @@ enum class FieldKind {
 
     /** The account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6. */
     OptionPick,
+
+    /** The date field of the record form while 取得匯率 runs (frame 76:276): 0.6, like the account field beside it. */
+    LockedByRequest,
 }
 
 /** The opacity of a field of [kind]: full while it can be used, else the dimmed value of its kind. */
 internal fun fieldAlpha(kind: FieldKind, enabled: Boolean): Float =
     if (enabled) 1f else when (kind) {
         FieldKind.Plain -> DEFAULT_DISABLED_ALPHA
-        FieldKind.OptionPick -> DISABLED_FIELD_ALPHA
+        FieldKind.OptionPick, FieldKind.LockedByRequest -> DISABLED_FIELD_ALPHA
     }
 
 /** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
@@ -481,6 +549,8 @@ fun DateField(
     shape: Shape = MaterialTheme.shapes.small,
     /** The picker opens in a bottom sheet (the narrow layout of the record form) instead of a centred dialog. */
     asSheet: Boolean = false,
+    /** The kind of the field; it decides the opacity while the field cannot be used. */
+    kind: FieldKind = FieldKind.Plain,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -499,6 +569,7 @@ fun DateField(
             }
         },
         disabledTitle = disabledTitle,
+        kind = kind,
         shape = shape,
     )
     if (picking) {

@@ -127,7 +127,7 @@ internal class FormCurrencies(val type: TransactionType, val fromCurrency: Curre
 internal object RecordFormRules {
     const val AMOUNT_SUBJECT = "金額"
     const val AMOUNT_IN_SUBJECT = "轉入金額"
-    const val AMOUNT_REQUIRED = "請輸入金額"
+    const val AMOUNT_REQUIRED = "請輸入金額。"
     const val AMOUNT_IN_REQUIRED = "請輸入轉入金額。"
     const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
@@ -439,6 +439,12 @@ data class DeleteDialogView(
 /** The delete dialog while it is open. */
 data class RecordDeleteState(val deleting: Boolean, val error: String?)
 
+/**
+ * The fields whose required message shows while they are empty. The message shows only after the user typed in the field and left it
+ * empty (the frame `stage-3 新增紀錄 轉帳 驗證錯誤 未填`); a form that nobody edited, or a field that the form cleared itself, shows none.
+ */
+enum class RequiredInput { Amount, Rate, AmountIn }
+
 /** What the model holds. A change of any value gives the screen a new [RecordFormView]. */
 data class RecordFormState(
     /** Add: ready at once. Edit: loading until the record is read. */
@@ -458,6 +464,8 @@ data class RecordFormState(
     val fetchingRate: Boolean = false,
     /** The failure of the last 取得匯率, drawn as the box above the form until the next edit, fetch, or save. */
     val fetchError: String? = null,
+    /** The fields that the user edited and that still hold what the user left (see [RequiredInput]). */
+    val touched: Set<RequiredInput> = emptySet(),
 )
 
 /**
@@ -540,6 +548,12 @@ data class RecordFormView(
 
     /** True while the form fields can be drawn: the record of an edit is read. */
     val formReady: Boolean get() = state.recordLoad == LoadState.READY
+
+    /**
+     * The row 取消 / 儲存 shows. While the record of an edit loads, the page shows only the spinner (frame `stage-3 編輯紀錄 載入中`);
+     * a failed read keeps the row beside its error box with 重試.
+     */
+    val showsFormButtons: Boolean get() = state.recordLoad != LoadState.LOADING
 
     /** 儲存 keeps its normal colours under the saving mask, and takes no tap. */
     val saveButton: SaveButtonLook get() = saveButtonLook(canSave, saving)
@@ -651,8 +665,8 @@ class RecordFormModel(
             noCategoriesHint = noCategoriesHint,
             addAccountLinkLabel = "前往新增帳戶",
             addCategoryLinkLabel = "前往新增分類",
-            // As in stage 1, an amount message shows only once something is typed.
-            amountError = if (state.form.amountText.isEmpty()) null else errors.amount,
+            // An empty field shows its required message only after the user typed in it (see [RequiredInput]).
+            amountError = if (state.form.amountText.isEmpty() && RequiredInput.Amount !in state.touched) null else errors.amount,
             toAccountError = RecordFormRules.TO_ACCOUNT_REQUIRED.takeIf { transfer && state.form.toAccountId == null && state.toAccountCleared }
                 ?: RecordFormRules.UNSUPPORTED_TRANSFER.takeIf { currencies.unsupportedTransfer },
             noteError = errors.note,
@@ -670,13 +684,16 @@ class RecordFormModel(
             twdValueText = RecordFormRules.twdValueText(state.form, currencies),
             showsRate = currencies.rateCurrency != null,
             rateUnitText = currencies.rateCurrency?.let { "1 ${it.name} = ? 新台幣" },
-            // A message shows only once something is typed, as for the amount.
-            rateError = if (state.form.rateText.isEmpty()) null else errors.rate,
+            rateError = if (state.form.rateText.isEmpty() && RequiredInput.Rate !in state.touched) null else errors.rate,
             fetchRateEnabled = canFetchRate,
             fetchingRate = state.fetchingRate,
             showsAmountIn = currencies.crossTransfer,
             amountInCurrencyCode = currencies.toCurrency?.name.takeIf { currencies.crossTransfer },
-            amountInError = if (state.form.amountInText.isEmpty() && !state.form.amountInOverflow) null else errors.amountIn,
+            amountInError = if (state.form.amountInText.isEmpty() && !state.form.amountInOverflow && RequiredInput.AmountIn !in state.touched) {
+                null
+            } else {
+                errors.amountIn
+            },
             dateEnabled = !state.fetchingRate,
             accountFieldsEnabled = !state.fetchingRate,
         )
@@ -842,10 +859,30 @@ class RecordFormModel(
 
     private val dialogOpen: Boolean get() = state.discardDialogOpen || state.minimumLines != null || state.deleteDialog != null
 
-    private fun change(toAccountCleared: Boolean = false, block: (TransactionForm) -> TransactionForm) {
+    private fun change(toAccountCleared: Boolean = false, touch: RequiredInput? = null, block: (TransactionForm) -> TransactionForm) {
         if (editable) {
-            state = state.copy(form = block(state.form), saveError = null, fetchError = null, toAccountCleared = toAccountCleared)
+            val form = block(state.form)
+            state = state.copy(
+                form = form,
+                saveError = null,
+                fetchError = null,
+                toAccountCleared = toAccountCleared,
+                touched = touchedAfter(state.form, form, touch),
+            )
         }
+    }
+
+    /**
+     * [RequiredInput] after an edit: the field that the user edited is touched; a field that was filled and is empty now was cleared
+     * by the form (an account change, a type switch) and is not touched any more.
+     */
+    private fun touchedAfter(old: TransactionForm, new: TransactionForm, touch: RequiredInput?): Set<RequiredInput> {
+        val clearedByForm = buildSet {
+            if (old.amountText.isNotEmpty() && new.amountText.isEmpty()) add(RequiredInput.Amount)
+            if (old.rateText.isNotEmpty() && new.rateText.isEmpty()) add(RequiredInput.Rate)
+            if (old.amountInText.isNotEmpty() && new.amountInText.isEmpty()) add(RequiredInput.AmountIn)
+        } - setOfNotNull(touch)
+        return state.touched - clearedByForm + setOfNotNull(touch)
     }
 
     /** The date and the account fields take no input while 取得匯率 runs. */
@@ -863,13 +900,13 @@ class RecordFormModel(
     }
 
     /** The amount (the amount out of a transfer): the TWD value and the amount in follow. */
-    fun setAmount(text: String) = change(state.toAccountCleared) { RecordFormRules.withAmount(it, text, currencyOf) }
+    fun setAmount(text: String) = change(state.toAccountCleared, RequiredInput.Amount) { RecordFormRules.withAmount(it, text, currencyOf) }
 
     /** The rate: the TWD value and the amount in follow. */
-    fun setRate(text: String) = change(state.toAccountCleared) { RecordFormRules.withRate(it, text, currencyOf) }
+    fun setRate(text: String) = change(state.toAccountCleared, RequiredInput.Rate) { RecordFormRules.withRate(it, text, currencyOf) }
 
     /** The amount in of a transfer: the rate is calculated again when both amounts are valid. */
-    fun setAmountIn(text: String) = change(state.toAccountCleared) { RecordFormRules.withAmountIn(it, text, currencyOf) }
+    fun setAmountIn(text: String) = change(state.toAccountCleared, RequiredInput.AmountIn) { RecordFormRules.withAmountIn(it, text, currencyOf) }
 
     fun setNote(text: String) = change(state.toAccountCleared) { it.copy(note = text) }
 

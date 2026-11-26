@@ -47,7 +47,7 @@ class TransactionFormModelTest {
 
     @Test
     fun amountMessagesFollowTheSpec() {
-        assertEquals("請輸入金額", model.validate(expenseForm("")).amount)
+        assertEquals("請輸入金額。", model.validate(expenseForm("")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("0")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("1.5")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("-3")).amount)

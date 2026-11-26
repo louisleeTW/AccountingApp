@@ -137,8 +137,9 @@ class RecordFormCurrencyTest {
         m.setAmount("1")
         assertNull(m.view().amountError)
         m.setAmount("")
-        assertEquals("請輸入金額", errors(m).amount)
-        assertNull(m.view().amountError)
+        assertEquals("請輸入金額。", errors(m).amount)
+        // Stage 3 (frame 80:542): an amount that the user emptied shows the required message (RecordFormRequiredMessageTest).
+        assertEquals("請輸入金額。", m.view().amountError)
     }
 
     @Test

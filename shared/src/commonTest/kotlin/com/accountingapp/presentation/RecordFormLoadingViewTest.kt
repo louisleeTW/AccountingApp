@@ -1,0 +1,51 @@
+package com.accountingapp.presentation
+
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionType
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * The frame `stage-3 編輯紀錄 載入中` (124:492): while the record of an edit loads, the page shows only the spinner in the white
+ * circle, with no 取消 and 儲存 row. The add form and the loaded edit form show the row.
+ */
+class RecordFormLoadingViewTest {
+    private val f = RecordFormFixture()
+
+    private fun storedRecordId(): String {
+        val bank = f.twd("活存")
+        f.transactions.add(TransactionDraft(TransactionType.EXPENSE, f.today, 100, bank.id, categoryId = f.food.id))
+        return f.transactionRepo.getAll().single().id
+    }
+
+    @Test
+    fun theButtonRowIsHiddenWhileTheRecordOfAnEditLoads() {
+        val m = f.newModel(storedRecordId())
+        m.open()
+
+        val view = m.view()
+
+        assertFalse(view.formReady)
+        assertFalse(view.showsFormButtons)
+    }
+
+    @Test
+    fun theButtonRowShowsOnTheAddFormAndAfterTheRecordIsRead() {
+        assertTrue(f.opened().view().showsFormButtons)
+
+        val m = f.opened(storedRecordId())
+
+        assertTrue(m.view().formReady)
+        assertTrue(m.view().showsFormButtons)
+    }
+
+    @Test
+    fun theButtonRowShowsWhenTheReadOfTheRecordFailedBecauseTheErrorBoxOffersRetry() {
+        val m = f.newModel(storedRecordId())
+        m.open()
+        m.finishRecordRead(RecordRead.Failed)
+
+        assertTrue(m.view().showsFormButtons)
+    }
+}

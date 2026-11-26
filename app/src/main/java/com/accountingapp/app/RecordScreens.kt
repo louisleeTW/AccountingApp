@@ -104,7 +104,9 @@ import com.accountingapp.presentation.TotalRow
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_CIRCLE
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_SPINNER
+import androidx.compose.foundation.shape.CircleShape
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.DialogKind
@@ -177,7 +179,9 @@ fun TransactionFormScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val m = app.db { RecordFormModel(it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId) }
+            val m = app.db {
+                RecordFormModel(it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId, fetchRate = app.rateFetcher::fetch)
+            }
             m.open()
             model = m
             changed()
@@ -224,6 +228,21 @@ fun TransactionFormScreen(
         current.beginSave()?.let { runSave(current, it) }
     }
 
+    /**
+     * The tap on 取得匯率: the button shows loading and the date, the account fields and 儲存 are off (the view says so) until the
+     * source answers. The request itself waits off the main thread and ends in 15 seconds ([RecordFormModel.performFetchRate]).
+     */
+    fun fetchRate() {
+        val current = model ?: return
+        val request = current.beginFetchRate() ?: return
+        changed()
+        scope.launch {
+            val result = current.performFetchRate(request)
+            current.finishFetchRate(request, result)
+            changed()
+        }
+    }
+
     fun deleteConfirmed() {
         val current = model ?: return
         val id = current.beginDelete() ?: return
@@ -251,25 +270,19 @@ fun TransactionFormScreen(
                 trailing = if (v?.recurringMark == true) ({ RecurringMark() }) else null,
             )
             if (m == null || v == null || !v.formReady) {
-                // The record of an edit loads (a loading card), or its read failed (the error box with 重試).
+                // The record of an edit loads (the white circle with the spinner, drawn over the page below), or its read failed (the error box with 重試).
                 Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), Arrangement.spacedBy(16.dp)) {
                     val banner = v?.banner
-                    if (banner != null && m != null) {
-                        MessageBanner(banner.text, banner.retryLabel) { retry(m) }
-                    } else {
-                        TableMessageCard {
-                            TealFinanceSpinner(TEAL_FINANCE_RECORD_LOADING_CARD_SPINNER) // no frame for this card; the record form kind (36:565, 36:227)
-                            SecondaryText("載入中")
-                        }
-                    }
+                    if (banner != null && m != null) MessageBanner(banner.text, banner.retryLabel) { retry(m) }
                 }
-                FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
+                if (v == null || v.showsFormButtons) FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
             } else {
                 RecordFormFields(
                     m,
                     v,
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     onChange = ::changed,
+                    onFetchRate = ::fetchRate,
                     onRetry = { retry(m) },
                     onLink = { link -> link?.let(onLink) },
                 )
@@ -280,6 +293,15 @@ fun TransactionFormScreen(
                     onDelete = if (v.showsDelete) ({ if (m.tapDelete()) changed() }) else null,
                     buttonGap = tealFinanceFormButtonGap(hasDelete = v.showsDelete),
                 )
+            }
+        }
+        if (v == null || v.state.recordLoad == LoadState.LOADING) {
+            // Frame `stage-3 編輯紀錄 載入中` (124:492): only the white circle with the spinner, centred on the screen, no dimming; the back arrow still works.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(TEAL_FINANCE_RECORD_LOADING_CIRCLE).clip(CircleShape).background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.Center,
+                ) { TealFinanceSpinner(TEAL_FINANCE_RECORD_LOADING_SPINNER) }
             }
         }
         if (v?.saving == true) BusyScrim(spinner = TEAL_FINANCE_RECORD_BUSY_SPINNER) // frame 儲存中: the whole screen, the top bar too, spinner 24dp (36:565)
@@ -342,6 +364,7 @@ private fun RecordFormFields(
     view: RecordFormView,
     modifier: Modifier,
     onChange: () -> Unit,
+    onFetchRate: () -> Unit,
     onRetry: () -> Unit,
     onLink: (FormLink?) -> Unit,
 ) {
@@ -371,6 +394,8 @@ private fun RecordFormFields(
             clearable = false,
             showIcon = true,
             asSheet = true,
+            enabled = view.dateEnabled,
+            kind = FieldKind.LockedByRequest, // while 取得匯率 runs the date is dimmed to 0.6 (frame 76:276)
         )
         FormTextField(
             value = form.amountText,
@@ -378,9 +403,11 @@ private fun RecordFormFields(
             label = view.amountLabel,
             placeholder = view.amountPlaceholder,
             error = view.amountError,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             valueTransformation = ThousandsSeparatorTransformation,
+            suffix = view.amountCurrencyCode,
         )
+        if (view.showsTwdValue) ReadOnlyValueField(view.twdValueLabel, view.twdValueText)
         FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
             RecordOptionPicker(
                 label = view.accountLabel,
@@ -388,11 +415,13 @@ private fun RecordFormFields(
                 selectedId = form.accountId,
                 options = pairs(view.accountOptions),
                 look = view.accountLook,
+                fieldsEnabled = view.accountFieldsEnabled,
                 error = null,
                 sheetTitle = view.accountSheetTitle,
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
+        if (view.showsRate && !view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
         if (view.showsToAccount) {
             FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
                 RecordOptionPicker(
@@ -401,11 +430,25 @@ private fun RecordFormFields(
                     selectedId = form.toAccountId,
                     options = pairs(view.toAccountOptions),
                     look = view.accountLook,
+                    fieldsEnabled = view.accountFieldsEnabled,
                     error = view.toAccountError,
                     sheetTitle = view.toAccountSheetTitle,
                     onPick = { id -> edit { m.selectToAccount(id) } },
                 )
             }
+        }
+        if (view.showsRate && view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
+        if (view.showsAmountIn) {
+            FormTextField(
+                value = form.amountInText,
+                onValueChange = { text -> edit { m.setAmountIn(text) } },
+                label = view.amountInLabel,
+                placeholder = view.amountInPlaceholder,
+                error = view.amountInError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                valueTransformation = ThousandsSeparatorTransformation,
+                suffix = view.amountInCurrencyCode,
+            )
         }
         if (view.showsCategory) {
             FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
@@ -415,6 +458,7 @@ private fun RecordFormFields(
                     selectedId = form.categoryId,
                     options = pairs(view.categoryOptions),
                     look = view.categoryLook,
+                    fieldsEnabled = true,
                     error = null,
                     sheetTitle = view.categorySheetTitle,
                     onPick = { id -> edit { m.selectCategory(id) } },
@@ -433,7 +477,34 @@ private fun RecordFormFields(
     }
 }
 
-/** The account and category fields of the record form: [look] sets whether the field is usable or shows the loading spinner. */
+/**
+ * The rate field with the unit hint `1 USD = ? 新台幣` under it (a validation message replaces the hint), and 取得匯率 below it
+ * (frames 75:184, 80:190). The rate keeps its text while the rate loads.
+ */
+@Composable
+private fun RateFields(
+    view: RecordFormView,
+    rateText: String,
+    m: RecordFormModel,
+    onFetchRate: () -> Unit,
+    edit: (() -> Unit) -> Unit,
+) {
+    FormTextField(
+        value = rateText,
+        onValueChange = { text -> edit { m.setRate(text) } },
+        label = view.rateLabel,
+        placeholder = view.ratePlaceholder,
+        error = view.rateError,
+        helper = view.rateUnitText,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+    )
+    FetchRateButton(view.fetchRateLabel, loading = view.fetchingRate, enabled = view.fetchRateEnabled, onClick = onFetchRate)
+}
+
+/**
+ * The account and category fields of the record form: [look] sets whether the field is usable or shows the loading spinner;
+ * [fieldsEnabled] is false while 取得匯率 runs.
+ */
 @Composable
 private fun RecordOptionPicker(
     label: String,
@@ -441,6 +512,7 @@ private fun RecordOptionPicker(
     selectedId: String?,
     options: List<Pair<String, String>>,
     look: FieldLook,
+    fieldsEnabled: Boolean,
     error: String?,
     sheetTitle: String,
     onPick: (String) -> Unit,
@@ -450,7 +522,7 @@ private fun RecordOptionPicker(
         placeholder = placeholder,
         selectedId = selectedId,
         options = options,
-        enabled = look == FieldLook.Normal,
+        enabled = look == FieldLook.Normal && fieldsEnabled,
         error = error,
         loading = look == FieldLook.Loading,
         form = PickForm.Record,
