@@ -31,6 +31,9 @@ class AppContainer(private val context: Context) {
     /** The last store list that a query read, for the whole run of the app (the page shows it when a later query fails). */
     val storeListMemory = StoreListMemory()
 
+    /** Keeps the month list model while the edit of a record is open, so the return reads the month that was selected. */
+    internal val monthlyPageKeeper = MonthlyPageKeeper()
+
     /** 取得匯率 for the record form and the recurring rule form (收支紀錄, 週期紀錄); one per process. */
     val rateFetcher = RateFetcher(HttpRateTransport())
 

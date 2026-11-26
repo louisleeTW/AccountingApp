@@ -1,6 +1,15 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import com.accountingapp.app.theme.TealFinancePillShape
+import com.accountingapp.presentation.ActionOutcome
+import com.accountingapp.presentation.MonthlyPageModel
+import com.accountingapp.presentation.MonthlyPageState
+import com.accountingapp.presentation.RecordItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
@@ -722,6 +731,7 @@ fun HomeScreen(
     }
 
     val view = page.view(holdLoading)
+    val sections = homeSections(view.body)
     Column(Modifier.fillMaxSize()) {
         PageTopBar("首頁", endContent = { HomeActionButtons(onOpenRecurring, onOpenStores) })
         PullToRefreshBox(
@@ -740,7 +750,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
+                if (sections.showsTotalCard) item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
                 item {
                     Button(
                         onClick = onAddRecord,
@@ -751,7 +761,7 @@ fun HomeScreen(
                         Text("新增紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                item {
+                if (sections.showsAccountsLabel) item {
                     // 17 high (frames 44:19, 44:92, 44:140): the first card starts at 259.
                     Text(
                         "帳戶",
@@ -762,7 +772,8 @@ fun HomeScreen(
                 }
                 when (val body = view.body) {
                     HomeBody.Loading -> item { LoadingCard(LoadingSite.Home, margin = 0.dp) }
-                    HomeBody.Unavailable -> items(3) { SkeletonRow() }
+                    // The first load failed: no total card, no label, no list (frame 119:257); only the message shows.
+                    HomeBody.Unavailable -> Unit
                     is HomeBody.Empty -> item { EmptyCard(body.message) }
                     is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }
                 }
@@ -806,7 +817,10 @@ private fun TotalAssetsCard(totalText: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. */
+/**
+ * One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. A
+ * foreign account has the approximate TWD value as a second, muted line under the balance (frames 97:2, 97:97).
+ */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
     Row(
@@ -818,78 +832,389 @@ private fun HomeAccountCard(account: HomeAccount) {
             AccountNameRow(account.name, account.warningHint)
             Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         }
-        Text(account.balanceText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+        val lines = homeBalanceLines(account)
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+            lines.getOrNull(1)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme), maxLines = 1)
+            }
+        }
     }
 }
 
-/** A grey bar in place of an account card, for the frame 載入失敗 (nothing was loaded before). */
-@Composable
-private fun SkeletonRow() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(80.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .background(tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)),
+/** The parts of the home page that the account area allows. */
+internal data class HomeSections(val showsTotalCard: Boolean, val showsAccountsLabel: Boolean)
+
+/**
+ * The first load failure shows no total card, no 帳戶 label, and no list (首頁總覽-首頁 情境, frame 119:257). Every other area keeps
+ * both: Loading (the total reads —), the accounts, the empty card, and the earlier content after a later failure.
+ */
+internal fun homeSections(body: HomeBody): HomeSections =
+    if (body == HomeBody.Unavailable) HomeSections(showsTotalCard = false, showsAccountsLabel = false) else HomeSections(true, true)
+
+/** The lines of the balance column of a home card: the balance, and for a foreign account the approximate TWD value. */
+internal fun homeBalanceLines(account: HomeAccount): List<String> = listOfNotNull(account.balanceText, account.twdValueText)
+
+
+/** The fixed texts of the month list (frames `stage-3 月份清單 ...`). */
+internal object MonthlyScreenTexts {
+    const val TITLE = "月份清單"
+    const val PREVIOUS = "上個月"
+    const val NEXT = "下個月"
+    const val EXPENSE = "支出"
+    const val INCOME = "收入"
+    const val CATEGORY_HEADER = "分類"
+    const val AMOUNT_HEADER = "金額"
+    const val RECORDS = "紀錄清單"
+}
+
+/** What fills the page under the month switcher. */
+internal sealed class MonthBody {
+    /** The Loading card (進入頁面或切換月份). */
+    data object Loading : MonthBody()
+
+    /** The first query after entering the page failed: no rows, only the message. */
+    data object Nothing : MonthBody()
+
+    /** The month has no record: the text 本月無資料 in place of the tables and the list. */
+    data class Empty(val text: String) : MonthBody()
+
+    data class Content(val state: MonthlyState) : MonthBody()
+}
+
+internal fun monthBody(page: MonthlyPageState): MonthBody {
+    val content = page.content
+    return when {
+        page.loading -> MonthBody.Loading
+        content == null -> MonthBody.Nothing
+        content.isEmpty -> MonthBody.Empty(MonthlyViewModel.NO_DATA_TEXT)
+        else -> MonthBody.Content(content)
+    }
+}
+
+/** A category table: the title, the category rows, the sum row (always last), and the text of a table without rows. */
+internal data class TotalsTableView(val title: String, val categoryRows: List<TotalRow>, val sumRow: TotalRow?, val emptyText: String?)
+
+internal fun totalsTable(type: TransactionType, rows: List<TotalRow>, emptyText: String?): TotalsTableView = TotalsTableView(
+    title = if (type == TransactionType.INCOME) MonthlyScreenTexts.INCOME else MonthlyScreenTexts.EXPENSE,
+    categoryRows = rows.dropLast(1),
+    sumRow = rows.lastOrNull(),
+    emptyText = emptyText,
+)
+
+/** The colour role of a tag. */
+internal enum class TagRole { Danger, Success, Accent, Muted }
+
+internal enum class MonthTagKind(val role: TagRole) {
+    Expense(TagRole.Danger),
+    Income(TagRole.Success),
+    Transfer(TagRole.Accent),
+    ItemCount(TagRole.Muted),
+}
+
+internal data class MonthTag(val text: String, val kind: MonthTagKind)
+
+/** The text of one record card: [summary] holds the date, the account (not for a transfer), and `商店 … · 備註 …`. */
+internal data class MonthRecordCard(
+    val title: String,
+    val tags: List<MonthTag>,
+    val summary: List<String>,
+    val amountLines: List<String>,
+    val type: TransactionType,
+)
+
+private const val NO_VALUE = "-"
+
+internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
+    val transfer = item.type == TransactionType.TRANSFER
+    val typeTag = MonthTag(
+        item.typeLabel,
+        when (item.type) {
+            TransactionType.EXPENSE -> MonthTagKind.Expense
+            TransactionType.INCOME -> MonthTagKind.Income
+            TransactionType.TRANSFER -> MonthTagKind.Transfer
+        },
+    )
+    return MonthRecordCard(
+        title = if (transfer) item.accountText else item.categoryText,
+        tags = listOfNotNull(typeTag, MonthTag("明細 ${item.itemCountText}", MonthTagKind.ItemCount).takeIf { item.itemCountText != NO_VALUE }),
+        summary = listOfNotNull(item.dateText, item.accountText.takeIf { !transfer }, "商店 ${item.storeText} · 備註 ${item.noteText}"),
+        amountLines = listOfNotNull(item.amountText, item.secondAmountText),
+        type = item.type,
     )
 }
 
-@Composable
-fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onOpenRecord: (String) -> Unit) {
-    var month by remember { mutableStateOf(LocalDate.now().let { YearMonth(it.year, it.monthValue) }) }
-    var state by remember { mutableStateOf<MonthlyState?>(null) }
-    LaunchedEffect(month, reloadKey) {
-        try {
-            state = app.db { MonthlyViewModel(it.monthly).load(month) }
-        } catch (e: Exception) {
-            rethrowCancellation(e)
-            onMessage("查詢失敗，請重新操作。", true)
+/** How the page is entered: from another page (the current month), or back from the edit of a record (the month that was selected). */
+internal enum class MonthEntry { Open, Reload }
+
+/**
+ * Keeps the model of the month list while the edit of a record is open: the page leaves the screen then, and coming back
+ * reads the month that was selected (月度檢視-月份清單 情境: 點擊紀錄列). Every other entry opens the current month. One per process,
+ * held by [AppContainer].
+ */
+internal class MonthlyPageKeeper {
+    var model: MonthlyPageModel? = null
+    private var leftForRecord = false
+
+    /** The page opens a record: the next entry is the return from its edit. */
+    fun leaveForRecord() {
+        leftForRecord = true
+    }
+
+    fun enter(): MonthEntry {
+        val entry = if (leftForRecord && model != null) MonthEntry.Reload else MonthEntry.Open
+        leftForRecord = false
+        return entry
+    }
+}
+
+/**
+ * The Compose state of the month list. [page] is an immutable [MonthlyPageState] in a `mutableStateOf`: every step that the
+ * screen takes replaces it with the state that [MonthlyPageModel] returns, so Compose compares the values and redraws what changed.
+ * The screen and the tests run the same steps.
+ */
+internal class MonthlyScreenState(private val model: MonthlyPageModel) {
+    var page: MonthlyPageState by mutableStateOf(model.state)
+        private set
+
+    private var reported: MonthlyPageState? = null
+
+    fun begin(entry: MonthEntry) {
+        page = when (entry) {
+            MonthEntry.Open -> model.open()
+            MonthEntry.Reload -> model.reload()
         }
     }
-    val s = state
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                TextButton(onClick = { month = month.previous() }) { Text("‹ 上個月") }
-                Text(s?.monthText ?: "${month.year}/${month.month.toString().padStart(2, '0')}", style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { month = month.next() }) { Text("下個月 ›") }
-            }
+
+    fun previous() {
+        page = model.previousMonth()
+    }
+
+    fun next() {
+        page = model.nextMonth()
+    }
+
+    fun reload() {
+        page = model.reload()
+    }
+
+    /** The read of the waiting query; call it off the main thread. */
+    fun read(): MonthlyPageState = model.load()
+
+    fun publish(state: MonthlyPageState) {
+        page = state
+    }
+
+    /**
+     * The message that the end of a read shows, once per result: two reads that end with the same state (a switch while a read ran)
+     * show one message.
+     */
+    fun takeMessage(end: MonthlyPageState): ActionOutcome.Failure? {
+        val message = end.message
+        if (message == null || end === reported) return null
+        reported = end
+        return message
+    }
+
+    /** An error that the model did not catch (the database cannot open): the loading card goes off and the query failure shows. */
+    fun stopWithQueryFailure() {
+        page = page.copy(loading = false, message = ActionOutcome.Failure(QUERY_FAILED_MESSAGE))
+    }
+}
+
+/**
+ * The month list, drawn like the `stage-3 月份清單` frames: top bar, month switcher, the expense and income tables, and the record
+ * cards. Every decision (which area shows, which rows keep after a failed query, which month the switcher shows) comes from
+ * [MonthlyPageModel] and [monthBody]; the Compose state is [MonthlyScreenState.page].
+ */
+@Composable
+fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, onOpenRecord: (String) -> Unit) {
+    val keeper = app.monthlyPageKeeper
+    var screen by remember { mutableStateOf<MonthlyScreenState?>(null) }
+    val scope = rememberCoroutineScope()
+    val shown = screen?.page ?: remember { MonthlyPageState(systemToday().yearMonth, loading = true, content = null, message = null) }
+
+    /** Reads the waiting query and shows its result; a failure outside the model stops the loading. */
+    suspend fun finish(s: MonthlyScreenState) {
+        try {
+            val end = app.db { s.read() }
+            s.publish(end)
+            s.takeMessage(end)?.let { onMessage(it.message, true) }
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            s.stopWithQueryFailure()
+            onMessage(QUERY_FAILED_MESSAGE, true)
         }
-        when {
-            s == null -> item { Text("載入中") }
-            s.isEmpty -> item { Text("本月無資料", Modifier.padding(top = 16.dp)) }
-            else -> {
-                item { TotalsTable("支出", s.expense, TransactionType.EXPENSE) }
-                item { TotalsTable("收入", s.income, TransactionType.INCOME) }
-                item { Text("紀錄", Modifier.padding(top = 16.dp), style = MaterialTheme.typography.titleMedium) }
-                items(s.records, key = { it.id }) { r ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpenRecord(r.id) }.padding(vertical = 8.dp), Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(if (r.categoryText == "-") r.accountText else r.categoryText)
-                            SecondaryText("${r.dateText}　${r.typeLabel}　${r.accountText}　${r.noteText}")
-                        }
-                        Text(r.amountText, color = tealFinanceAmountColor(r.type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
+    }
+
+    fun act(step: MonthlyScreenState.() -> Unit) {
+        val s = screen ?: return
+        s.step()
+        scope.launch { finish(s) }
+    }
+
+    // The first run enters the page; a later change of the reload key (a catch-up that generated records, or a tap on the tab)
+    // reads the month in view again.
+    var seenReloadKey by remember { mutableIntStateOf(reloadKey) }
+    LaunchedEffect(reloadKey) {
+        val current = screen
+        if (current != null) {
+            if (reloadKey != seenReloadKey) {
+                seenReloadKey = reloadKey
+                current.reload()
+                finish(current)
+            }
+            return@LaunchedEffect
+        }
+        try {
+            val entry = keeper.enter()
+            val model = keeper.model ?: app.db { MonthlyPageModel(MonthlyViewModel(it.monthly), ::systemToday) }.also { keeper.model = it }
+            val created = MonthlyScreenState(model)
+            created.begin(entry)
+            screen = created
+            finish(created)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            onMessage(QUERY_FAILED_MESSAGE, true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar(MonthlyScreenTexts.TITLE)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { MonthPillSwitcher(shown.monthText, onPrevious = { act { previous() } }, onNext = { act { next() } }) }
+            when (val body = monthBody(shown)) {
+                MonthBody.Loading -> item { LoadingCard(LoadingSite.Budget, margin = 0.dp) }
+                MonthBody.Nothing -> Unit
+                is MonthBody.Empty -> item { EmptyCard(body.text) }
+                is MonthBody.Content -> {
+                    val content = body.state
+                    item { TotalsCard(totalsTable(TransactionType.EXPENSE, content.expense, content.expenseEmptyText), TransactionType.EXPENSE) }
+                    item { TotalsCard(totalsTable(TransactionType.INCOME, content.income, content.incomeEmptyText), TransactionType.INCOME) }
+                    item {
+                        Text(
+                            MonthlyScreenTexts.RECORDS,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                        )
                     }
-                    HorizontalDivider()
+                    items(content.records, key = { it.id }) { record ->
+                        MonthRecordCardView(record) {
+                            keeper.leaveForRecord()
+                            onOpenRecord(record.id)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** The month switcher of the frames: a pill of 118 x 40 with `chevron_left`, the month, and `chevron_right` (frame 102:84). */
 @Composable
-private fun TotalsTable(title: String, rows: List<TotalRow>, type: TransactionType) {
-    Column(Modifier.padding(top = 16.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (rows.isEmpty()) {
-            SecondaryText("本月無資料")
+private fun MonthPillSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
+    val border = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)
+    Row(
+        Modifier
+            .height(40.dp)
+            .widthIn(min = 118.dp)
+            .clip(TealFinancePillShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, border, TealFinancePillShape)
+            .padding(horizontal = 4.dp),
+        Arrangement.SpaceBetween,
+        Alignment.CenterVertically,
+    ) {
+        SwitcherArrow(TealFinanceIcons.ChevronLeft, MonthlyScreenTexts.PREVIOUS, onPrevious)
+        Text(monthText, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        SwitcherArrow(TealFinanceIcons.ChevronRight, MonthlyScreenTexts.NEXT, onNext)
+    }
+}
+
+/** An arrow of the switcher: a tap switches, a press-and-hold shows its hint (the specification: icon 提示「上個月」). */
+@Composable
+private fun SwitcherArrow(icon: ImageVector, hint: String, onClick: () -> Unit) {
+    TooltipOnLongPress(hint, onClick = onClick) { trigger ->
+        Box(Modifier.size(width = 24.dp, height = 40.dp).then(trigger), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = hint, Modifier.size(20.dp))
+        }
+    }
+}
+
+/** One category table as a card (frame 102:90): the title, the header row, the category rows, a divider, and the sum row in bold. */
+@Composable
+private fun TotalsCard(table: TotalsTableView, type: TransactionType) {
+    val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val sum = table.sumRow
+    Column(Modifier.cardModifier().padding(17.dp), Arrangement.spacedBy(10.dp)) {
+        Text(table.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
+        if (table.emptyText != null || sum == null) {
+            Text(table.emptyText.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = muted)
         } else {
-            rows.forEach {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.SpaceBetween) {
-                    Text(it.label)
-                    Text(it.amountText, color = tealFinanceAmountColor(type, MaterialTheme.colorScheme, MaterialTheme.extraColors))
-                }
+            TotalsLine(MonthlyScreenTexts.CATEGORY_HEADER, MonthlyScreenTexts.AMOUNT_HEADER, MaterialTheme.typography.bodyMedium, muted, muted)
+            table.categoryRows.forEach {
+                TotalsLine(it.label, it.amountText, MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.onSurface)
+            }
+            HorizontalDivider(color = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme))
+            TotalsLine(
+                sum.label,
+                sum.amountText,
+                MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                MaterialTheme.colorScheme.onSurface,
+                tealFinanceAmountColor(type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
+            )
+        }
+    }
+}
+
+/** A row of a table: the category in 60% and the amount at the end of the other 40%. */
+@Composable
+private fun TotalsLine(label: String, amount: String, style: TextStyle, labelColor: Color, amountColor: Color) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(0.6f), style = style, color = labelColor)
+        Text(amount, Modifier.weight(0.4f), style = style, color = amountColor, textAlign = TextAlign.End)
+    }
+}
+
+/** One record as a card (frames 102:2, 102:186): the summary on the left, the amount lines on the right; a tap edits the record. */
+@Composable
+private fun MonthRecordCardView(item: RecordItem, onClick: () -> Unit) {
+    val card = monthRecordCard(item)
+    val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    Row(
+        Modifier.cardModifier().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 17.dp, vertical = 13.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(card.title, style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                card.tags.forEach { OutlineTag(it.text, it.kind.role.color()) }
+            }
+            card.summary.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
+        }
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                card.amountLines.first(),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = tealFinanceAmountColor(card.type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
+                maxLines = 1,
+                softWrap = false,
+            )
+            card.amountLines.drop(1).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, softWrap = false)
             }
         }
     }
+}
+
+@Composable
+private fun TagRole.color(): Color = when (this) {
+    TagRole.Danger -> MaterialTheme.colorScheme.error
+    TagRole.Success -> MaterialTheme.extraColors.success
+    TagRole.Accent -> MaterialTheme.colorScheme.primary
+    TagRole.Muted -> tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
 }

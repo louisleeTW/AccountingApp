@@ -1546,6 +1546,20 @@ fun StatusTag(text: String, enabled: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * A label of a record card (frames 102:2, 102:186): 20 high, 1dp outline and text in the same [color], 12 medium, 8 on each side.
+ * The month list shows the type (支出, 收入, 轉帳) and the item count (明細 2) with it.
+ */
+@Composable
+fun OutlineTag(text: String, color: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier.height(20.dp).border(1.dp, color, MaterialTheme.shapes.extraSmall).padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, softWrap = false)
+    }
+}
+
 @Composable
 fun SecondaryText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
