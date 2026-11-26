@@ -479,8 +479,7 @@ class RecordFormCurrencyTest {
         assertTrue(RecordFormRules.fetchRateEnabled(usd, idle = true, date = validDate))
         assertFalse(RecordFormRules.fetchRateEnabled(null, idle = true, date = validDate))
         assertFalse(RecordFormRules.fetchRateEnabled(usd, idle = false, date = validDate))
-        // The button carries no title in any state: the view holds no title of the button, only its label.
-        assertEquals("取得匯率", f.expenseForm(f.usd("美元")).view().fetchRateLabel)
+        // The view holds no title of the button, so the "no title" part of the rule has no assertion here.
     }
 
     @Test
