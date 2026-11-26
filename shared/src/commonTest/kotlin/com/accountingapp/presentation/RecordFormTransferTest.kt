@@ -332,10 +332,10 @@ class RecordFormTransferTest {
         m.selectAccount(usd.id)
 
         assertEquals(usd.id, m.view().form.accountId)
-        assertEquals("請選擇轉入帳戶", errors(m).toAccount)
+        assertEquals("請選擇轉入帳戶。", errors(m).toAccount)
         val none = f.opened()
         none.setType(TransactionType.TRANSFER)
-        assertEquals("請選擇轉出帳戶", errors(none).account)
+        assertEquals("請選擇轉出帳戶。", errors(none).account)
     }
 
     // ---- 變更帳戶 of a transfer, from the top of the table ----
@@ -570,7 +570,7 @@ class RecordFormTransferTest {
         assertNull(m.view().form.toAccountId)
         assertEquals("", m.view().form.rateText)
         assertEquals("", m.view().form.amountInText)
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
     }
 
     @Test

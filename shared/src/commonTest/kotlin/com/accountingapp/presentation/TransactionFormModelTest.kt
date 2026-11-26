@@ -61,13 +61,13 @@ class TransactionFormModelTest {
         val form = TransactionForm(TransactionType.EXPENSE, today, "5", null, null, null, "字".repeat(101))
         val errors = model.validate(form)
 
-        assertEquals("請選擇帳戶", errors.account)
-        assertEquals("請選擇分類", errors.category)
+        assertEquals("請選擇帳戶。", errors.account)
+        assertEquals("請選擇分類。", errors.category)
         assertEquals("備註不可超過 100 字。", errors.note)
 
         val transfer = TransactionForm(TransactionType.TRANSFER, today, "5", null, null, null, "")
-        assertEquals("請選擇轉出帳戶", model.validate(transfer).account)
-        assertEquals("請選擇轉入帳戶", model.validate(transfer).toAccount)
+        assertEquals("請選擇轉出帳戶。", model.validate(transfer).account)
+        assertEquals("請選擇轉入帳戶。", model.validate(transfer).toAccount)
     }
 
     @Test

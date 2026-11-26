@@ -634,16 +634,16 @@ class RecordFormModelTest {
         m.selectAccount(b.id)
 
         assertNull(m.view().form.toAccountId)
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         // The message stays through every other edit until a target is chosen.
         m.setAmount("5")
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.setNote("x")
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.setDate(CalendarDate(2026, 11, 20))
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.selectAccount(c.id)
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.selectToAccount(a.id)
         assertNull(m.view().toAccountError)
     }

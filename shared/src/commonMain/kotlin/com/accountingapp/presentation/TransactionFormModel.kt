@@ -364,7 +364,10 @@ internal object RecordFormRules {
     const val AMOUNT_IN_SUBJECT = "轉入金額"
     const val AMOUNT_REQUIRED = "請輸入金額。"
     const val AMOUNT_IN_REQUIRED = "請輸入轉入金額。"
-    const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
+    const val ACCOUNT_REQUIRED = "請選擇帳戶。"
+    const val FROM_ACCOUNT_REQUIRED = "請選擇轉出帳戶。"
+    const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶。"
+    const val CATEGORY_REQUIRED = "請選擇分類。"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
 
     /** The message of a failed 取得匯率 result, or null for a rate. One text for the record form and the rule form. */
@@ -442,14 +445,14 @@ internal object RecordFormRules {
         val withItems = hasItems(form)
         return TransactionFormErrors(
             amount = (amount as? AmountCheck.Invalid)?.message?.takeIf { it != AMOUNT_PENDING },
-            account = if (form.accountId == null) (if (currencies.transfer) "請選擇轉出帳戶" else "請選擇帳戶") else null,
+            account = if (form.accountId == null) (if (currencies.transfer) FROM_ACCOUNT_REQUIRED else ACCOUNT_REQUIRED) else null,
             toAccount = when {
                 !currencies.transfer -> null
                 form.toAccountId == null || form.toAccountId == form.accountId -> TO_ACCOUNT_REQUIRED
                 currencies.unsupportedTransfer -> UNSUPPORTED_TRANSFER
                 else -> null
             },
-            category = if (!currencies.transfer && form.categoryId == null) "請選擇分類" else null,
+            category = if (!currencies.transfer && form.categoryId == null) CATEGORY_REQUIRED else null,
             note = if (form.note.length > TransactionService.MAX_NOTE_LENGTH) "備註不可超過 100 字。" else null,
             amountIn = (amountIn as? AmountCheck.Invalid)?.message,
             rate = (rate as? RateCheck.Invalid)?.message,

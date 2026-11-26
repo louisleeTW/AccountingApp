@@ -12,6 +12,7 @@ import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.location.GeoPoint
+import com.accountingapp.domain.location.LocationMessages
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.store.Store
@@ -213,10 +214,7 @@ class RecordFormStoreTest {
         val m = f.expenseForm(amount = "")
         m.setNote("備註")
         m.openStorePicker()!!.tapStore(a.id)
-        assertTrue(m.addLineItem())
-        val key = m.view().lineItems.single().key
-        m.setItemName(key, "牛奶")
-        m.setItemUnitPrice(key, "92")
+        m.addItem("牛奶", "92")
 
         assertTrue(m.tapClearStore())
 
@@ -286,6 +284,32 @@ class RecordFormStoreTest {
         assertNull(m.openStorePicker())
         assertNull(m.beginSave())
         assertFalse(m.tapClearStore())
+    }
+
+    @Test
+    fun theCloseIconOfTheStoreFieldTakesNoTapWhileTheOptionsLoadOrFailed() {
+        val a = f.store("全聯")
+        val saved = f.record(f.checking, day, a)
+        val m = f.newModel(saved.id)
+        m.open()
+        assertNull(m.finishRecordRead(m.readRecord()))
+        m.finishOptionsRead(m.readOptions())
+
+        // The store options are still loading.
+        assertEquals(a.id, m.view().form.storeId)
+        assertFalse(m.tapClearStore())
+        assertEquals(a.id, m.view().form.storeId)
+
+        // The read of the store options failed.
+        m.finishStoreOptionsRead(StoreOptionsRead.Failed)
+        assertFalse(m.tapClearStore())
+        assertEquals(a.id, m.view().form.storeId)
+
+        // Read again, the icon works.
+        assertTrue(m.tapRetryStores())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+        assertTrue(m.tapClearStore())
+        assertNull(m.view().form.storeId)
     }
 
     @Test
@@ -483,10 +507,7 @@ class RecordFormStoreTest {
         val a = f.store("全聯")
         val m = f.expenseForm(amount = "")
         m.setNote("備註")
-        assertTrue(m.addLineItem())
-        val key = m.view().lineItems.single().key
-        m.setItemName(key, "牛奶")
-        m.setItemUnitPrice(key, "92")
+        m.addItem("牛奶", "92")
 
         m.openStorePicker()!!.tapStore(a.id)
 
@@ -600,6 +621,24 @@ class RecordFormStoreTest {
     }
 
     @Test
+    fun aFormWithoutAPositionSourceShowsTheDeniedPermissionMessageInTheDistanceOrder() = runTest {
+        storesOfTheDistanceExample()
+        val m = RecordFormModel(f.transactions, f.accounts, f.categories, f.balances, { f.today }, stores = f.storeService)
+        m.open()
+        m.finishOptionsRead(m.readOptions())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+        val picker = m.openStorePicker()!!
+        val before = picker.state.rows
+
+        assertTrue(picker.beginSort(StoreSort.DISTANCE))
+        picker.completeSort()
+
+        assertEquals(LocationMessages.PERMISSION_DENIED, picker.state.message!!.text)
+        assertEquals(StoreSort.DEFAULT, picker.state.sort)
+        assertEquals(before, picker.state.rows)
+    }
+
+    @Test
     fun noPositionWithinTenSecondsAfterThePermissionAnswerKeepsTheOrderAndShowsTheTryAgainMessage() = runTest {
         storesOfTheDistanceExample()
         f.location.never = true
@@ -710,6 +749,7 @@ class RecordFormStoreTest {
         f.location.positionDelay = 5_000
         val m = f.expenseForm()
         val picker = m.openStorePicker()!!
+        val before = picker.state.rows
         picker.beginSort(StoreSort.DISTANCE)
         val running = launch { picker.completeSort() }
         runCurrent()
@@ -721,6 +761,9 @@ class RecordFormStoreTest {
         assertNull(m.storePicker)
         assertTrue(picker.state.closed)
         assertNull(m.view().form.storeId)
+        assertEquals(StoreSort.DEFAULT, picker.state.sort)
+        assertEquals(before, picker.state.rows)
+        assertNull(picker.state.message)
     }
 
     // 新增商店
@@ -730,10 +773,7 @@ class RecordFormStoreTest {
         f.store("甲店")
         val m = f.expenseForm(amount = "")
         m.setNote("備註")
-        assertTrue(m.addLineItem())
-        val key = m.view().lineItems.single().key
-        m.setItemName(key, "牛奶")
-        m.setItemUnitPrice(key, "92")
+        m.addItem("牛奶", "92")
         val picker = m.openStorePicker()!!
 
         val add = picker.tapAddStore()!!
@@ -942,6 +982,25 @@ class RecordFormStoreTest {
     }
 
     @Test
+    fun saveAnywayStillChecksTheDisabledStoreAndLeavesTheDialogClosedWithTheBanner() {
+        val a = f.store("全聯")
+        val account = f.accounts.create("有下限", AccountType.CURRENT, 1_000, minimumBalance = 900)
+        val m = f.expenseForm(account, amount = "500")
+        m.openStorePicker()!!.tapStore(a.id)
+        assertIs<SaveOutcome.ConfirmMinimum>(f.save(m))
+        f.storeService.disable(a.id)
+        val request = assertNotNull(m.tapSaveAnyway())
+
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，商店(全聯)已停用，請重新選擇。", setOf(FormField.Store)), outcome)
+        assertNull(m.view().minimumDialog)
+        assertNull(m.view().form.storeId)
+        assertEquals("500", m.view().form.amountText)
+        assertTrue(f.transactionRepo.getAll().isEmpty())
+    }
+
+    @Test
     fun aDisabledCategoryIsReportedBeforeADisabledStoreAndTheStoreStaysChosen() {
         val a = f.store("全聯")
         val m = f.expenseForm()
@@ -987,10 +1046,7 @@ class RecordFormStoreTest {
         val a = f.store("全聯")
         val m = f.expenseForm(amount = "")
         m.openStorePicker()!!.tapStore(a.id)
-        assertTrue(m.addLineItem())
-        val key = m.view().lineItems.single().key
-        m.setItemName(key, "牛奶")
-        m.setItemUnitPrice(key, "92")
+        m.addItem("牛奶", "92")
 
         assertIs<SaveOutcome.Saved>(f.save(m))
 
@@ -1055,10 +1111,7 @@ class RecordFormStoreTest {
         val m = f.expenseForm(amount = "")
         m.setNote("備註")
         m.openStorePicker()!!.tapStore(a.id)
-        assertTrue(m.addLineItem())
-        val key = m.view().lineItems.single().key
-        m.setItemName(key, "牛奶")
-        m.setItemUnitPrice(key, "92")
+        m.addItem("牛奶", "92")
         m.setType(TransactionType.TRANSFER)
 
         m.confirmSwitchToTransfer()
@@ -1184,7 +1237,39 @@ class RecordFormStoreTest {
         m.finishRecordRead(m.readRecord())
         m.finishOptionsRead(m.readOptions())
 
+        // The store options are still loading.
+        assertFalse(m.view().pastItemsEnabled)
+        assertNull(m.openPastItems())
+
+        // The read of the store options failed.
+        m.finishStoreOptionsRead(StoreOptionsRead.Failed)
         assertFalse(m.view().pastItemsEnabled)
         assertNull(m.openPastItems())
     }
+
+    @Test
+    fun theButtonIsOnAgainWhenTheStoreOptionsAreReadAfterAFailure() {
+        val a = f.store("全聯")
+        val saved = f.record(f.checking, day, a)
+        val m = f.newModel(saved.id)
+        m.open()
+        m.finishRecordRead(m.readRecord())
+        m.finishOptionsRead(m.readOptions())
+        m.finishStoreOptionsRead(StoreOptionsRead.Failed)
+
+        assertTrue(m.tapRetryStores())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+
+        assertTrue(m.view().pastItemsEnabled)
+        assertNotNull(m.openPastItems())
+    }
+}
+
+/** Adds one line item with the name and the unit price, and returns its key. */
+private fun RecordFormModel.addItem(name: String, price: String): Long {
+    assertTrue(addLineItem())
+    val key = view().lineItems.last().key
+    setItemName(key, name)
+    setItemUnitPrice(key, price)
+    return key
 }

@@ -321,9 +321,10 @@ class PastItemsModelTest {
     }
 
     @Test
-    fun toggleNeedsAnItemOfTheListAndALoadedList() {
+    fun toggleNeedsAnItemOfTheList() {
         theExample()
         val dialog = assertNotNull(form().openPastItems())
+        // Before the read the list is empty, so no key is an item of it.
         assertFalse(dialog.toggle("牛奶"))
         dialog.load()
 
@@ -505,7 +506,9 @@ class PastItemsModelTest {
     fun theFormTakesNoInputWhileTheDialogIsOpen() {
         theExample()
         val m = form()
+        m.setAmount("100")
         m.setNote("備註")
+        assertTrue(m.view().canSave)
         opened(m)
 
         assertTrue(m.view().pastItemsOpen)
