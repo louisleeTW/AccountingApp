@@ -273,12 +273,12 @@ internal object LineItemRules {
         )
         val priceMinor = (price as? NumberCheck.Value)?.minor
         val discountMinor = (discount as? NumberCheck.Value)?.minor
-        val numbers = if (priceMinor != null && quantity != null && discountMinor != null) {
+        val numericItem = if (priceMinor != null && quantity != null && discountMinor != null) {
             LineItem(name, priceMinor, quantity, discountMinor)
         } else {
             null
         }
-        return ItemCheck(errors, numbers.takeIf { nameError == null }, numbers?.subtotal)
+        return ItemCheck(errors, numericItem.takeIf { nameError == null }, numericItem?.subtotal)
     }
 
     fun checkReceiptDiscount(text: String, currency: Currency?): NumberCheck = checkNonNegative(text, currency, LineItemTexts.RECEIPT_DISCOUNT_SUBJECT)

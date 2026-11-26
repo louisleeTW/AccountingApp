@@ -1388,8 +1388,8 @@ class RecordFormLineItemsTest {
         assertEquals(1_000L, saved.receiptDiscount)
     }
 
-    /** The two items of NORMAL-003 and a receipt discount of 20, entered into [m]: the amount is 160 + 60 - 20 = 200. */
-    private fun RecordFormModel.enterTheTwoItemsOfTheCase() {
+    /** Two items, `  Milk  ` 85 x 2 less 10 and `Egg` 60 x 1, and a receipt discount of 20, entered into the form: the amount is 160 + 60 - 20 = 200. */
+    private fun RecordFormModel.enterMilkAndEggWithReceiptDiscount20() {
         item("  Milk  ", "85", "2", "10")
         item("Egg", "60", "1", "0")
         setReceiptDiscount("20")
@@ -1399,7 +1399,7 @@ class RecordFormLineItemsTest {
     fun aSavedExpenseHoldsTheTwoItemsWithTheTrimmedFirstNameTheReceiptDiscount20AndTheAmount200() {
         val m = form()
 
-        m.enterTheTwoItemsOfTheCase()
+        m.enterMilkAndEggWithReceiptDiscount20()
         assertIs<SaveOutcome.Saved>(f.save(m))
 
         val saved = f.transactionRepo.getAllWithItems().single()
@@ -1416,7 +1416,7 @@ class RecordFormLineItemsTest {
         m.selectAccount(twd.id)
         m.selectCategory(f.salary.id)
 
-        m.enterTheTwoItemsOfTheCase()
+        m.enterMilkAndEggWithReceiptDiscount20()
         assertEquals("200", m.view().amountFieldText)
         assertIs<SaveOutcome.Saved>(f.save(m))
 
