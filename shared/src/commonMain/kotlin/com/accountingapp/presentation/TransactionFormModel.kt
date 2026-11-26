@@ -1171,5 +1171,15 @@ class RecordFormModel(
 
         /** The page title for an add (null) or an edit form. */
         fun titleFor(editId: String?): String = if (editId == null) "新增收支紀錄" else "編輯收支紀錄"
+
+        /**
+         * The white circle with the spinner (frame `stage-3 編輯紀錄 載入中`) shows while the record of an edit loads. Before the model
+         * gives its first [view] the form is an edit when [editId] is set; a new record has no loading state.
+         */
+        fun showsRecordLoading(editId: String?, view: RecordFormView?): Boolean =
+            if (view == null) editId != null else view.state.recordLoad == LoadState.LOADING
+
+        /** The row 取消 / 儲存 shows. Before the first [view], the row of a new record shows and that of an edit does not. */
+        fun showsFormButtons(editId: String?, view: RecordFormView?): Boolean = view?.showsFormButtons ?: (editId == null)
     }
 }

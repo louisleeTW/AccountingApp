@@ -275,7 +275,7 @@ fun TransactionFormScreen(
                     val banner = v?.banner
                     if (banner != null && m != null) MessageBanner(banner.text, banner.retryLabel) { retry(m) }
                 }
-                if (v == null || v.showsFormButtons) FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
+                if (RecordFormModel.showsFormButtons(editId, v)) FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {})
             } else {
                 RecordFormFields(
                     m,
@@ -295,7 +295,7 @@ fun TransactionFormScreen(
                 )
             }
         }
-        if (v == null || v.state.recordLoad == LoadState.LOADING) {
+        if (RecordFormModel.showsRecordLoading(editId, v)) {
             // Frame `stage-3 編輯紀錄 載入中` (124:492): only the white circle with the spinner, centred on the screen, no dimming; the back arrow still works.
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Box(

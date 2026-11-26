@@ -26,11 +26,13 @@ class RecordFormRequiredMessageTest {
 
     @Test
     fun anAmountThatNobodyTypedInShowsNoMessageBeforeAndAfterTheAccountIsChosen() {
+        val account = f.twd("活存")
         val m = f.opened()
         assertNull(m.view().amountError)
 
-        m.selectAccount(f.twd("活存").id)
+        m.selectAccount(account.id)
 
+        assertEquals(account.id, m.view().form.accountId)
         assertNull(m.view().amountError)
     }
 
@@ -151,6 +153,19 @@ class RecordFormRequiredMessageTest {
         assertEquals("", m.view().form.amountInText)
         assertNull(m.view().amountInError)
         assertNull(m.view().rateError)
+    }
+
+    @Test
+    fun anAmountInThatTheUserTypedAndTheFormClearedShowsNoMessage() {
+        val usd = f.usd("美元")
+        val other = f.jpy("日圓")
+        val m = f.transferForm(f.twd("活存"), usd)
+        m.setAmountIn("99.5")
+
+        m.selectToAccount(other.id)
+
+        assertEquals("", m.view().form.amountInText)
+        assertNull(m.view().amountInError)
     }
 
     @Test

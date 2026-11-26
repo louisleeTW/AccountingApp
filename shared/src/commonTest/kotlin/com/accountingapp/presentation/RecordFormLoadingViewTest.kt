@@ -48,4 +48,33 @@ class RecordFormLoadingViewTest {
 
         assertTrue(m.view().showsFormButtons)
     }
+
+    // ---- the first frames, before the model gives a view ----
+
+    @Test
+    fun beforeTheFirstViewAnEditShowsTheLoadingCircleAndNoButtonRow() {
+        assertTrue(RecordFormModel.showsRecordLoading("record-1", null))
+        assertFalse(RecordFormModel.showsFormButtons("record-1", null))
+    }
+
+    @Test
+    fun beforeTheFirstViewANewRecordShowsNoLoadingCircleAndTheButtonRow() {
+        assertFalse(RecordFormModel.showsRecordLoading(null, null))
+        assertTrue(RecordFormModel.showsFormButtons(null, null))
+    }
+
+    @Test
+    fun withAViewTheCircleAndTheRowFollowTheStateOfTheRecordRead() {
+        val id = storedRecordId()
+        val loading = f.newModel(id).also { it.open() }.view()
+        val loaded = f.opened(id).view()
+        val added = f.opened().view()
+
+        assertTrue(RecordFormModel.showsRecordLoading(id, loading))
+        assertFalse(RecordFormModel.showsFormButtons(id, loading))
+        assertFalse(RecordFormModel.showsRecordLoading(id, loaded))
+        assertTrue(RecordFormModel.showsFormButtons(id, loaded))
+        assertFalse(RecordFormModel.showsRecordLoading(null, added))
+        assertTrue(RecordFormModel.showsFormButtons(null, added))
+    }
 }
