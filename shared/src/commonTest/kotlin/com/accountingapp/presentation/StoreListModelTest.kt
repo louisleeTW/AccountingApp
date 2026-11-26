@@ -402,6 +402,43 @@ class StoreListModelTest {
         assertFalse(model.beginSort(StoreSort.DEFAULT))
     }
 
+    @Test
+    fun choosingTheDefaultOrderFromTheDistanceOrderMakesNoPositionRequest() = runTest {
+        service.add(StoreDraft("近店", location = near(100.0)))
+        val far = service.add(StoreDraft("遠店", location = near(900.0)))
+        use(far.id, CalendarDate(2026, 11, 20))
+        source.position = here
+        enter()
+        chooseDistance()
+        assertEquals(1, source.permissionAsks)
+        assertEquals(1, source.positionAsks)
+
+        assertTrue(model.beginSort(StoreSort.DEFAULT))
+        val state = model.completeSort()
+
+        assertEquals(listOf("遠店", "近店"), names(state))
+        assertEquals(1, source.permissionAsks)
+        assertEquals(1, source.positionAsks)
+    }
+
+    @Test
+    fun theEntryOfThePageMakesNoPositionRequest() = runTest {
+        service.add(StoreDraft("店", location = here))
+        source.position = here
+        enter()
+        assertEquals(0, source.permissionAsks)
+        assertEquals(0, source.positionAsks)
+        chooseDistance()
+        assertEquals(1, source.permissionAsks)
+        assertEquals(1, source.positionAsks)
+
+        val state = enter()
+
+        assertEquals(StoreSort.DEFAULT, state.sort)
+        assertEquals(1, source.permissionAsks)
+        assertEquals(1, source.positionAsks)
+    }
+
     // --- sort: by distance ---
 
     @Test
@@ -720,6 +757,57 @@ class StoreListModelTest {
         assertNotNull(second)
         assertEquals(first.text, second.text)
         assertNotEquals(first.serial, second.serial)
+    }
+
+    @Test
+    fun choosingByDistanceAgainAfterADeniedPermissionEndsWithTheDistanceOrder() = runTest {
+        service.add(StoreDraft("近店", location = near(100.0)))
+        val far = service.add(StoreDraft("遠店", location = near(900.0)))
+        use(far.id, CalendarDate(2026, 11, 20))
+        source.permission = false
+        val before = enter()
+        val failed = chooseDistance()
+        assertEquals(StoreSort.DEFAULT, failed.sort)
+        assertEquals(before.rows, failed.rows)
+        assertEquals(listOf("遠店", "近店"), names(failed))
+
+        source.permission = true
+        source.position = here
+        val state = chooseDistance()
+
+        assertEquals(StoreSort.DISTANCE, state.sort)
+        assertTrue(state.showsDistance)
+        assertEquals(listOf("近店", "遠店"), names(state))
+        assertEquals(listOf("100 m", "900 m"), state.rows.map { it.distanceText })
+        assertNull(state.message)
+        assertFalse(state.loading)
+        assertTrue(state.sortEnabled)
+        assertEquals(1, source.positionAsks)
+    }
+
+    @Test
+    fun choosingByDistanceAgainAfterAPositionThatWasNotAvailableEndsWithTheDistanceOrder() = runTest {
+        service.add(StoreDraft("近店", location = near(100.0)))
+        val far = service.add(StoreDraft("遠店", location = near(900.0)))
+        use(far.id, CalendarDate(2026, 11, 20))
+        source.position = null
+        val before = enter()
+        val failed = chooseDistance()
+        assertEquals(StoreSort.DEFAULT, failed.sort)
+        assertEquals(before.rows, failed.rows)
+        assertEquals(listOf("遠店", "近店"), names(failed))
+
+        source.position = here
+        val state = chooseDistance()
+
+        assertEquals(StoreSort.DISTANCE, state.sort)
+        assertTrue(state.showsDistance)
+        assertEquals(listOf("近店", "遠店"), names(state))
+        assertEquals(listOf("100 m", "900 m"), state.rows.map { it.distanceText })
+        assertNull(state.message)
+        assertFalse(state.loading)
+        assertTrue(state.sortEnabled)
+        assertEquals(2, source.positionAsks)
     }
 
     // --- enable ---
