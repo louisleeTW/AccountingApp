@@ -44,7 +44,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A record repository that can be told to fail the read of the records with their line items. */
-private class ItemsReadFailingTransactionRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
+private class RecordFormScreenItemsReadFailingRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
     var failItemsRead = false
 
     override fun get(id: String): Transaction? = inner.get(id)
@@ -91,7 +91,7 @@ class RecordFormScreenStateTest {
 
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
-    private val transactionRepo = ItemsReadFailingTransactionRepository()
+    private val transactionRepo = RecordFormScreenItemsReadFailingRepository()
     private val storeRepo = WriteFailingStoreRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)

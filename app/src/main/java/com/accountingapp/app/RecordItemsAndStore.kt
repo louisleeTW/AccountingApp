@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.SpinnerKind
+import com.accountingapp.app.theme.TealFinanceCheckboxShape
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
@@ -78,7 +78,7 @@ internal fun pickerShownSort(state: StorePickerState, choosing: StoreSort?): Sto
     shownSort(state.loading, state.sortEnabled, state.sort, choosing)
 
 /** The opacity of the store field: dimmed to 0.6 while its options load (frame 77:711); a failed read draws it in full (frame 77:787). */
-internal fun storeFieldAlpha(look: FieldLook): Float = if (look == FieldLook.Loading) 0.6f else 1f
+internal fun storeFieldAlpha(look: FieldLook): Float = if (look == FieldLook.Loading) DISABLED_FIELD_ALPHA else 1f
 
 /** What the store field draws at its end. */
 internal enum class StoreFieldTrailing { Spinner, Close, Arrow }
@@ -474,7 +474,7 @@ private fun PastItemRowView(row: PastItemRow, onToggle: (String) -> Unit) {
         Alignment.CenterVertically,
     ) {
         Box(Modifier.size(24.dp), Alignment.Center) {
-            val shape = RoundedCornerShape(3.dp)
+            val shape = TealFinanceCheckboxShape
             if (row.checked) {
                 Box(Modifier.size(18.dp).clip(shape).background(scheme.primary), Alignment.Center) {
                     Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(14.dp), tint = scheme.onPrimary)

@@ -46,7 +46,7 @@ class RecordItemsAndStoreTest {
     }
 
     @Test
-    fun theSortShowsTheOptionOfTheListWhenNothingWaitsOrTheRequestFailed() {
+    fun theSortShowsTheOptionOfTheListWhenNothingWaits() {
         assertEquals(StoreSort.DEFAULT, pickerShownSort(picker(StoreSort.DEFAULT), choosing = null))
         assertEquals(StoreSort.DISTANCE, pickerShownSort(picker(StoreSort.DISTANCE), choosing = null))
         assertEquals(StoreSort.DEFAULT, pickerShownSort(picker(StoreSort.DEFAULT), choosing = StoreSort.DISTANCE))
