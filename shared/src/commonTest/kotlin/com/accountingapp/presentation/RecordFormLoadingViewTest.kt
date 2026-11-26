@@ -33,6 +33,31 @@ class RecordFormLoadingViewTest {
     }
 
     @Test
+    fun saveIsOffWhileTheRecordOfAnEditLoadsAndOnAfterTheRecordIsRead() {
+        val id = storedRecordId()
+        val m = f.newModel(id)
+        m.open()
+
+        assertFalse(m.view().canSave)
+        assertEquals(SaveButtonLook.DISABLED, m.view().saveButton)
+        assertNull(m.beginSave())
+
+        // The options are read first, as on the device where the two reads end in either order: the form is still not ready.
+        m.finishOptionsRead(m.readOptions())
+
+        assertFalse(m.view().formReady)
+        assertFalse(m.view().canSave)
+        assertEquals(SaveButtonLook.DISABLED, m.view().saveButton)
+        assertNull(m.beginSave())
+
+        assertNull(m.finishRecordRead(m.readRecord()))
+
+        assertTrue(m.view().formReady)
+        assertTrue(m.view().canSave)
+        assertEquals(SaveButtonLook.ENABLED, m.view().saveButton)
+    }
+
+    @Test
     fun theButtonRowShowsOnTheAddFormAndAfterTheRecordIsRead() {
         assertTrue(f.opened().view().showsFormButtons)
 

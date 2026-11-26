@@ -462,6 +462,39 @@ class RecordFormTransferTest {
     }
 
     @Test
+    fun whileTheRateOfATransferIsFetchedTheDateBothAccountFieldsAndSaveAreOffAndAreOnAgainAfterIt() = runTest {
+        listOf("TWD to USD" to (f.twd("活存") to f.usd("美元")), "USD to TWD" to (f.usd("美元二") to f.twd("現金"))).forEach { (name, accounts) ->
+            val (from, to) = accounts
+            val m = f.transferForm(from, to)
+            m.setAmount(if (from.currency == Currency.TWD) "3215" else "100.00")
+            m.setRate("32.15")
+            m.selectCategory(f.food.id)
+            assertTrue(m.view().canSave, name)
+            val before = m.view()
+            assertTrue(before.dateEnabled, name)
+            assertTrue(before.accountFieldsEnabled, name)
+
+            val request = assertNotNull(m.beginFetchRate(), name)
+
+            val during = m.view()
+            assertTrue(during.fetchingRate, name)
+            assertFalse(during.dateEnabled, name)
+            assertFalse(during.accountFieldsEnabled, name)
+            assertFalse(during.canSave, name)
+            assertEquals(SaveButtonLook.DISABLED, during.saveButton, name)
+            assertNull(m.beginSave(), name)
+            m.finishFetchRate(request, m.performFetchRate(request))
+
+            val after = m.view()
+            assertFalse(after.fetchingRate, name)
+            assertTrue(after.dateEnabled, name)
+            assertTrue(after.accountFieldsEnabled, name)
+            assertTrue(after.canSave, name)
+            assertEquals(SaveButtonLook.ENABLED, after.saveButton, name)
+        }
+    }
+
+    @Test
     fun loadShowsTheStoredAmountsOfATwdToUsdTransferInTheirOwnCurrencies() {
         val m = f.transferForm(f.twd("活存", balance = 100_000), f.usd("美元"))
         m.setAmount("3215")
