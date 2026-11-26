@@ -80,6 +80,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
@@ -414,6 +415,7 @@ private fun PressField(
     shape: Shape = MaterialTheme.shapes.small,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val focusManager = LocalFocusManager.current
     FieldFrame(
         label = label,
         error = error,
@@ -424,7 +426,9 @@ private fun PressField(
         shape = shape,
         alpha = fieldAlpha(kind, enabled),
         modifier = Modifier
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // A text field that had the focus releases it here. Else it gets the focus back when the picker closes, and the
+            // keyboard opens again on a field that the user did not press.
+            .clickable(enabled = enabled, role = Role.Button, onClick = { focusManager.clearFocus(); onClick() })
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
         trailing = trailing,
     ) {
