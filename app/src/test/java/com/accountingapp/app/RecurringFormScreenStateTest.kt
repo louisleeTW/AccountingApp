@@ -26,6 +26,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -167,6 +168,7 @@ class RecurringFormScreenStateTest {
     fun aFetchDrawsTheLoadingStateAtItsStartAndTheRateAtItsEnd() {
         val (m, screen) = openedScreen()
         screen.edit(m) { selectAccount(usd.id) }
+        screen.edit(m) { setRate("31") }
         screen.edit(m) { selectCategory(food.id) }
         screen.edit(m) { setAmount("30") }
         screen.edit(m) { selectPeriod(RecurringPeriod.MONTHLY) }
@@ -191,8 +193,8 @@ class RecurringFormScreenStateTest {
 
         assertEquals(
             listOf(
-                "false|true|true|DISABLED||null",
-                "true|false|false|DISABLED||null",
+                "false|true|true|ENABLED|31|null",
+                "true|false|false|DISABLED|31|null",
                 "false|true|true|ENABLED|32.15|null",
             ),
             drawn,
@@ -267,7 +269,7 @@ class RecurringFormScreenStateTest {
             coroutineScope {
                 val first = launch { screen.fetchRate(m) }
                 yield()
-                second = screen.fetchRate(m)
+                second = withTimeoutOrNull(1_000) { screen.fetchRate(m) }
                 answer.complete(RateFetchResult.ServiceFailure)
                 first.join()
             }

@@ -16,7 +16,7 @@ class RecurringCurrencyLayoutTest {
         optionsError: String? = null,
         fetchError: String? = null,
     ): List<RecurringFormRow> = recurringFormRows(
-        type = type,
+        showsToAccount = type == TransactionType.TRANSFER,
         showsRate = showsRate,
         showsAmountIn = showsAmountIn,
         optionsError = optionsError,

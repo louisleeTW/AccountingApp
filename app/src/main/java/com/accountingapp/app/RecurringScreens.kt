@@ -86,7 +86,6 @@ import com.accountingapp.presentation.RecurringEditResult
 import com.accountingapp.presentation.RecurringField
 import com.accountingapp.presentation.RecurringFormModel
 import com.accountingapp.presentation.RecurringFormView
-import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.RecurringListModel
 import com.accountingapp.presentation.RecurringListState
@@ -586,7 +585,7 @@ internal enum class RecurringFormRow { OptionsError, FetchError, Type, Amount, A
  * shows, 週期, 起始日, 備註.
  */
 internal fun recurringFormRows(
-    type: TransactionType,
+    showsToAccount: Boolean,
     showsRate: Boolean,
     showsAmountIn: Boolean,
     optionsError: String?,
@@ -597,7 +596,7 @@ internal fun recurringFormRows(
     add(RecurringFormRow.Type)
     add(RecurringFormRow.Amount)
     add(RecurringFormRow.Account)
-    add(if (type == TransactionType.TRANSFER) RecurringFormRow.ToAccount else RecurringFormRow.Category)
+    add(if (showsToAccount) RecurringFormRow.ToAccount else RecurringFormRow.Category)
     if (showsRate) {
         add(RecurringFormRow.Rate)
         add(RecurringFormRow.FetchRate)
@@ -609,7 +608,7 @@ internal fun recurringFormRows(
 }
 
 internal fun recurringFormRows(view: RecurringFormView): List<RecurringFormRow> =
-    recurringFormRows(view.form.type, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError)
+    recurringFormRows(view.showsToAccount, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError)
 
 /**
  * The add and edit form of a recurring rule. Every decision (field options, hints, messages, save scenarios, the

@@ -65,4 +65,13 @@ class CurrencyPrefixTransformationTest {
         assertEquals(6, mapping.originalToTransformed(2))
         assertEquals(2, mapping.transformedToOriginal(6))
     }
+
+    @Test
+    fun aDrawnPositionInsideTheCodeMapsToTheStartForAShortAmountAndForANonNumber() {
+        val short = drawn("30", "USD").offsetMapping // drawn as USD 30
+        val notNumber = drawn("1.5.2", "USD").offsetMapping // drawn as USD 1.5.2
+
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 2), (0..6).map { short.transformedToOriginal(it) })
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 2), (0..6).map { notNumber.transformedToOriginal(it) })
+    }
 }
