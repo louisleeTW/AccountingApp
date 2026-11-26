@@ -1001,9 +1001,9 @@ internal class MonthLineCount {
 /**
  * The height in pixels of a wrapping text: one line height for each line, and not lower than the line box of the frame. A text with
  * CJK glyphs is as high as its font (the first and the last line of a paragraph never get shorter than the font line), so the
- * height of the text is not the height of the box. [lineBoxPx] is the line box of the frame (dp), [lineHeightPx] the line height of
- * the text style (sp), which grows with the font scale. The box is never outside [minHeightPx] and [maxHeightPx] of the parent; a
- * minimum above the maximum wins.
+ * height of the text is not the height of the box. All sizes are in pixels. [lineBoxPx] is the line box of the frame (from dp),
+ * [lineHeightPx] the line height of the text style (from sp, so it grows with the font scale). The box is never outside
+ * [minHeightPx] and [maxHeightPx] of the parent; a minimum above the maximum wins.
  */
 internal fun monthTextBoxHeightPx(
     lineCount: Int,
