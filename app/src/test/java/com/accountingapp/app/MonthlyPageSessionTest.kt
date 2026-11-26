@@ -69,7 +69,7 @@ class MonthlyPageSessionTest {
         val page = session.page
         val area = when (val body = monthBody(page)) {
             MonthBody.Loading -> "loading"
-            MonthBody.Nothing -> "nothing"
+            MonthBody.QueryFailed -> "nothing"
             is MonthBody.Empty -> "empty"
             is MonthBody.Content -> "content:${body.state.records.size}"
         }

@@ -12,6 +12,24 @@ import kotlin.concurrent.Volatile
 
 data class TotalRow(val label: String, val amountText: String)
 
+/** The fixed texts of the month list (frames `stage-3 月份清單 ...`) and the two texts that join data to a fixed word. */
+object MonthlyScreenTexts {
+    const val TITLE = "月份清單"
+    const val PREVIOUS = "上個月"
+    const val NEXT = "下個月"
+    const val EXPENSE = "支出"
+    const val INCOME = "收入"
+    const val CATEGORY_HEADER = "分類"
+    const val AMOUNT_HEADER = "金額"
+    const val RECORDS = "紀錄清單"
+
+    /** The tag of a record that has items: 明細 and the count. */
+    fun itemCountTag(itemCountText: String): String = "明細 $itemCountText"
+
+    /** The last summary line of a record card (frames 102:2, 102:186): the separator is U+00B7, not the full-width U+30FB of screens.json. */
+    fun storeNoteSummary(storeText: String, noteText: String): String = "商店 $storeText \u00B7 備註 $noteText"
+}
+
 /**
  * One row of the record list (月度檢視-月份清單, 紀錄清單). [amountText] is the first line of the amount column and
  * [secondAmountText] the second line, or null when the row has one line: a TWD record has `NT$ 120`; a foreign

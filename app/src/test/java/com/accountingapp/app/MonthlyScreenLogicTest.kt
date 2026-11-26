@@ -17,6 +17,7 @@ import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.MonthlyPageModel
 import com.accountingapp.presentation.MonthlyViewModel
 import com.accountingapp.presentation.MonthlyPageState
+import com.accountingapp.presentation.MonthlyScreenTexts
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.RecordItem
 import com.accountingapp.presentation.TotalRow
@@ -121,7 +122,7 @@ class MonthlyScreenLogicTest {
     fun theFirstQueryThatFailedDrawsNoRowsAndNoLoadingCard() {
         val failed = page(content = null, message = ActionOutcome.Failure("查詢失敗，請重新操作。"))
 
-        assertEquals(MonthBody.Nothing, monthBody(failed))
+        assertEquals(MonthBody.QueryFailed, monthBody(failed))
     }
 
     @Test
@@ -204,8 +205,8 @@ class MonthlyScreenLogicTest {
             val scheme = tealFinanceColorScheme(dark)
             val extra = tealFinanceExtraColors(dark)
 
-            assertEquals(scheme.error, totalsTable(TransactionType.EXPENSE, content).lineColours(scheme, extra).last().second)
-            assertEquals(extra.success, totalsTable(TransactionType.INCOME, content).lineColours(scheme, extra).last().second)
+            assertEquals(scheme.error, totalsTable(TransactionType.EXPENSE, content).labelAndAmountColours(scheme, extra).last().second)
+            assertEquals(extra.success, totalsTable(TransactionType.INCOME, content).labelAndAmountColours(scheme, extra).last().second)
         }
     }
 
@@ -215,7 +216,7 @@ class MonthlyScreenLogicTest {
 
         for (dark in listOf(false, true)) {
             val scheme = tealFinanceColorScheme(dark)
-            val colors = totalsTable(TransactionType.EXPENSE, content).lineColours(scheme, tealFinanceExtraColors(dark))
+            val colors = totalsTable(TransactionType.EXPENSE, content).labelAndAmountColours(scheme, tealFinanceExtraColors(dark))
 
             // Header row, the category row, the sum row: (label colour, amount colour).
             assertEquals(scheme.onSurfaceVariant to scheme.onSurfaceVariant, colors[0])
@@ -226,7 +227,7 @@ class MonthlyScreenLogicTest {
     }
 
     /** The colours of the label and the amount of each row of [this], as the table draws them (header row first, sum row last). */
-    private fun TotalsTableView.lineColours(scheme: ColorScheme, extra: TealFinanceExtraColors): List<Pair<Color, Color>> =
+    private fun TotalsTableView.labelAndAmountColours(scheme: ColorScheme, extra: TealFinanceExtraColors): List<Pair<Color, Color>> =
         parts.filterIsInstance<TotalsPart.Line>().map { monthTextColor(it.label, sumType, scheme, extra) to monthTextColor(it.amount, sumType, scheme, extra) }
 
     @Test
@@ -387,7 +388,7 @@ class MonthlyScreenLogicTest {
 
     // ---- the colour of each amount line (frames 102:2, 102:186) ----
 
-    private fun lineColours(card: MonthRecordCard, dark: Boolean) =
+    private fun amountColours(card: MonthRecordCard, dark: Boolean) =
         card.amountLines.map { monthTextColor(it, card.type, tealFinanceColorScheme(dark), tealFinanceExtraColors(dark)) }
 
     @Test
@@ -402,13 +403,13 @@ class MonthlyScreenLogicTest {
             val transferWithForeign = monthRecordCard(item(type = TransactionType.TRANSFER, amount = "NT$ 3,152", second = "USD 100.00"))
             val transferSameCurrency = monthRecordCard(item(type = TransactionType.TRANSFER, amount = "NT$ 3,000"))
 
-            assertEquals(listOf(scheme.error), lineColours(expense, dark))
-            assertEquals(listOf(extra.success), lineColours(income, dark))
-            assertEquals(listOf(scheme.error, scheme.onSurfaceVariant), lineColours(foreignExpense, dark))
-            assertEquals(listOf(extra.success, scheme.onSurfaceVariant), lineColours(foreignIncome, dark))
+            assertEquals(listOf(scheme.error), amountColours(expense, dark))
+            assertEquals(listOf(extra.success), amountColours(income, dark))
+            assertEquals(listOf(scheme.error, scheme.onSurfaceVariant), amountColours(foreignExpense, dark))
+            assertEquals(listOf(extra.success, scheme.onSurfaceVariant), amountColours(foreignIncome, dark))
             // Frame 102:186: both lines of a transfer have the normal text colour; the second one is not muted.
-            assertEquals(listOf(scheme.onSurface, scheme.onSurface), lineColours(transferWithForeign, dark))
-            assertEquals(listOf(scheme.onSurface), lineColours(transferSameCurrency, dark))
+            assertEquals(listOf(scheme.onSurface, scheme.onSurface), amountColours(transferWithForeign, dark))
+            assertEquals(listOf(scheme.onSurface), amountColours(transferSameCurrency, dark))
         }
     }
 
@@ -479,7 +480,7 @@ class MonthlyScreenLogicTest {
     fun theStoppedPageOfAFailedEntryHasNoRowsNoLoadingCardTheMessageAndTheGivenMonth() {
         val stopped = entryFailedPage(YearMonth(2026, 11))
 
-        assertEquals(MonthBody.Nothing, monthBody(stopped))
+        assertEquals(MonthBody.QueryFailed, monthBody(stopped))
         assertEquals("2026/11", stopped.monthText)
         assertEquals("查詢失敗，請重新操作。", stopped.message?.message)
         assertFalse(stopped.loading)

@@ -31,6 +31,7 @@ import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.MonthlyPageModel
 import com.accountingapp.presentation.MonthlyPageState
+import com.accountingapp.presentation.MonthlyScreenTexts
 import com.accountingapp.presentation.RecordItem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -894,25 +895,13 @@ internal fun homeSections(body: HomeBody): HomeSections =
 internal fun homeBalanceLines(account: HomeAccount): List<String> = listOfNotNull(account.balanceText, account.twdValueText)
 
 
-/** The fixed texts of the month list (frames `stage-3 月份清單 ...`). */
-internal object MonthlyScreenTexts {
-    const val TITLE = "月份清單"
-    const val PREVIOUS = "上個月"
-    const val NEXT = "下個月"
-    const val EXPENSE = "支出"
-    const val INCOME = "收入"
-    const val CATEGORY_HEADER = "分類"
-    const val AMOUNT_HEADER = "金額"
-    const val RECORDS = "紀錄清單"
-}
-
 /** What fills the page under the month switcher. */
 internal sealed class MonthBody {
     /** The Loading card (進入頁面或切換月份). */
     data object Loading : MonthBody()
 
     /** The first query after entering the page failed: no rows, only the message. */
-    data object Nothing : MonthBody()
+    data object QueryFailed : MonthBody()
 
     /** The month has no record: the text 本月無資料 in place of the tables and the list. */
     data class Empty(val text: String) : MonthBody()
@@ -924,7 +913,7 @@ internal fun monthBody(page: MonthlyPageState): MonthBody {
     val content = page.content
     return when {
         page.loading -> MonthBody.Loading
-        content == null -> MonthBody.Nothing
+        content == null -> MonthBody.QueryFailed
         content.isEmpty -> MonthBody.Empty(MonthlyViewModel.NO_DATA_TEXT)
         else -> MonthBody.Content(content)
     }
@@ -1110,8 +1099,8 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
     )
     return MonthRecordCard(
         title = if (transfer) item.accountText else item.categoryText,
-        tags = listOfNotNull(typeTag, MonthTag("明細 ${item.itemCountText}", MonthTagKind.ItemCount).takeIf { item.hasItems }),
-        summary = listOfNotNull(item.dateText, item.accountText.takeIf { !transfer }, "商店 ${item.storeText} · 備註 ${item.noteText}"),
+        tags = listOfNotNull(typeTag, MonthTag(MonthlyScreenTexts.itemCountTag(item.itemCountText), MonthTagKind.ItemCount).takeIf { item.hasItems }),
+        summary = listOfNotNull(item.dateText, item.accountText.takeIf { !transfer }, MonthlyScreenTexts.storeNoteSummary(item.storeText, item.noteText)),
         // Frame 102:186: the first line is 18 bold in the colour of the type (a transfer: the normal text colour); the second line of a
         // foreign expense or income is the TWD value, 14 regular and muted; the second line of a transfer is the amount in, 16 medium
         // in the normal text colour.
@@ -1152,7 +1141,7 @@ internal fun monthListItems(page: MonthlyPageState): List<MonthListItem> {
     val switcher = MonthListItem.Switcher(page.monthText)
     val area = when (val body = monthBody(page)) {
         MonthBody.Loading -> listOf(MonthListItem.Loading(LoadingSite.Budget, 0.dp))
-        MonthBody.Nothing -> emptyList()
+        MonthBody.QueryFailed -> emptyList()
         is MonthBody.Empty -> listOf(MonthListItem.Empty(body.text))
         is MonthBody.Content -> listOf(
             MonthListItem.Table(totalsTable(TransactionType.EXPENSE, body.state)),
