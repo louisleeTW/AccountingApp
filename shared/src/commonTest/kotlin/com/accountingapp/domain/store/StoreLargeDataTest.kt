@@ -15,7 +15,7 @@ import kotlin.test.assertNotEquals
 class StoreLargeDataTest {
     private val here = GeoPoint(25.0000, 121.5000)
 
-    private class Data(val service: StoreService, val names: List<String>, val lastUsed: Map<String, Int?>, val latitudes: Map<String, Double?>)
+    private class Data(val service: StoreService, val ids: List<String>, val lastUsed: Map<String, Int?>, val latitudes: Map<String, Double?>)
 
     /** A date key that sorts like the date, so that the reference sort needs no date class. */
     private fun key(date: CalendarDate) = date.year * 10_000 + date.month * 100 + date.day
@@ -58,8 +58,8 @@ class StoreLargeDataTest {
     /** The default order by the rule, written as one plain sort: used stores by date descending, then name; unused after. */
     private fun referenceDefault(data: Data): List<String> {
         val name = { id: String -> data.service.get(id)!!.name }
-        val used = data.names.filter { data.lastUsed[it] != null }.sortedWith(compareBy<String>({ -data.lastUsed[it]!! }, name))
-        val unused = data.names.filter { data.lastUsed[it] == null }.sortedBy(name)
+        val used = data.ids.filter { data.lastUsed[it] != null }.sortedWith(compareBy<String>({ -data.lastUsed[it]!! }, name))
+        val unused = data.ids.filter { data.lastUsed[it] == null }.sortedBy(name)
         return used + unused
     }
 
@@ -68,9 +68,9 @@ class StoreLargeDataTest {
 
     private fun referenceDistance(data: Data): List<String> {
         val defaultRank = referenceDefault(data).withIndex().associate { (index, id) -> id to index }
-        val located = data.names.filter { data.latitudes[it] != null }
+        val located = data.ids.filter { data.latitudes[it] != null }
             .sortedWith(compareBy<String>({ wholeMeters(data.latitudes[it]!!) }, { defaultRank[it]!! }))
-        val unlocated = data.names.filter { data.latitudes[it] == null }.sortedBy { defaultRank[it]!! }
+        val unlocated = data.ids.filter { data.latitudes[it] == null }.sortedBy { defaultRank[it]!! }
         return located + unlocated
     }
 
@@ -100,7 +100,7 @@ class StoreLargeDataTest {
     fun theReferenceSortsAreNotTheOrderOfCreationSoTheComparisonCanFail() {
         val data = build()
 
-        assertNotEquals(data.names, referenceDefault(data))
-        assertNotEquals(data.names, referenceDistance(data))
+        assertNotEquals(data.ids, referenceDefault(data))
+        assertNotEquals(data.ids, referenceDistance(data))
     }
 }
