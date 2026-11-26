@@ -167,7 +167,11 @@ internal class StoreScreenState(initial: StoreListState, private val show: (Stri
  * and the dropdown already shows the option that the user picked (frame 126:2); a failed request gives the old option back.
  */
 internal fun shownSort(state: StoreListState, choosing: StoreSort?): StoreSort =
-    if (state.loading && !state.sortEnabled && choosing != null) choosing else state.sort
+    shownSort(state.loading, state.sortEnabled, state.sort, choosing)
+
+/** The rule of [shownSort] for a state with these three fields (the store list and the 選擇商店 sheet of the record form hold them). */
+internal fun shownSort(loading: Boolean, sortEnabled: Boolean, sort: StoreSort, choosing: StoreSort?): StoreSort =
+    if (loading && !sortEnabled && choosing != null) choosing else sort
 
 /** Passes each message of a model to the page once: the same message (same serial) offered again shows nothing. */
 internal class MessageRelay(private val show: (String, Boolean) -> Unit) {

@@ -348,7 +348,7 @@ fun FormTextField(
                 minHeight = tealFinanceTextFieldMinHeight(singleLine, layout),
                 shape = shape,
                 alpha = fieldAlpha(FieldKind.Calculated, enabled),
-                modifier = Modifier.semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+                modifier = Modifier.disabledStateTitle(enabled, disabledTitle),
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
                 layout = layout,
@@ -394,29 +394,54 @@ fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifi
     }
 }
 
+/** The opacity of a pill button, a row of the past items, and the sort of the sheet while they cannot be used (frames 76:276, 78:424, 78:1010, 124:115). */
+internal fun pillButtonAlpha(enabled: Boolean): Float = if (enabled) 1f else TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA
+
+/**
+ * Gives [title] to accessibility as the state description while the element is off ([enabled] false). An element without a title
+ * (or while it is on) gets nothing from it.
+ */
+internal fun Modifier.disabledStateTitle(enabled: Boolean, title: String?): Modifier =
+    semantics { if (!enabled && title != null) stateDescription = title }
+
+/**
+ * The outlined pill that the form buttons share (取得匯率, 從過去品項帶入, the buttons of the sheets): the label in the accent colour, a 1dp
+ * border in the border colour, and [dimmed] to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA]. It takes no tap while [enabled] is false.
+ */
+@Composable
+internal fun OutlinedPill(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    dimmed: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val labelColor = tealFinanceOutlinedButtonLabelColor(scheme)
+    DrawnControlSizes {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.alpha(pillButtonAlpha(!dimmed)),
+            enabled = enabled,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = labelColor, disabledContentColor = labelColor),
+            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(scheme)),
+            content = content,
+        )
+    }
+}
+
 /**
  * 取得匯率: an outlined button that is as wide as its content. While the rate loads ([loading]) it draws the spinner before the
  * label and is dimmed to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA] (frame 76:276); [enabled] false dims it the same way and takes no tap.
  */
 @Composable
 fun FetchRateButton(label: String, loading: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val labelColor = tealFinanceOutlinedButtonLabelColor(scheme)
-    val dimmed = loading || !enabled
-    DrawnControlSizes {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier.alpha(if (dimmed) TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA else 1f),
-            enabled = enabled && !loading,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = labelColor, disabledContentColor = labelColor),
-            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(scheme)),
-        ) {
-            if (loading) {
-                TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label)
+    OutlinedPill(onClick, enabled = enabled && !loading, dimmed = loading || !enabled, modifier = modifier) {
+        if (loading) {
+            TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER)
+            Spacer(Modifier.width(8.dp))
         }
+        Text(label)
     }
 }
 
@@ -522,7 +547,7 @@ internal fun PressField(
         alpha = alpha ?: fieldAlpha(kind, enabled),
         modifier = Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            .disabledStateTitle(enabled, disabledTitle),
         trailing = trailing,
     ) {
         if (value.isEmpty()) {
@@ -1087,7 +1112,7 @@ fun <T> RadioOptions(
             color = look.labelColor,
         )
         Row(
-            Modifier.fillMaxWidth().alpha(look.rowAlpha).semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            Modifier.fillMaxWidth().alpha(look.rowAlpha).disabledStateTitle(enabled, disabledTitle),
             Arrangement.spacedBy(style.optionGap),
             Alignment.CenterVertically,
         ) {

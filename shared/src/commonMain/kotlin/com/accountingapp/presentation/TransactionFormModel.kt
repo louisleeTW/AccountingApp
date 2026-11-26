@@ -151,6 +151,9 @@ object LineItemTexts {
     const val RECEIPT_DISCOUNT_SUBJECT = "整單折扣"
 
     fun amountBelowMinimum(minimum: String) = "金額須至少為 $minimum，請調整明細項目或整單折扣。"
+
+    /** The title of the item at [position] (1 is the first): `明細項目 1` (frames 76:634, 124:115). */
+    fun itemTitle(position: Int) = "明細項目 $position"
 }
 
 /** The texts of the store field and of 從過去品項帶入 in the record form (收支紀錄-新增編輯.md `表單`, `儲存`). */

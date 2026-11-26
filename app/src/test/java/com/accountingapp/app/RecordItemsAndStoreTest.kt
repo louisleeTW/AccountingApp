@@ -1,5 +1,6 @@
 package com.accountingapp.app
 
+import com.accountingapp.app.theme.TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA
 import com.accountingapp.presentation.FieldLook
 import com.accountingapp.presentation.LineItemView
 import com.accountingapp.presentation.PastItemRow
@@ -20,15 +21,6 @@ class RecordItemsAndStoreTest {
     )
 
     private fun row(checked: Boolean, enabled: Boolean = true) = PastItemRow("k", "鮮奶", "NT$ 89", checked, enabled, disabledTitle = null)
-
-    // --- the title of an item ---
-
-    @Test
-    fun theTitleOfAnItemIsItsPositionAfterTheWords明細項目() {
-        assertEquals("明細項目 1", lineItemTitle(1))
-        assertEquals("明細項目 2", lineItemTitle(2))
-        assertEquals("明細項目 100", lineItemTitle(100))
-    }
 
     // --- the messages under the quantity and the discount ---
 
@@ -60,6 +52,15 @@ class RecordItemsAndStoreTest {
         assertEquals(StoreSort.DEFAULT, pickerShownSort(picker(StoreSort.DEFAULT), choosing = StoreSort.DISTANCE))
     }
 
+    @Test
+    fun theStoreListAndTheSheetShowTheSameOptionForTheSameStateOfTheSort() {
+        // One rule for both: the chosen option shows only while the position is requested (loading, sort off).
+        assertEquals(StoreSort.DISTANCE, shownSort(loading = true, sortEnabled = false, sort = StoreSort.DEFAULT, choosing = StoreSort.DISTANCE))
+        assertEquals(StoreSort.DEFAULT, shownSort(loading = true, sortEnabled = true, sort = StoreSort.DEFAULT, choosing = StoreSort.DISTANCE))
+        assertEquals(StoreSort.DEFAULT, shownSort(loading = false, sortEnabled = false, sort = StoreSort.DEFAULT, choosing = StoreSort.DISTANCE))
+        assertEquals(StoreSort.DISTANCE, shownSort(loading = true, sortEnabled = false, sort = StoreSort.DISTANCE, choosing = null))
+    }
+
     // --- the store field ---
 
     @Test
@@ -88,8 +89,8 @@ class RecordItemsAndStoreTest {
 
     @Test
     fun aPillButtonThatCannotBePressedIsDrawnAt038() {
-        assertEquals(0.38f, PILL_BUTTON_DISABLED_ALPHA)
-        assertEquals(PILL_BUTTON_DISABLED_ALPHA, pillButtonAlpha(enabled = false))
+        assertEquals(0.38f, TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA)
+        assertEquals(TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA, pillButtonAlpha(enabled = false))
         assertEquals(1f, pillButtonAlpha(enabled = true))
     }
 

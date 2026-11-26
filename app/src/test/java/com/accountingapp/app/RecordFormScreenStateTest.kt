@@ -30,7 +30,12 @@ import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.StoreFormTexts
 import com.accountingapp.presentation.StoreSort
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,13 +130,23 @@ class RecordFormScreenStateTest {
         return m
     }
 
+    /** An open form together with its screen state, which already shows the form. [show] gets the messages of the add store dialog. */
+    private fun openedScreen(
+        source: LocationSource = located,
+        account: Account = checking,
+        show: (String, Boolean) -> Unit = { _, _ -> },
+    ): Pair<RecordFormModel, RecordFormScreenState> {
+        val m = opened(source, account)
+        val screen = RecordFormScreenState(show)
+        screen.publish(m)
+        return m to screen
+    }
+
     // --- the line items ---
 
     @Test
     fun theFieldsOfAnItemDrawTheNewTextAfterEachEdit() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         val drawn = mutableListOf<String>()
 
         withComposition(draw = { screen.view?.lineItems?.firstOrNull()?.let { drawn += "${it.name}|${it.unitPrice}|${it.quantity}|${it.discount}" } }) { nextFrame ->
@@ -152,9 +167,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theSubtotalAndTheMessageOfAnItemDrawAgainAfterAnEditThatChangesThem() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         val drawn = mutableListOf<String>()
 
         withComposition(draw = { screen.view?.lineItems?.firstOrNull()?.let { drawn += "${it.subtotalText}|${it.quantityError}" } }) { nextFrame ->
@@ -173,9 +186,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun twoItemsWithAReceiptDiscountDrawTheDisabledAmountUsd3000WithItsTitle() {
-        val m = opened(account = usd)
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen(account = usd)
         val drawn = mutableListOf<String>()
 
         withComposition(
@@ -199,9 +210,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theAddButtonAndTheTitleDrawAgainAt100ItemsAndAfterADelete() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         val drawn = mutableListOf<String>()
 
         withComposition(draw = { screen.view?.let { drawn += "${it.addLineItemEnabled}|${it.addLineItemDisabledTitle}" } }) { nextFrame ->
@@ -218,9 +227,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theSwitchToTransferDrawsTheDialogAndItsCancelAndConfirmDrawTheForm() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.edit(m) { addLineItem() }
         val drawn = mutableListOf<String>()
 
@@ -247,9 +254,7 @@ class RecordFormScreenStateTest {
     fun theStorePickerDrawsItsRowsAndAChosenStoreDrawsItsNameInTheField() {
         store("全聯福利中心")
         store("星巴克 松仁門市")
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         val drawn = mutableListOf<String>()
 
         withComposition(
@@ -271,9 +276,7 @@ class RecordFormScreenStateTest {
     @Test
     fun cancelInTheStorePickerClosesItAndKeepsTheStore() {
         store("全聯福利中心")
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
 
         assertTrue(screen.openStorePicker(m))
         assertTrue(screen.cancelStorePicker(m))
@@ -287,9 +290,7 @@ class RecordFormScreenStateTest {
     fun theDistanceOrderDrawsTheWaitAndThenTheRowsWithTheirDistances() {
         store("乙遠店", GeoPoint(25.10, 121.5))
         store("甲近店", GeoPoint(25.001, 121.5))
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         val drawn = mutableListOf<String>()
 
@@ -319,9 +320,7 @@ class RecordFormScreenStateTest {
     @Test
     fun aDeniedPermissionDrawsTheMessageInTheSheetAndGoesBackToTheDefaultOption() {
         store("全聯福利中心", GeoPoint(25.0, 121.5))
-        val m = opened(source = denied)
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen(source = denied)
         screen.openStorePicker(m)
         val drawn = mutableListOf<String>()
 
@@ -342,9 +341,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theSheetOfAFormWithoutStoresDrawsTheEmptyText() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
 
         screen.openStorePicker(m)
 
@@ -354,9 +351,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theAddStoreDialogDrawsEachEditAndItsSaveSelectsTheNewStoreAndClosesBothDialogs() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         val drawn = mutableListOf<String>()
 
@@ -380,9 +375,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun cancelInTheAddStoreDialogDrawsTheSheetAgain() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
@@ -396,9 +389,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theLocationOfTheAddStoreDialogDrawsTheWaitAndThenTheResult() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.openAddStore(m)
         val drawn = mutableListOf<String>()
@@ -418,9 +409,7 @@ class RecordFormScreenStateTest {
     @Test
     fun aFailedSaveOfTheAddStoreDialogShowsItsMessageOnceAndTheDialogStaysOpen() {
         val shown = mutableListOf<Pair<String, Boolean>>()
-        val m = opened()
-        val screen = RecordFormScreenState { text, isError -> shown += text to isError }
-        screen.publish(m)
+        val (m, screen) = openedScreen(show = { text, isError -> shown += text to isError })
         screen.openStorePicker(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
@@ -438,9 +427,7 @@ class RecordFormScreenStateTest {
     @Test
     fun theSameFailureOfASecondSaveShowsAgain() {
         val shown = mutableListOf<String>()
-        val m = opened()
-        val screen = RecordFormScreenState { text, _ -> shown += text }
-        screen.publish(m)
+        val (m, screen) = openedScreen(show = { text, _ -> shown += text })
         screen.openStorePicker(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
@@ -455,9 +442,7 @@ class RecordFormScreenStateTest {
     @Test
     fun aSuccessfulSaveOfTheAddStoreDialogShowsNoMessage() {
         val shown = mutableListOf<String>()
-        val m = opened()
-        val screen = RecordFormScreenState { text, _ -> shown += text }
-        screen.publish(m)
+        val (m, screen) = openedScreen(show = { text, _ -> shown += text })
         screen.openStorePicker(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
@@ -470,9 +455,7 @@ class RecordFormScreenStateTest {
     @Test
     fun aNewAddStoreDialogShowsItsFirstMessageEvenWhenItEqualsTheLastOneOfTheDialogBefore() {
         val shown = mutableListOf<String>()
-        val m = opened()
-        val screen = RecordFormScreenState { text, _ -> shown += text }
-        screen.publish(m)
+        val (m, screen) = openedScreen(show = { text, _ -> shown += text })
         screen.openStorePicker(m)
         storeRepo.failWrites = true
         screen.openAddStore(m)
@@ -492,9 +475,7 @@ class RecordFormScreenStateTest {
     @Test
     fun theClearIconDrawsTheFieldWithoutTheStoreAndKeepsTheItems() {
         val s = store("全聯福利中心")
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.tapStore(m, s.id)
         screen.edit(m) { addLineItem() }
@@ -514,9 +495,7 @@ class RecordFormScreenStateTest {
         val s = store("全聯福利中心")
         record(s, CalendarDate(2026, 11, 1), "鮮奶" to 89, "雞蛋" to 62)
         record(s, CalendarDate(2026, 11, 5), "吐司" to 45)
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.tapStore(m, s.id)
         return m to screen
@@ -585,9 +564,7 @@ class RecordFormScreenStateTest {
     fun aFailedReadDrawsTheMessageWithItsRetryAndTheRetryDrawsTheWaitAndThenTheRows() {
         val s = store("全聯福利中心")
         record(s, CalendarDate(2026, 11, 1), "鮮奶" to 89)
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.tapStore(m, s.id)
         transactionRepo.failItemsRead = true
@@ -621,9 +598,7 @@ class RecordFormScreenStateTest {
     @Test
     fun aStoreWithNoPastItemsDrawsTheEmptyText() {
         val s = store("全聯福利中心")
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.tapStore(m, s.id)
 
@@ -638,9 +613,7 @@ class RecordFormScreenStateTest {
     fun theRowsAtTheLimitAreOffWithTheTitleOfTheSheet() {
         val s = store("全聯福利中心")
         record(s, CalendarDate(2026, 11, 1), "甲" to 10, "乙" to 20)
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.tapStore(m, s.id)
         repeat(99) { screen.edit(m) { addLineItem() } }
@@ -656,9 +629,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theAddStoreDialogShowsTheSaveBeforeTheWriteRunsAndNothingAfterTheDialogClosed() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.openStorePicker(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
@@ -698,9 +669,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun theTapOnTheStoreAndOnThePastItemsDoNothingWhileTheFormTakesNoInput() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         screen.edit(m) { addLineItem() }
         screen.edit(m) { setType(TransactionType.TRANSFER) } // the dialog opens: the form takes no input behind it
 
@@ -712,9 +681,7 @@ class RecordFormScreenStateTest {
 
     @Test
     fun aStateThatDidNotChangeDrawsNothingNew() {
-        val m = opened()
-        val screen = RecordFormScreenState()
-        screen.publish(m)
+        val (m, screen) = openedScreen()
         val drawn = mutableListOf<String>()
 
         withComposition(draw = { drawn += screen.view?.form?.note.orEmpty() }) { nextFrame ->
@@ -723,5 +690,184 @@ class RecordFormScreenStateTest {
         }
 
         assertEquals(1, drawn.size)
+    }
+
+    // --- the handlers that the sheets and the add store dialog send (the composable only passes them on) ---
+
+    /** Gives a position only when [position] completes, and counts the requests. */
+    private class GatedLocation : LocationSource {
+        val position = CompletableDeferred<GeoPoint?>()
+        var requests = 0
+
+        override suspend fun permissionGranted() = true
+
+        override suspend fun positionOrNull(): GeoPoint? {
+            requests++
+            return position.await()
+        }
+    }
+
+    /** The actions of the form on [screen]; the coroutines of the handlers start at once, on this thread. */
+    private fun sheetsOf(screen: RecordFormScreenState, runner: BlockingRunner = direct) =
+        RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner, io = EmptyCoroutineContext)
+
+    @Test
+    fun theSortHandlerDrawsTheWaitAtOnceAndTheRowsWhenThePositionComesAndAnotherTapWhileItWaitsStartsNothing() {
+        store("乙遠店", GeoPoint(25.10, 121.5))
+        store("甲近店", GeoPoint(25.001, 121.5))
+        val gated = GatedLocation()
+        val (m, screen) = openedScreen(source = gated)
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+        val handlers = sheets.pickerHandlers(m)
+
+        handlers.onSort(StoreSort.DISTANCE)
+        handlers.onSort(StoreSort.DISTANCE)
+
+        assertEquals(StoreSort.DISTANCE, pickerShownSort(screen.picker!!, screen.choosing))
+        assertTrue(screen.picker!!.loading)
+        assertFalse(screen.picker!!.sortEnabled)
+        assertEquals(1, gated.requests)
+        gated.position.complete(GeoPoint(25.0, 121.5))
+        assertNull(screen.choosing)
+        assertFalse(screen.picker!!.loading)
+        assertEquals(listOf("甲近店", "乙遠店"), screen.picker!!.rows.map { it.name })
+    }
+
+    @Test
+    fun theSortHandlerOfADeniedPermissionDrawsTheMessageAndTheDefaultOption() {
+        store("全聯福利中心", GeoPoint(25.0, 121.5))
+        val (m, screen) = openedScreen(source = denied)
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+
+        sheets.pickerHandlers(m).onSort(StoreSort.DISTANCE)
+
+        assertEquals(StoreSort.DEFAULT, pickerShownSort(screen.picker!!, screen.choosing))
+        assertEquals(LocationMessages.PERMISSION_DENIED, screen.picker!!.message?.text)
+        assertNull(screen.choosing)
+    }
+
+    @Test
+    fun thePickHandlerChoosesTheStoreAndClosesTheSheetAndTheCancelHandlerClosesItWithoutAStore() {
+        val s = store("全聯福利中心")
+        val (m, screen) = openedScreen()
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+        sheets.pickerHandlers(m).onCancel()
+        assertNull(screen.picker)
+        assertNull(screen.view!!.storeName)
+
+        screen.openStorePicker(m)
+        sheets.pickerHandlers(m).onPick(s.id)
+
+        assertNull(screen.picker)
+        assertEquals("全聯福利中心", screen.view!!.storeName)
+    }
+
+    @Test
+    fun theAddHandlerOfTheSheetOpensTheAddStoreDialogAndItsCancelHandlerShowsTheSheetAgain() {
+        val (m, screen) = openedScreen()
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+
+        sheets.pickerHandlers(m).onAdd()
+        assertNotNull(screen.addStore)
+        sheets.addStoreHandlers(m).onCancel()
+
+        assertNull(screen.addStore)
+        assertNotNull(screen.picker)
+    }
+
+    @Test
+    fun theHandlersOfTheAddStoreDialogEditTheFieldsAndTheSaveHandlerSelectsTheNewStore() {
+        val (m, screen) = openedScreen()
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+        screen.openAddStore(m)
+        val handlers = sheets.addStoreHandlers(m)
+
+        handlers.onName("新店")
+        handlers.onNote("近捷運")
+        assertEquals("新店|近捷運", "${screen.addStore!!.name}|${screen.addStore!!.note}")
+        handlers.onSave()
+
+        assertNull(screen.addStore)
+        assertNull(screen.picker)
+        assertEquals("新店", screen.view!!.storeName)
+        assertEquals(listOf("新店"), storeService.list().map { it.store.name })
+    }
+
+    @Test
+    fun theSaveHandlerOfAFailedWriteKeepsTheDialogOpenWithItsInputAndShowsTheMessageOnce() {
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val (m, screen) = openedScreen(show = { text, isError -> shown += text to isError })
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+        screen.openAddStore(m)
+        val handlers = sheets.addStoreHandlers(m)
+        handlers.onName("新店")
+        storeRepo.failWrites = true
+
+        handlers.onSave()
+
+        assertEquals(listOf(StoreFormTexts.ADD_FAILED to true), shown)
+        assertEquals("新店", screen.addStore!!.name)
+    }
+
+    @Test
+    fun theLocateHandlerDrawsTheWaitAtOnceAndTheResultAfterItAndAClearHandlerRemovesIt() {
+        val gated = GatedLocation()
+        val (m, screen) = openedScreen(source = gated)
+        val sheets = sheetsOf(screen)
+        screen.openStorePicker(m)
+        screen.openAddStore(m)
+        val handlers = sheets.addStoreHandlers(m)
+
+        handlers.onLocate()
+        handlers.onLocate()
+
+        assertTrue(screen.addStore!!.locating)
+        assertEquals(1, gated.requests)
+        gated.position.complete(GeoPoint(25.0, 121.5))
+        assertFalse(screen.addStore!!.locating)
+        assertEquals("已設定", screen.addStore!!.locationText)
+        handlers.onClearLocation()
+        assertEquals("未設定", screen.addStore!!.locationText)
+    }
+
+    @Test
+    fun theOpenHandlerOfThePastItemsReadsTheRowsAndTheRetryHandlerReadsAgainAfterAFailure() {
+        val (m, screen) = withPastItems()
+        val sheets = sheetsOf(screen)
+        transactionRepo.failItemsRead = true
+
+        sheets.openPastItems(m)
+        assertEquals("查詢失敗，請重新操作。", screen.pastItems!!.failedMessage)
+        transactionRepo.failItemsRead = false
+        sheets.pastItemsHandlers(m).onRetry()
+
+        assertNull(screen.pastItems!!.failedMessage)
+        assertEquals(listOf("吐司", "雞蛋", "鮮奶"), screen.pastItems!!.rows.map { it.name })
+    }
+
+    @Test
+    fun theHandlersOfThePastItemsCheckARowBringItInAndCancelWithoutBringingAnything() {
+        val (m, screen) = withPastItems()
+        val sheets = sheetsOf(screen)
+        sheets.openPastItems(m)
+        val handlers = sheets.pastItemsHandlers(m)
+
+        handlers.onCancel()
+        assertNull(screen.pastItems)
+        assertEquals(emptyList(), screen.view!!.lineItems)
+
+        sheets.openPastItems(m)
+        handlers.onToggle(screen.pastItems!!.rows.first { it.name == "鮮奶" }.key)
+        assertTrue(screen.pastItems!!.canBringIn)
+        handlers.onBringIn()
+
+        assertNull(screen.pastItems)
+        assertEquals(listOf("鮮奶"), screen.view!!.lineItems.map { it.name })
     }
 }

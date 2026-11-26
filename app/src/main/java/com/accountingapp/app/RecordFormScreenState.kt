@@ -1,0 +1,192 @@
+package com.accountingapp.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.accountingapp.presentation.PastItemsState
+import com.accountingapp.presentation.RecordFormModel
+import com.accountingapp.presentation.RecordFormView
+import com.accountingapp.presentation.StoreFormModel
+import com.accountingapp.presentation.StoreFormState
+import com.accountingapp.presentation.StorePickerState
+import com.accountingapp.presentation.StoreSort
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+
+/**
+ * What the record form screen draws: the form, the open dialogs, and the add store dialog, each an immutable value that a model hands
+ * out. [publish] puts every new value here after each call of a model, so each edit changes a Compose state that the body reads
+ * (a state that is the same value draws nothing new). [choosing] is the sort option that the user picked and whose position is still
+ * requested.
+ *
+ * The steps "call the model, then show its state" are functions of this class, so a test runs the same steps as the screen. A message
+ * of the add store dialog goes to [show] once.
+ */
+internal class RecordFormScreenState(private val show: (String, Boolean) -> Unit = { _, _ -> }) {
+    private val addStoreMessages = MessageRelay(show)
+
+    var view by mutableStateOf<RecordFormView?>(null)
+        private set
+    var picker by mutableStateOf<StorePickerState?>(null)
+        private set
+    var pastItems by mutableStateOf<PastItemsState?>(null)
+        private set
+    var addStore by mutableStateOf<StoreFormState?>(null)
+        private set
+    var choosing by mutableStateOf<StoreSort?>(null)
+
+    /** Takes a new value of everything that the model shows. A new add store dialog counts its messages from 1 again. */
+    fun publish(model: RecordFormModel?) {
+        view = model?.view()
+        picker = model?.storePicker?.state
+        pastItems = model?.pastItems?.state
+        val add = model?.storePicker?.addForm?.state
+        if (addStore == null && add != null) addStoreMessages.reset()
+        addStore = add
+        addStoreMessages.offer(add?.message)
+    }
+
+    /** One edit of the form: the model changes, then its new state goes to the screen. */
+    fun edit(model: RecordFormModel, edit: RecordFormModel.() -> Unit) {
+        model.edit()
+        publish(model)
+    }
+
+    // --- 選擇商店 ---
+
+    fun openStorePicker(model: RecordFormModel): Boolean {
+        val opened = model.openStorePicker() != null
+        publish(model)
+        return opened
+    }
+
+    /** The choice of a sort option: false when nothing starts, else the sheet shows the wait of the distance order. */
+    fun beginSort(model: RecordFormModel, sort: StoreSort): Boolean {
+        val picker = model.storePicker ?: return false
+        if (!picker.beginSort(sort)) return false
+        choosing = sort
+        publish(model)
+        return true
+    }
+
+    /** The request that [beginSort] started; the result runs in [context] and its state shows after it. */
+    suspend fun completeSort(model: RecordFormModel, context: CoroutineContext = EmptyCoroutineContext) {
+        val picker = model.storePicker ?: return
+        try {
+            withContext(context) { picker.completeSort() }
+        } finally {
+            choosing = null
+            publish(model)
+        }
+    }
+
+    fun tapStore(model: RecordFormModel, id: String): Boolean {
+        val chosen = model.storePicker?.tapStore(id) ?: false
+        publish(model)
+        return chosen
+    }
+
+    fun cancelStorePicker(model: RecordFormModel): Boolean {
+        val closed = model.storePicker?.cancel() ?: false
+        publish(model)
+        return closed
+    }
+
+    // --- 新增商店 ---
+
+    fun openAddStore(model: RecordFormModel): Boolean {
+        val opened = model.storePicker?.tapAddStore() != null
+        publish(model)
+        return opened
+    }
+
+    /** One edit of the open add store dialog. */
+    fun editAddStore(model: RecordFormModel, edit: StoreFormModel.() -> Unit) {
+        model.storePicker?.addForm?.edit()
+        publish(model)
+    }
+
+    /** The tap on 使用目前位置: false when nothing starts, else the dialog shows the wait. */
+    fun beginLocate(model: RecordFormModel): Boolean {
+        val form = model.storePicker?.addForm ?: return false
+        if (!form.beginLocate()) return false
+        publish(model)
+        return true
+    }
+
+    /** The request of the position that [beginLocate] started; the result runs in [context] and its state shows after it. */
+    suspend fun locate(model: RecordFormModel, context: CoroutineContext = EmptyCoroutineContext) {
+        val form = model.storePicker?.addForm ?: return
+        try {
+            withContext(context) { form.locate() }
+        } finally {
+            publish(model)
+        }
+    }
+
+    fun cancelAddStore(model: RecordFormModel): Boolean {
+        val closed = model.storePicker?.cancelAddStore() ?: false
+        publish(model)
+        return closed
+    }
+
+    /**
+     * The tap on 儲存 of the add dialog: the dialog shows the save, [runner] saves (off the main thread), then the screen shows the
+     * result: a saved store is chosen and both dialogs close; a failure keeps the dialog open with its message.
+     */
+    suspend fun saveNewStore(model: RecordFormModel, runner: BlockingRunner) {
+        val picker = model.storePicker ?: return
+        if (!picker.beginSaveNewStore()) return
+        publish(model)
+        try {
+            runner.run { picker.saveNewStore() }
+        } finally {
+            publish(model)
+        }
+    }
+
+    // --- 從過去品項帶入 ---
+
+    fun openPastItems(model: RecordFormModel): Boolean {
+        val opened = model.openPastItems() != null
+        publish(model)
+        return opened
+    }
+
+    /** Reads the items of the open sheet through [runner] (off the main thread); the sheet shows the wait before and the rows after. */
+    suspend fun loadPastItems(model: RecordFormModel, runner: BlockingRunner) {
+        val items = model.pastItems ?: return
+        if (!items.needsLoad) return
+        try {
+            runner.run { items.load() }
+        } finally {
+            publish(model)
+        }
+    }
+
+    /** The tap on 重試: false when the read did not fail, else the sheet shows the wait and the caller reads again. */
+    fun retryPastItems(model: RecordFormModel): Boolean {
+        val retried = model.pastItems?.tapRetry() ?: false
+        publish(model)
+        return retried
+    }
+
+    fun togglePastItem(model: RecordFormModel, key: String): Boolean {
+        val changed = model.pastItems?.toggle(key) ?: false
+        publish(model)
+        return changed
+    }
+
+    fun bringInPastItems(model: RecordFormModel): Boolean {
+        val closed = model.pastItems?.bringIn() ?: false
+        publish(model)
+        return closed
+    }
+
+    fun cancelPastItems(model: RecordFormModel): Boolean {
+        val closed = model.pastItems?.cancel() ?: false
+        publish(model)
+        return closed
+    }
+}

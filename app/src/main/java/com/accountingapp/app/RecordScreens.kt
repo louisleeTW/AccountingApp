@@ -88,7 +88,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.accountingapp.presentation.StoreOptionsRead
-import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,9 +125,10 @@ import androidx.compose.foundation.layout.heightIn
  * The add and edit form of a record. Every decision (options, hints, messages, the save and delete scenarios, the
  * dialogs) comes from [RecordFormModel]; this code draws its state and sends the taps to it.
  *
- * The model is a plain object that Compose cannot observe. After every change of it the screen takes a new immutable
- * [RecordFormView] into [view] (a `mutableStateOf`); the composables get that value, so Compose compares it and
- * redraws what changed: the fields, the banner, the recurring mark, the bottom sheets' options, and both dialogs.
+ * The model is a plain object that Compose cannot observe. After every change of it the screen calls
+ * [RecordFormScreenState.publish], which takes a new immutable [RecordFormView] and the states of the two sheets and the add
+ * store dialog into `mutableStateOf` values; the composables get those values, so Compose compares them and redraws what
+ * changed: the fields, the banner, the recurring mark, the bottom sheets' options, and the dialogs.
  *
  * [onDone] leaves the form with an optional message; [onLink] leaves it for the page of a link.
  */
@@ -151,6 +151,8 @@ fun TransactionFormScreen(
             override suspend fun <T> run(block: () -> T): T = app.db { block() }
         }
     }
+
+    val sheets = remember { RecordFormSheetActions(screen, scope, runner) }
 
     fun changed() = screen.publish(model)
 
@@ -323,9 +325,7 @@ fun TransactionFormScreen(
                         screen.openStorePicker(m)
                     },
                     onRetryStores = { retryStores(m) },
-                    onOpenPastItems = {
-                        if (screen.openPastItems(m)) scope.launch { screen.loadPastItems(m, runner) }
-                    },
+                    onOpenPastItems = { sheets.openPastItems(m) },
                 )
                 FormButtonRow(
                     onCancel = ::cancel,
@@ -381,44 +381,10 @@ fun TransactionFormScreen(
             )
         }
         screen.picker?.let { picker ->
-            StorePickerSheet(
-                picker,
-                shownSort = pickerShownSort(picker, screen.choosing),
-                handlers = StorePickerHandlers(
-                    onSort = { sort ->
-                        // The position is requested here; the permission question needs the main thread of its own.
-                        if (screen.beginSort(m, sort)) scope.launch { screen.completeSort(m, Dispatchers.IO) }
-                    },
-                    onPick = { id -> screen.tapStore(m, id) },
-                    onAdd = { screen.openAddStore(m) },
-                    onCancel = { screen.cancelStorePicker(m) },
-                ),
-            )
-            screen.addStore?.let { addState ->
-                StoreFormDialog(
-                    state = addState,
-                    handlers = StoreFormHandlers(
-                        onName = { screen.editAddStore(m) { setName(it) } },
-                        onNote = { screen.editAddStore(m) { setNote(it) } },
-                        onLocate = { scope.launch { if (screen.beginLocate(m)) screen.locate(m, Dispatchers.IO) } },
-                        onClearLocation = { screen.editAddStore(m) { clearLocation() } },
-                        onCancel = { screen.cancelAddStore(m) },
-                        onSave = { scope.launch { screen.saveNewStore(m, runner) } },
-                    ),
-                )
-            }
+            StorePickerSheet(picker, shownSort = pickerShownSort(picker, screen.choosing), handlers = sheets.pickerHandlers(m))
+            screen.addStore?.let { addState -> StoreFormDialog(state = addState, handlers = sheets.addStoreHandlers(m)) }
         }
-        screen.pastItems?.let { items ->
-            PastItemsSheet(
-                items,
-                PastItemsHandlers(
-                    onToggle = { key -> screen.togglePastItem(m, key) },
-                    onRetry = { if (screen.retryPastItems(m)) scope.launch { screen.loadPastItems(m, runner) } },
-                    onBringIn = { screen.bringInPastItems(m) },
-                    onCancel = { screen.cancelPastItems(m) },
-                ),
-            )
-        }
+        screen.pastItems?.let { items -> PastItemsSheet(items, sheets.pastItemsHandlers(m)) }
     }
 }
 

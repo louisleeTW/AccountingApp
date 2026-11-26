@@ -25,23 +25,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -54,8 +49,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.pickFieldSpinner
 import com.accountingapp.app.theme.tealFinanceFieldIconColor
-import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
-import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.presentation.FieldLook
@@ -64,26 +57,12 @@ import com.accountingapp.presentation.LineItemView
 import com.accountingapp.presentation.PastItemRow
 import com.accountingapp.presentation.PastItemsState
 import com.accountingapp.presentation.PastItemsTexts
-import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.RecordFormView
-import com.accountingapp.presentation.StoreFormModel
-import com.accountingapp.presentation.StoreFormState
 import com.accountingapp.presentation.StorePickerState
 import com.accountingapp.presentation.StorePickerTexts
 import com.accountingapp.presentation.StoreSort
-import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.coroutines.EmptyCoroutineContext
 
 // --- the values that the frames give and that a test asserts ---
-
-/** The opacity of a pill button, a row of the past items, and the sort of the sheet while they cannot be used (frames 78:424, 78:1010, 124:115). */
-internal const val PILL_BUTTON_DISABLED_ALPHA = 0.38f
-
-internal fun pillButtonAlpha(enabled: Boolean): Float = if (enabled) 1f else PILL_BUTTON_DISABLED_ALPHA
-
-/** The title of the line item at [position] (1 is the first): `明細項目 1` (frames 76:634, 124:115). */
-internal fun lineItemTitle(position: Int): String = "明細項目 $position"
 
 /**
  * The messages under the row with 數量 and 折扣 (frame 77:294): the quantity message first, then the discount message. The two fields
@@ -96,7 +75,7 @@ internal fun quantityDiscountMessages(item: LineItemView): List<String> = listOf
  * sort, and the sort already shows the option that the user picked (frame 78:479); a failed request gives the old option back.
  */
 internal fun pickerShownSort(state: StorePickerState, choosing: StoreSort?): StoreSort =
-    if (state.loading && !state.sortEnabled && choosing != null) choosing else state.sort
+    shownSort(state.loading, state.sortEnabled, state.sort, choosing)
 
 /** The opacity of the store field: dimmed to 0.6 while its options load (frame 77:711); a failed read draws it in full (frame 77:787). */
 internal fun storeFieldAlpha(look: FieldLook): Float = if (look == FieldLook.Loading) 0.6f else 1f
@@ -116,190 +95,11 @@ internal data class PastItemRowLook(val nameMedium: Boolean, val nameAccent: Boo
 
 internal fun pastItemRowLook(row: PastItemRow) = PastItemRowLook(nameMedium = row.checked, nameAccent = row.checked, alpha = pillButtonAlpha(row.enabled))
 
-// --- what the screen draws, and the steps that change it ---
-
-/**
- * What the record form screen draws: the form, the open dialogs, and the add store dialog, each an immutable value that a model hands
- * out. [publish] puts every new value here after each call of a model, so each edit changes a Compose state that the body reads
- * (a state that is the same value draws nothing new). [choosing] is the sort option that the user picked and whose position is still
- * requested.
- *
- * The steps "call the model, then show its state" are functions of this class, so a test runs the same steps as the screen. A message
- * of the add store dialog goes to [show] once.
- */
-internal class RecordFormScreenState(private val show: (String, Boolean) -> Unit = { _, _ -> }) {
-    private val addStoreMessages = MessageRelay(show)
-
-    var view by mutableStateOf<RecordFormView?>(null)
-        private set
-    var picker by mutableStateOf<StorePickerState?>(null)
-        private set
-    var pastItems by mutableStateOf<PastItemsState?>(null)
-        private set
-    var addStore by mutableStateOf<StoreFormState?>(null)
-        private set
-    var choosing by mutableStateOf<StoreSort?>(null)
-
-    /** Takes a new value of everything that the model shows. A new add store dialog counts its messages from 1 again. */
-    fun publish(model: RecordFormModel?) {
-        view = model?.view()
-        picker = model?.storePicker?.state
-        pastItems = model?.pastItems?.state
-        val add = model?.storePicker?.addForm?.state
-        if (addStore == null && add != null) addStoreMessages.reset()
-        addStore = add
-        addStoreMessages.offer(add?.message)
-    }
-
-    /** One edit of the form: the model changes, then its new state goes to the screen. */
-    fun edit(model: RecordFormModel, edit: RecordFormModel.() -> Unit) {
-        model.edit()
-        publish(model)
-    }
-
-    // --- 選擇商店 ---
-
-    fun openStorePicker(model: RecordFormModel): Boolean {
-        val opened = model.openStorePicker() != null
-        publish(model)
-        return opened
-    }
-
-    /** The choice of a sort option: false when nothing starts, else the sheet shows the wait of the distance order. */
-    fun beginSort(model: RecordFormModel, sort: StoreSort): Boolean {
-        val picker = model.storePicker ?: return false
-        if (!picker.beginSort(sort)) return false
-        choosing = sort
-        publish(model)
-        return true
-    }
-
-    /** The request that [beginSort] started; the result runs in [context] and its state shows after it. */
-    suspend fun completeSort(model: RecordFormModel, context: CoroutineContext = EmptyCoroutineContext) {
-        val picker = model.storePicker ?: return
-        try {
-            withContext(context) { picker.completeSort() }
-        } finally {
-            choosing = null
-            publish(model)
-        }
-    }
-
-    fun tapStore(model: RecordFormModel, id: String): Boolean {
-        val chosen = model.storePicker?.tapStore(id) ?: false
-        publish(model)
-        return chosen
-    }
-
-    fun cancelStorePicker(model: RecordFormModel): Boolean {
-        val closed = model.storePicker?.cancel() ?: false
-        publish(model)
-        return closed
-    }
-
-    // --- 新增商店 ---
-
-    fun openAddStore(model: RecordFormModel): Boolean {
-        val opened = model.storePicker?.tapAddStore() != null
-        publish(model)
-        return opened
-    }
-
-    /** One edit of the open add store dialog. */
-    fun editAddStore(model: RecordFormModel, edit: StoreFormModel.() -> Unit) {
-        model.storePicker?.addForm?.edit()
-        publish(model)
-    }
-
-    /** The tap on 使用目前位置: false when nothing starts, else the dialog shows the wait. */
-    fun beginLocate(model: RecordFormModel): Boolean {
-        val form = model.storePicker?.addForm ?: return false
-        if (!form.beginLocate()) return false
-        publish(model)
-        return true
-    }
-
-    /** The request of the position that [beginLocate] started; the result runs in [context] and its state shows after it. */
-    suspend fun locate(model: RecordFormModel, context: CoroutineContext = EmptyCoroutineContext) {
-        val form = model.storePicker?.addForm ?: return
-        try {
-            withContext(context) { form.locate() }
-        } finally {
-            publish(model)
-        }
-    }
-
-    fun cancelAddStore(model: RecordFormModel): Boolean {
-        val closed = model.storePicker?.cancelAddStore() ?: false
-        publish(model)
-        return closed
-    }
-
-    /**
-     * The tap on 儲存 of the add dialog: the dialog shows the save, [runner] saves (off the main thread), then the screen shows the
-     * result: a saved store is chosen and both dialogs close; a failure keeps the dialog open with its message.
-     */
-    suspend fun saveNewStore(model: RecordFormModel, runner: BlockingRunner) {
-        val picker = model.storePicker ?: return
-        if (!picker.beginSaveNewStore()) return
-        publish(model)
-        try {
-            runner.run { picker.saveNewStore() }
-        } finally {
-            publish(model)
-        }
-    }
-
-    // --- 從過去品項帶入 ---
-
-    fun openPastItems(model: RecordFormModel): Boolean {
-        val opened = model.openPastItems() != null
-        publish(model)
-        return opened
-    }
-
-    /** Reads the items of the open sheet through [runner] (off the main thread); the sheet shows the wait before and the rows after. */
-    suspend fun loadPastItems(model: RecordFormModel, runner: BlockingRunner) {
-        val items = model.pastItems ?: return
-        if (!items.needsLoad) return
-        try {
-            runner.run { items.load() }
-        } finally {
-            publish(model)
-        }
-    }
-
-    /** The tap on 重試: false when the read did not fail, else the sheet shows the wait and the caller reads again. */
-    fun retryPastItems(model: RecordFormModel): Boolean {
-        val retried = model.pastItems?.tapRetry() ?: false
-        publish(model)
-        return retried
-    }
-
-    fun togglePastItem(model: RecordFormModel, key: String): Boolean {
-        val changed = model.pastItems?.toggle(key) ?: false
-        publish(model)
-        return changed
-    }
-
-    fun bringInPastItems(model: RecordFormModel): Boolean {
-        val closed = model.pastItems?.bringIn() ?: false
-        publish(model)
-        return closed
-    }
-
-    fun cancelPastItems(model: RecordFormModel): Boolean {
-        val closed = model.pastItems?.cancel() ?: false
-        publish(model)
-        return closed
-    }
-}
-
 // --- buttons ---
 
 /**
  * An outlined pill button of the form (從過去品項帶入, 新增明細項目, the buttons of the sheets): 40 high, the label in the accent colour, a
- * 1dp border in the border colour. While [enabled] is false it is dimmed to [PILL_BUTTON_DISABLED_ALPHA] and takes no tap; [disabledTitle] is
+ * 1dp border in the border colour. While [enabled] is false it is dimmed to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA] and takes no tap; [disabledTitle] is
  * then its spoken description (the Title of the specification).
  */
 @Composable
@@ -311,28 +111,16 @@ internal fun PillButton(
     disabledTitle: String? = null,
     icon: ImageVector? = null,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val labelColor = tealFinanceOutlinedButtonLabelColor(scheme)
-    DrawnControlSizes {
-        OutlinedButton(
-            onClick = onClick,
-            modifier = modifier
-                .alpha(pillButtonAlpha(enabled))
-                .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
-            enabled = enabled,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = labelColor, disabledContentColor = labelColor),
-            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(scheme)),
-        ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, Modifier.size(24.dp))
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(label, style = MaterialTheme.typography.labelLarge)
+    OutlinedPill(onClick, enabled = enabled, dimmed = !enabled, modifier = modifier.disabledStateTitle(enabled, disabledTitle)) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
         }
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
-/** The filled pill button of a sheet (帶入): dimmed to [PILL_BUTTON_DISABLED_ALPHA] while it is off. */
+/** The filled pill button of a sheet (帶入): dimmed to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA] while it is off. */
 @Composable
 private fun FilledPillButton(label: String, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -407,12 +195,21 @@ internal class LineItemHandlers(
     val onAdd: () -> Unit,
 )
 
+/**
+ * Draws [content] for each of [items] with its position. The state of what [content] draws (the focus and the cursor of a field)
+ * follows the item by [keyOf], not its position: after an earlier item is deleted, the items after it keep their own state.
+ */
+@Composable
+internal fun <T> ForEachKeyed(items: List<T>, keyOf: (T) -> Any, content: @Composable (index: Int, item: T) -> Unit) {
+    items.forEachIndexed { index, item -> key(keyOf(item)) { content(index, item) } }
+}
+
 /** The items of the form (frames 76:634, 77:184, 77:294) with 新增明細項目 after them. Each item is a card; its fields draw the value of [view]. */
 @Composable
 internal fun LineItemsBlock(view: RecordFormView, handlers: LineItemHandlers) {
-    view.lineItems.forEachIndexed { index, item ->
+    ForEachKeyed(view.lineItems, keyOf = { it.key }) { index, item ->
         LineItemCard(
-            title = lineItemTitle(index + 1),
+            title = LineItemTexts.itemTitle(index + 1),
             item = item,
             currencyCode = view.lineItemCurrencyCode,
             handlers = handlers,
@@ -665,14 +462,13 @@ internal fun PastItemsSheet(state: PastItemsState, handlers: PastItemsHandlers) 
 private fun PastItemRowView(row: PastItemRow, onToggle: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val look = pastItemRowLook(row)
-    val disabledTitle = row.disabledTitle.takeIf { !row.enabled }
     Row(
         Modifier
             .fillMaxWidth()
             .height(TEAL_FINANCE_SHEET_OPTION_HEIGHT)
             .alpha(look.alpha)
             .toggleable(value = row.checked, enabled = row.enabled, role = Role.Checkbox, onValueChange = { onToggle(row.key) })
-            .semantics { if (disabledTitle != null) stateDescription = disabledTitle },
+            .disabledStateTitle(row.enabled, row.disabledTitle),
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {

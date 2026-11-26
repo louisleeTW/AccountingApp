@@ -1,10 +1,5 @@
 package com.accountingapp.app
 
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.BroadcastFrameClock
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
-import androidx.compose.runtime.snapshots.Snapshot
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.store.InMemoryStoreRepository
@@ -16,9 +11,6 @@ import com.accountingapp.presentation.StoreListModel
 import com.accountingapp.presentation.StoreListMemory
 import com.accountingapp.presentation.StoreSort
 import com.accountingapp.presentation.UserMessage
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -127,39 +119,6 @@ class StoreScreenStateTest {
 
     private class Recorder {
         val drawn = mutableListOf<String>()
-    }
-
-    private object NoApplier : AbstractApplier<Unit>(Unit) {
-        override fun insertTopDown(index: Int, instance: Unit) = Unit
-        override fun insertBottomUp(index: Int, instance: Unit) = Unit
-        override fun remove(index: Int, count: Int) = Unit
-        override fun move(from: Int, to: Int, count: Int) = Unit
-        override fun onClear() = Unit
-    }
-
-    /** Runs [body] with a composition that draws [draw] on every composition, through the Compose runtime and its recomposer. */
-    private fun withComposition(draw: () -> Unit, body: suspend (nextFrame: suspend () -> Unit) -> Unit) = runBlocking {
-        val clock = BroadcastFrameClock()
-        val job = Job()
-        val recomposer = Recomposer(coroutineContext + clock + job)
-        val running = launch(clock) { recomposer.runRecomposeAndApplyChanges() }
-        kotlinx.coroutines.yield()
-        val composition = Composition(NoApplier, recomposer)
-        composition.setContent { draw() }
-        var time = 0L
-        val nextFrame: suspend () -> Unit = {
-            Snapshot.sendApplyNotifications()
-            // The recomposer needs the dispatcher between the notification and the frame.
-            kotlinx.coroutines.yield()
-            clock.sendFrame(time++)
-            kotlinx.coroutines.yield()
-        }
-        nextFrame()
-        body(nextFrame)
-        composition.dispose()
-        recomposer.cancel()
-        running.cancelAndJoin()
-        job.cancel()
     }
 
     @Test

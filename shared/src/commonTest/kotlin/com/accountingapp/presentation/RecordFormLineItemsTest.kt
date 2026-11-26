@@ -1234,6 +1234,13 @@ class RecordFormLineItemsTest {
     }
 
     @Test
+    fun theTitleOfAnItemIsItsPositionAfterTheWords明細項目() {
+        assertEquals("明細項目 1", LineItemTexts.itemTitle(1))
+        assertEquals("明細項目 2", LineItemTexts.itemTitle(2))
+        assertEquals("明細項目 100", LineItemTexts.itemTitle(100))
+    }
+
+    @Test
     fun theItemCurrencyCodeIsTheCodeOfTheAccountAndNullBeforeOneIsChosen() {
         val usdForm = form(usd)
         usdForm.item("甲", "1")

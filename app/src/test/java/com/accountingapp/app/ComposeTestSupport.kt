@@ -1,6 +1,7 @@
 package com.accountingapp.app
 
 import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
@@ -25,7 +26,7 @@ private object NoApplier : AbstractApplier<Unit>(Unit) {
  * `nextFrame` function that [body] gets sends the snapshot changes to the recomposer and runs one frame, so a change of a
  * Compose state that [draw] read draws again (a change that left the value equal draws nothing).
  */
-internal fun withComposition(draw: () -> Unit, body: suspend (nextFrame: suspend () -> Unit) -> Unit) = runBlocking {
+internal fun withComposition(draw: @Composable () -> Unit, body: suspend (nextFrame: suspend () -> Unit) -> Unit) = runBlocking {
     val clock = BroadcastFrameClock()
     val job = Job()
     val recomposer = Recomposer(coroutineContext + clock + job)
