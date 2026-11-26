@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -20,7 +21,7 @@ class TransactionServiceTest {
     private val categoryRepo = InMemoryCategoryRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val service = TransactionService(InMemoryTransactionRepository(), accountRepo, categoryRepo)
+    private val service = TransactionService(InMemoryTransactionRepository(), accountRepo, categoryRepo, stores = InMemoryStoreRepository())
 
     private val bank = accounts.create("活存", AccountType.CURRENT, 10_000)
     private val cash = accounts.create("現金", AccountType.CASH, 2_000)

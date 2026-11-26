@@ -1,6 +1,7 @@
 package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
@@ -45,7 +46,7 @@ class PastItemsModelTest {
     }
 
     /** An open add form with the checking account (NT$) and the store of the example chosen. */
-    private fun form(account: com.accountingapp.domain.account.Account = f.checking): RecordFormModel {
+    private fun form(account: Account = f.checking): RecordFormModel {
         val m = f.expenseForm(account, amount = "")
         if (account.currency.isForeign) m.setRate("32")
         m.openStorePicker()!!.tapStore(shop.id)

@@ -11,7 +11,6 @@ import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
-import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.store.PastItem
 import com.accountingapp.domain.store.PastItems
 import com.accountingapp.domain.store.StoreRepository
@@ -28,7 +27,7 @@ class TransactionService(
     private val newId: () -> String = SequentialIds("transaction") { repository.getAll().map { it.id } },
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** The stores that a record can name. */
-    private val stores: StoreRepository = InMemoryStoreRepository(),
+    private val stores: StoreRepository,
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 

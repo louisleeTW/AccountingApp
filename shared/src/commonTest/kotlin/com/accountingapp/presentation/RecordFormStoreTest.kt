@@ -42,7 +42,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** A record repository that can be told to fail the read of the records with their line items. */
-internal class FlakyTransactionRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
+internal class ItemsReadFailingTransactionRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
     var failItemsRead = false
 
     override fun get(id: String): Transaction? = inner.get(id)
@@ -63,7 +63,7 @@ internal class FlakyTransactionRepository(private val inner: TransactionReposito
 internal class RecordStoreFixture {
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
-    val transactionRepo = FlakyTransactionRepository()
+    val transactionRepo = ItemsReadFailingTransactionRepository()
     val storeRepo = FlakyStoreRepository()
     val accounts = AccountService(accountRepo)
     val categories = CategoryService(categoryRepo)
@@ -317,7 +317,7 @@ class RecordFormStoreTest {
         val a = f.store("全聯")
         f.storeRepo.failReads = true
         val m = f.expenseForm()
-        assertTrue(m.needsStoreOptionsRead.not())
+        assertFalse(m.needsStoreOptionsRead)
 
         f.storeRepo.failReads = false
         assertTrue(m.tapRetryStores())
@@ -594,7 +594,7 @@ class RecordFormStoreTest {
         // A second tap on the sort or on a store starts nothing while the position is requested.
         assertFalse(picker.beginSort(StoreSort.DEFAULT))
         assertFalse(picker.tapStore(picker.state.rows.first().id))
-        assertFalse(picker.tapAddStore() != null)
+        assertNull(picker.tapAddStore())
         picker.completeSort()
         assertEquals(4_000L, currentTime)
         assertFalse(picker.state.loading)
@@ -861,7 +861,7 @@ class RecordFormStoreTest {
         assertFalse(picker.tapStore(a.id))
         assertFalse(picker.cancel())
         assertFalse(picker.beginSort(StoreSort.DISTANCE))
-        assertEquals(null, picker.tapAddStore())
+        assertNull(picker.tapAddStore())
     }
 
     @Test
@@ -872,7 +872,7 @@ class RecordFormStoreTest {
         m.openStorePicker()
 
         m.setNote("改")
-        assertTrue(m.view().form.note == "備註")
+        assertEquals("備註", m.view().form.note)
         assertNull(m.beginSave())
         assertNull(m.openStorePicker())
         assertEquals(FormCancelResult.Ignored, m.tapCancel())

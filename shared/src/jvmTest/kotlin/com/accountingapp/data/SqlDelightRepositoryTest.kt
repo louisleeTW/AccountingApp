@@ -57,6 +57,7 @@ class SqlDelightPersistenceTest {
             SqlDelightTransactionRepository(first),
             SqlDelightAccountRepository(first),
             SqlDelightCategoryRepository(first),
+            stores = SqlDelightStoreRepository(first),
         )
         val wallet = accounts.create("錢包", AccountType.CASH, 1_000)
         val food = categories.add(CategoryType.EXPENSE, "餐飲")
@@ -85,6 +86,7 @@ class SqlDelightPersistenceTest {
             SqlDelightTransactionRepository(first),
             SqlDelightAccountRepository(first),
             SqlDelightCategoryRepository(first),
+            stores = SqlDelightStoreRepository(first),
         )
         val wallet = firstAccounts.create("錢包", AccountType.CASH, 1_000)
         val food = firstCategories.add(CategoryType.EXPENSE, "餐飲")
@@ -102,6 +104,7 @@ class SqlDelightPersistenceTest {
             SqlDelightTransactionRepository(second),
             SqlDelightAccountRepository(second),
             SqlDelightCategoryRepository(second),
+            stores = SqlDelightStoreRepository(second),
         )
         val bank = accounts.create("銀行", AccountType.CASH, 5_000)
         val transport = categories.add(CategoryType.EXPENSE, "交通")

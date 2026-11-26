@@ -12,6 +12,7 @@ import com.accountingapp.domain.balance.isBelowMinimumBalance
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -30,7 +31,7 @@ class AccountListWarningTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
     private val salary = categories.add(CategoryType.INCOME, "薪資")

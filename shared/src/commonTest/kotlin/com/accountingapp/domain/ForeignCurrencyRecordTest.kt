@@ -11,6 +11,7 @@ import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -31,7 +32,7 @@ class ForeignCurrencyRecordTest {
     private val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone must make each save later than the one before. */
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L })
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = InMemoryStoreRepository())
     private val balances = BalanceService(accountRepo, transactionRepo)
 
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
@@ -709,7 +710,7 @@ class ForeignCurrencyRecordTest {
     @Test
     fun theSaveTimeFollowsTheClockWhenTheClockMovesForward() {
         var now = 1_000L
-        val service = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { now })
+        val service = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { now }, stores = InMemoryStoreRepository())
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         val first = service.add(income(usd, 100, "31.00"))
         now = 9_000L
@@ -723,7 +724,7 @@ class ForeignCurrencyRecordTest {
     @Test
     fun theSaveTimeStillRisesWhenTheClockGoesBack() {
         var now = 9_000L
-        val service = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { now })
+        val service = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { now }, stores = InMemoryStoreRepository())
         val usd = foreignAccount("美元", Currency.USD, 0, "31.00")
         val first = service.add(income(usd, 100, "31.00"))
         now = 100L

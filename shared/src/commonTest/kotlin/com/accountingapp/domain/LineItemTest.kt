@@ -11,6 +11,7 @@ import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.LineItems
@@ -30,7 +31,7 @@ class LineItemTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L })
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = InMemoryStoreRepository())
     private val balances = BalanceService(accountRepo, transactionRepo)
 
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")

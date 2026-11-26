@@ -10,6 +10,7 @@ import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.monthly.MonthlyService
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -24,7 +25,7 @@ class MonthlyAndHomeModelTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val monthly = MonthlyViewModel(MonthlyService(transactionRepo, categoryRepo), accounts, categories)
     private val home = HomeModel(AccountListModel(accounts, BalanceService(accountRepo, transactionRepo)))
 

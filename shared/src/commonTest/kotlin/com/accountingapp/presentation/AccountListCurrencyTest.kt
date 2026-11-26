@@ -13,6 +13,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -31,7 +32,7 @@ class AccountListCurrencyTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 1L })
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 1L }, stores = InMemoryStoreRepository())
     private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
 

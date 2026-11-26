@@ -13,6 +13,7 @@ import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.rate.RateFetchResult
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -40,7 +41,7 @@ internal class RecordFormFixture {
     val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone must make each save later than the one before. */
-    val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L })
+    val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = InMemoryStoreRepository())
     val balances = BalanceService(accountRepo, transactionRepo)
     val today = CalendarDate(2026, 11, 21)
 
