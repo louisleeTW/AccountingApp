@@ -232,7 +232,7 @@ class ForeignCurrencyRecordTest {
         fun latest(): String? = balances.latestRateOf(usd.id)?.toString()
         assertEquals("31.00", latest())
 
-        val t1 = transactions.add(transfer(main, usd, 3_240, rateText = "32.40", amountIn = 10_000).copy(date = CalendarDate(2026, 11, 12)))
+        val rateTransfer = transactions.add(transfer(main, usd, 3_240, rateText = "32.40", amountIn = 10_000).copy(date = CalendarDate(2026, 11, 12)))
         assertEquals("32.40", latest())
 
         // A transfer between two USD accounts has no rate, and a TWD record has none: the latest rate does not move.
@@ -242,20 +242,20 @@ class ForeignCurrencyRecordTest {
         assertEquals("32.40", latest())
         assertEquals("30.00", balances.latestRateOf(other.id).toString())
 
-        val e1 = transactions.add(expense(usd, 500, "32.10", CalendarDate(2026, 11, 12)))
+        val usdExpense = transactions.add(expense(usd, 500, "32.10", CalendarDate(2026, 11, 12)))
         assertEquals("32.10", latest())
-        val t3 = transactions.add(transfer(usd, main, 1_000, rateText = "32.60", amountIn = 326).copy(date = CalendarDate(2026, 11, 15)))
+        val usdToTwdTransfer = transactions.add(transfer(usd, main, 1_000, rateText = "32.60", amountIn = 326).copy(date = CalendarDate(2026, 11, 15)))
         assertEquals("32.60", latest())
-        val f1 = transactions.add(income(usd, 100, "33.00", CalendarDate(2026, 12, 5)))
+        val latestIncome = transactions.add(income(usd, 100, "33.00", CalendarDate(2026, 12, 5)))
         assertEquals("33.00", latest())
 
-        transactions.delete(f1.id)
+        transactions.delete(latestIncome.id)
         assertEquals("32.60", latest())
-        transactions.delete(t3.id)
+        transactions.delete(usdToTwdTransfer.id)
         assertEquals("32.10", latest())
-        transactions.delete(e1.id)
+        transactions.delete(usdExpense.id)
         assertEquals("32.40", latest())
-        transactions.delete(t1.id)
+        transactions.delete(rateTransfer.id)
         assertEquals("31.00", latest())
         assertNull(balances.latestRateOf(main.id))
     }

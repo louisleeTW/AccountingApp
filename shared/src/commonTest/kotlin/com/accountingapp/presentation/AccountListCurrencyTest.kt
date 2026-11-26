@@ -124,8 +124,8 @@ class AccountListCurrencyTest {
 
     @Test
     fun aListWithANegativeForeignValueShowsANegativeTotal() {
-        accounts.create("Cash TWD", AccountType.CASH, 1_200)
-        val trip = foreign("Trip USD", Currency.USD, 10_000, "31.00")
+        accounts.create("現金", AccountType.CASH, 1_200)
+        val trip = foreign("美元", Currency.USD, 10_000, "31.00")
         transactions.add(
             TransactionDraft(
                 TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 130_000, trip.id, categoryId = food.id,
@@ -135,48 +135,47 @@ class AccountListCurrencyTest {
 
         val state = model.load(showArchived = false)
 
-        assertEquals("-USD 1,200.00", state.rows.first { it.name == "Trip USD" }.balanceText)
-        assertEquals("約 -NT$ 38,400", state.rows.first { it.name == "Trip USD" }.twdValueText)
-        assertEquals("NT$ 1,200", state.rows.first { it.name == "Cash TWD" }.balanceText)
-        assertNull(state.rows.first { it.name == "Cash TWD" }.twdValueText)
+        assertEquals("-USD 1,200.00", row("美元").balanceText)
+        assertEquals("約 -NT$ 38,400", row("美元").twdValueText)
+        assertEquals("NT$ 1,200", row("現金").balanceText)
+        assertNull(row("現金").twdValueText)
         assertEquals("-NT$ 37,200", state.totalText)
     }
 
     @Test
-    fun theTotalOfAMixedListAddsTheRoundedValueOfEachRowAndNegativeRowsSubtract() {
-        accounts.create("Main TWD", AccountType.CURRENT, 10_000)
-        val negTwd = accounts.create("Neg TWD", AccountType.CURRENT, 0)
-        transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 1_200, negTwd.id, categoryId = food.id))
-        foreign("USD Pos", Currency.USD, 123_456, "31.00")
-        foreign("JPY Pos", Currency.JPY, 12_000, "0.2150")
-        val jpyNeg = foreign("JPY Neg", Currency.JPY, 0, "0.2150")
+    fun aMixedListTotalAddsTheRoundedValueOfEachRowAndOnlyTheLowRowIsWarned() {
+        accounts.create("台幣主帳", AccountType.CURRENT, 10_000)
+        val twdNegative = accounts.create("台幣負", AccountType.CURRENT, 0)
+        transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 1_200, twdNegative.id, categoryId = food.id))
+        foreign("美元正", Currency.USD, 123_456, "31.00")
+        foreign("日圓正", Currency.JPY, 12_000, "0.2150")
+        val jpyNegative = foreign("日圓負", Currency.JPY, 0, "0.2150")
         transactions.add(
             TransactionDraft(
-                TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 2_500, jpyNeg.id, categoryId = food.id,
+                TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 2_500, jpyNegative.id, categoryId = food.id,
                 rate = ExchangeRate.parse("0.2150"),
             ),
         )
-        foreign("USD Zero", Currency.USD, 0, "31.00")
-        foreign("USD Low", Currency.USD, 999, "32.00", minimum = 1_000)
-        foreign("USD Ok", Currency.USD, 1_000, "32.00", minimum = 1_000)
+        foreign("美元零", Currency.USD, 0, "31.00")
+        foreign("美元低", Currency.USD, 999, "32.00", minimum = 1_000)
+        foreign("美元足", Currency.USD, 1_000, "32.00", minimum = 1_000)
 
         val state = model.load(showArchived = false)
-        fun of(name: String) = state.rows.first { it.name == name }
 
-        assertEquals("-NT$ 1,200", of("Neg TWD").balanceText)
-        assertNull(of("Neg TWD").twdValueText)
-        assertEquals("USD 1,234.56", of("USD Pos").balanceText)
-        assertEquals("約 NT$ 38,271", of("USD Pos").twdValueText)
-        assertEquals("JPY 12,000", of("JPY Pos").balanceText)
-        assertEquals("約 NT$ 2,580", of("JPY Pos").twdValueText)
-        assertEquals("-JPY 2,500", of("JPY Neg").balanceText)
-        assertEquals("約 -NT$ 538", of("JPY Neg").twdValueText)
-        assertEquals("USD 0.00", of("USD Zero").balanceText)
-        assertEquals("約 NT$ 0", of("USD Zero").twdValueText)
-        assertEquals("約 NT$ 320", of("USD Low").twdValueText)
-        assertEquals(listOf("USD Low"), state.rows.filter { it.belowMinimum }.map { it.name })
-        assertEquals("餘額低於存款下限", of("USD Low").warningHint)
-        assertNull(of("USD Ok").warningHint)
+        assertEquals("-NT$ 1,200", row("台幣負").balanceText)
+        assertNull(row("台幣負").twdValueText)
+        assertEquals("USD 1,234.56", row("美元正").balanceText)
+        assertEquals("約 NT$ 38,271", row("美元正").twdValueText)
+        assertEquals("JPY 12,000", row("日圓正").balanceText)
+        assertEquals("約 NT$ 2,580", row("日圓正").twdValueText)
+        assertEquals("-JPY 2,500", row("日圓負").balanceText)
+        assertEquals("約 -NT$ 538", row("日圓負").twdValueText)
+        assertEquals("USD 0.00", row("美元零").balanceText)
+        assertEquals("約 NT$ 0", row("美元零").twdValueText)
+        assertEquals("約 NT$ 320", row("美元低").twdValueText)
+        assertEquals(listOf("美元低"), state.rows.filter { it.belowMinimum }.map { it.name })
+        assertEquals("餘額低於存款下限", row("美元低").warningHint)
+        assertNull(row("美元足").warningHint)
         assertEquals("NT$ 49,753", state.totalText)
     }
 
