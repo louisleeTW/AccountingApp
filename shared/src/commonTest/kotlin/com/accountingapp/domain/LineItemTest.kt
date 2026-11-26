@@ -114,6 +114,57 @@ class LineItemTest {
         assertEquals(Long.MAX_VALUE - 1, LineItems.amountOf(listOf(big, big), 0))
     }
 
+    @Test
+    fun aSumOfExactlyTheLargestNumberFitsAndOneMoreIsNull() {
+        assertEquals(Long.MAX_VALUE, LineItems.amountOf(listOf(item(price = Long.MAX_VALUE - 1), item(price = 1)), 0))
+        assertNull(LineItems.amountOf(listOf(item(price = Long.MAX_VALUE), item(price = 1)), 0))
+    }
+
+    @Test
+    fun aSubtotalBelowZeroIsAddedToTheSumAndIsNotTakenForAnOverflow() {
+        // A discount above the product is refused by the service, but the type holds it; the sum must still be exact.
+        val items = listOf(item(price = 100, discount = 150), item(price = 100))
+
+        assertEquals(50L, LineItems.amountOf(items, 0))
+    }
+
+    @Test
+    fun aSumOfExactlyTheSmallestNumberFitsAndOneLessIsNull() {
+        // Each of these items has the subtotal -Long.MAX_VALUE; two of them wrap to 2 in 64 bits.
+        val low = item(price = 0, discount = Long.MAX_VALUE)
+
+        assertEquals(Long.MIN_VALUE, LineItems.amountOf(listOf(low, item(price = 0, discount = 1)), 0))
+        assertNull(LineItems.amountOf(listOf(low, item(price = 0, discount = 2)), 0))
+        assertNull(LineItems.amountOf(listOf(low, low), 0))
+    }
+
+    @Test
+    fun aReceiptDiscountThatTakesTheAmountOutOf64BitsGivesNullAndTheExactEdgesFit() {
+        val low = item(price = 0, discount = Long.MAX_VALUE)
+
+        assertEquals(Long.MAX_VALUE, LineItems.amountOf(listOf(item(price = Long.MAX_VALUE - 1)), receiptDiscount = -1))
+        assertNull(LineItems.amountOf(listOf(item(price = Long.MAX_VALUE - 1)), receiptDiscount = -2))
+        assertNull(LineItems.amountOf(listOf(item(price = 1)), receiptDiscount = Long.MIN_VALUE))
+        assertEquals(Long.MIN_VALUE, LineItems.amountOf(listOf(low), receiptDiscount = 1))
+        assertNull(LineItems.amountOf(listOf(low), receiptDiscount = 2))
+        // -Long.MAX_VALUE - Long.MAX_VALUE wraps to 2 in 64 bits, which is inside the range of an amount.
+        assertNull(LineItems.amountOf(listOf(low), receiptDiscount = Long.MAX_VALUE))
+    }
+
+    @Test
+    fun aSubtotalWhoseResultDoesNotFitBecauseOfANegativeDiscountIsNullAndTheExactEdgeFits() {
+        assertEquals(Long.MAX_VALUE, item(price = 100, discount = -(Long.MAX_VALUE - 100)).subtotal)
+        assertNull(item(price = 100, discount = -(Long.MAX_VALUE - 99)).subtotal)
+        assertNull(item(price = 100, discount = Long.MIN_VALUE).subtotal)
+    }
+
+    @Test
+    fun aQuantityOfZeroGivesAProductAndASubtotalOfZeroAndNoCrash() {
+        assertEquals(0L, LineItems.productOf(100, 0))
+        assertEquals(0L, item(price = 100, quantity = 0).subtotal)
+        assertEquals(0L, LineItems.productOf(0, 5))
+    }
+
     // Stored values and the rules of the service
 
     @Test
@@ -402,7 +453,7 @@ class LineItemTest {
     }
 
     @Test
-    fun deletingARecordDeletesItsItems() {
+    fun deletingARecordWithItemsRemovesTheRecord() {
         val saved = transactions.add(twdExpense(listOf(item("甲", 100))))
 
         transactions.delete(saved.id)

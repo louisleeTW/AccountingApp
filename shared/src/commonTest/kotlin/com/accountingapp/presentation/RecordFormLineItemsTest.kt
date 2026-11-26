@@ -2,6 +2,7 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
@@ -76,7 +77,7 @@ class RecordFormLineItemsTest {
         val outcome = f.save(m)
 
         assertIs<SaveOutcome.Saved>(outcome)
-        val saved = f.transactionRepo.getAll().single()
+        val saved = f.transactionRepo.getAllWithItems().single()
         assertEquals(3_000L, saved.amount)
         assertEquals(
             listOf(LineItem("拿鐵", 1_250, 2, 100), LineItem("可頌", 800, 1, 0)),
@@ -720,6 +721,60 @@ class RecordFormLineItemsTest {
         assertEquals(b, m.items().single().key)
     }
 
+    @Test
+    fun aNewItemThatTakesTheKeyOfADeletedTouchedItemShowsNoMessageOfAnEmptyField() {
+        val m = form()
+        val key = m.item()
+        m.setItemName(key, "")
+        assertEquals("請輸入品項名稱。", m.items().single().nameError)
+
+        m.removeLineItem(key)
+        val newKey = m.item()
+
+        assertEquals(key, newKey)
+        assertNull(m.items().single().nameError)
+    }
+
+    @Test
+    fun aNewItemAfterTheSwitchToATransferAndBackShowsNoMessageOfAnEmptyField() {
+        val m = form()
+        val key = m.item()
+        m.setItemName(key, "")
+        m.setType(TransactionType.TRANSFER)
+        m.confirmSwitchToTransfer()
+        m.setType(TransactionType.EXPENSE)
+
+        val newKey = m.item()
+
+        assertEquals(key, newKey)
+        assertNull(m.items().single().nameError)
+    }
+
+    @Test
+    fun aChangeOfAnItemThatIsNotThereTouchesNothingSoALaterItemShowsNoMessageOfAnEmptyField() {
+        val m = form()
+        m.item()
+        m.setItemName(2, "")
+
+        val newKey = m.item()
+
+        assertEquals(2L, newKey)
+        assertNull(m.items().last().nameError)
+    }
+
+    @Test
+    fun deletingAnItemThatIsNotThereKeepsTheBannerAboveTheForm() {
+        val m = form(usd)
+        m.item("甲", "10.00")
+        f.fetchAnswer = { RateFetchResult.NoNetwork }
+        f.fetch(m)
+        val banner = assertNotNull(m.view().banner)
+
+        m.removeLineItem(9_999)
+
+        assertEquals(banner, m.view().banner)
+    }
+
     // 切換類型
 
     @Test
@@ -875,6 +930,84 @@ class RecordFormLineItemsTest {
         assertEquals(emptyList(), m.items())
     }
 
+    @Test
+    fun theReceiptDiscountOfAFormWithNoItemIsIgnored() {
+        val m = form()
+        val before = m.view().form
+
+        m.setReceiptDiscount("30")
+
+        assertEquals(before, m.view().form)
+        assertEquals("0", m.view().receiptDiscountText)
+        assertFalse(m.view().showsReceiptDiscount)
+    }
+
+    @Test
+    fun switchingAnIncomeWithItemsToATransferOpensTheDialogAndTheTypeStays() {
+        val m = form()
+        m.setType(TransactionType.INCOME)
+        m.selectAccount(twd.id)
+        m.item("甲", "100")
+
+        m.setType(TransactionType.TRANSFER)
+
+        assertNotNull(m.view().transferDialog)
+        assertEquals(TransactionType.INCOME, m.view().form.type)
+    }
+
+    @Test
+    fun theTypeCannotSwitchToATransferWhileTheFormSaves() {
+        val m = form()
+        m.item("甲", "100")
+        assertNotNull(m.beginSave())
+
+        m.setType(TransactionType.TRANSFER)
+
+        assertNull(m.view().transferDialog)
+        assertEquals(TransactionType.EXPENSE, m.view().form.type)
+        assertEquals(listOf("甲"), m.items().map { it.name })
+    }
+
+    @Test
+    fun theTypeCannotSwitchToATransferWhileTheDiscardDialogIsOpen() {
+        val m = form()
+        m.item("甲", "100")
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
+
+        m.setType(TransactionType.TRANSFER)
+
+        assertNull(m.view().transferDialog)
+        assertEquals(TransactionType.EXPENSE, m.view().form.type)
+    }
+
+    @Test
+    fun confirmingTheSwitchToATransferClearsTheFetchMessageAboveTheForm() {
+        val m = form(usd)
+        m.item("甲", "10.00")
+        f.fetchAnswer = { RateFetchResult.NoNetwork }
+        f.fetch(m)
+        assertNotNull(m.view().banner)
+        m.setType(TransactionType.TRANSFER)
+
+        m.confirmSwitchToTransfer()
+
+        assertNull(m.view().banner)
+    }
+
+    @Test
+    fun confirmingTheSwitchToATransferClearsTheSaveMessageAboveTheForm() {
+        val m = form()
+        m.item("甲", "100")
+        assertNotNull(m.beginSave())
+        m.finishSave(SaveOutcome.Stay("儲存失敗，請重新操作。"))
+        assertEquals(RecordBanner("儲存失敗，請重新操作。", null), m.view().banner)
+        m.setType(TransactionType.TRANSFER)
+
+        m.confirmSwitchToTransfer()
+
+        assertNull(m.view().banner)
+    }
+
     // Edit
 
     @Test
@@ -961,6 +1094,18 @@ class RecordFormLineItemsTest {
     }
 
     @Test
+    fun anEditOfAUsdRecordWithNoItemsStartsTheReceiptDiscountAtZeroWhenTheFirstItemIsAdded() {
+        val saved = f.transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, f.today, 1_000, usd.id, categoryId = f.food.id, rate = f.rate("32.15")),
+        )
+        val m = f.opened(saved.id)
+
+        m.item("甲", "10.00")
+
+        assertEquals("0", m.view().receiptDiscountText)
+    }
+
+    @Test
     fun theTypeOfAnEditStaysAndAnEditOfAnExpenseWithItemsNeverOpensTheTransferDialog() {
         val saved = f.transactions.add(
             TransactionDraft(
@@ -987,7 +1132,7 @@ class RecordFormLineItemsTest {
 
         assertIs<SaveOutcome.Saved>(f.save(m))
 
-        val saved = f.transactionRepo.getAll().single()
+        val saved = f.transactionRepo.getAllWithItems().single()
         assertEquals(listOf("丙", "甲"), saved.lineItems.map { it.name })
         assertEquals(30L + 180L - 5L, saved.amount)
         assertEquals(5L, saved.receiptDiscount)

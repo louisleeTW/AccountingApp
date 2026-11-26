@@ -126,7 +126,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
     override fun get(id: String): Transaction? =
         queries.selectRecord(id).executeAsOneOrNull()?.toDomain(queries.selectLineItemsOf(id).executeAsList().map { it.toDomain() })
 
-    override fun getAll(): List<Transaction> {
+    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain(emptyList()) }
+
+    override fun getAllWithItems(): List<Transaction> {
         val itemsByRecord = queries.selectAllLineItems().executeAsList().groupBy({ it.record_id }, { it.toDomain() })
         return queries.selectAllRecords().executeAsList().map { it.toDomain(itemsByRecord[it.id].orEmpty()) }
     }

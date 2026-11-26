@@ -93,7 +93,7 @@ class LineItemStorageTest {
     }
 
     @Test
-    fun getAllGivesEveryRecordItsOwnItemsInTheOrderOfAdding() {
+    fun getAllWithItemsGivesEveryRecordItsOwnItemsInTheOrderOfAdding() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
         AccountingDatabase.Schema.create(driver)
         val repository = SqlDelightTransactionRepository(AccountingDatabase(driver))
@@ -105,7 +105,7 @@ class LineItemStorageTest {
         repository.save(record("r-a"))
         repository.save(record("r-c", "單一"))
 
-        val all = repository.getAll()
+        val all = repository.getAllWithItems()
 
         assertEquals(listOf("r-b", "r-a", "r-c"), all.map { it.id })
         assertEquals(listOf(listOf("丙", "甲", "乙"), emptyList(), listOf("單一")), all.map { r -> r.lineItems.map { it.name } })
@@ -185,20 +185,22 @@ class LineItemStorageTest {
     }
 
     @Test
-    fun aRecordIdThatIsDeletedAndSavedAgainDoesNotGetTheOldItemsBack() {
+    fun deletingARecordLeavesNoItemRowBehind() {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
         AccountingDatabase.Schema.create(driver)
         val repository = SqlDelightTransactionRepository(AccountingDatabase(driver))
-        val record = Transaction(
-            id = "r-1", type = TransactionType.EXPENSE, date = day, amount = 10, accountId = "a", categoryId = "c",
-            createdOrder = 1, lineItems = listOf(LineItem("舊", 10, 1, 0)),
+        repository.save(
+            Transaction(
+                id = "r-1", type = TransactionType.EXPENSE, date = day, amount = 10, accountId = "a", categoryId = "c",
+                createdOrder = 1, lineItems = listOf(LineItem("舊", 10, 1, 0), LineItem("舊二", 20, 1, 0)),
+            ),
         )
-        repository.save(record)
+        assertEquals(2L, rowCount(driver, "line_item"))
+
         repository.delete("r-1")
 
-        repository.save(record.copy(lineItems = emptyList()))
-
-        assertEquals(emptyList(), repository.get("r-1")!!.lineItems)
+        assertNull(repository.get("r-1"))
+        assertEquals(0L, rowCount(driver, "line_item"))
     }
 
     @Test

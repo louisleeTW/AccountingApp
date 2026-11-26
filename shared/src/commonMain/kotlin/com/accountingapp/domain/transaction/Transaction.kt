@@ -51,8 +51,16 @@ data class Transaction(
  * has no space around it when the item is saved.
  */
 data class LineItem(val name: String, val unitPrice: Long, val quantity: Int, val discount: Long) {
-    /** Unit price x quantity - discount, or null when unit price x quantity does not fit in a 64-bit integer. */
-    val subtotal: Long? get() = LineItems.productOf(unitPrice, quantity)?.minus(discount)
+    /**
+     * Unit price x quantity - discount, or null when the product, or the product minus the discount, does not fit in a
+     * 64-bit integer. The service refuses a discount below 0 and above the product; this property does not depend on that.
+     */
+    val subtotal: Long?
+        get() {
+            val product = LineItems.productOf(unitPrice, quantity) ?: return null
+            if (discount < 0 && product > Long.MAX_VALUE + discount) return null
+            return product - discount
+        }
 }
 
 /** The limits and the calculation of the line items of a record. */
@@ -70,16 +78,20 @@ object LineItems {
     }
 
     /**
-     * The amount of a record with items: the sum of the subtotals minus [receiptDiscount]. Null when a product or the
-     * sum does not fit in a 64-bit integer. The result can be 0 or below 0; the caller checks the range of an amount.
+     * The amount of a record with items: the sum of the subtotals minus [receiptDiscount]. Null when a product, the
+     * sum, or the result does not fit in a 64-bit integer, in either direction. The result can be 0 or below 0; the
+     * caller checks the range of an amount.
      */
     fun amountOf(items: List<LineItem>, receiptDiscount: Long): Long? {
         var sum = 0L
         for (item in items) {
             val subtotal = item.subtotal ?: return null
-            if (subtotal > Long.MAX_VALUE - sum) return null
+            if (subtotal > 0 && sum > Long.MAX_VALUE - subtotal) return null
+            if (subtotal < 0 && sum < Long.MIN_VALUE - subtotal) return null
             sum += subtotal
         }
+        if (receiptDiscount < 0 && sum > Long.MAX_VALUE + receiptDiscount) return null
+        if (receiptDiscount > 0 && sum < Long.MIN_VALUE + receiptDiscount) return null
         return sum - receiptDiscount
     }
 }

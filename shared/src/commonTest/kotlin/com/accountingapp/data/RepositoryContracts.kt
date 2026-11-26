@@ -9,6 +9,7 @@ import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -158,6 +159,19 @@ abstract class TransactionRepositoryContract {
         assertEquals(expense, repository.get("transaction-1"))
         assertEquals(transfer, repository.get("transaction-2"))
         assertEquals(listOf(expense, transfer), repository.getAll())
+    }
+
+    @Test
+    fun getAllReadsTheRecordsWithoutTheirLineItemsAndGetAllWithItemsReadsThemInTheOrderOfAdding() {
+        val repository = newRepository()
+        val items = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5))
+        val withItems = expense.copy(amount = 205, lineItems = items, receiptDiscount = 5)
+        repository.save(withItems)
+        repository.save(transfer)
+
+        assertEquals(listOf(withItems.copy(lineItems = emptyList()), transfer), repository.getAll())
+        assertEquals(listOf(withItems, transfer), repository.getAllWithItems())
+        assertEquals(withItems, repository.get("transaction-1"))
     }
 
     @Test
