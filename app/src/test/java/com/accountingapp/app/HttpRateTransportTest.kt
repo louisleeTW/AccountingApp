@@ -5,13 +5,14 @@ import com.accountingapp.domain.rate.NoConnectionException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.net.SocketTimeoutException
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -135,32 +136,76 @@ class HttpRateTransportTest {
         }
     }
 
-    @Test
-    fun aCancelledCallClosesTheConnection() {
-        // Arrange: the server accepts, never answers, and reports when the client side closes (a read returns -1).
+    /** An executor that waits [setupMillis] before it runs each job: a slow first call (cold JVM, busy host) on purpose. */
+    private fun slowExecutor(setupMillis: Long): ExecutorService {
+        val real = Executors.newSingleThreadExecutor()
+        return object : AbstractExecutorService() {
+            override fun execute(command: Runnable) = real.execute {
+                Thread.sleep(setupMillis)
+                command.run()
+            }
+
+            override fun shutdown() = real.shutdown()
+            override fun shutdownNow(): MutableList<Runnable> = real.shutdownNow()
+            override fun isShutdown(): Boolean = real.isShutdown
+            override fun isTerminated(): Boolean = real.isTerminated
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = real.awaitTermination(timeout, unit)
+        }
+    }
+
+    /**
+     * The server accepts, reads the request, never answers, and reports when the client side closes (a read returns
+     * -1). The call is cancelled only after the server has read the first request byte, so no timer decides the result;
+     * the limits below only end a hang.
+     */
+    private fun assertACancelledCallClosesTheConnection(transport: HttpRateTransport) {
+        // Arrange
+        val requestSeen = CountDownLatch(1)
         val clientClosed = AtomicBoolean(false)
         ServerSocket(0, 1, loopback).use { server ->
+            server.soTimeout = 10_000
             val worker = thread {
                 server.accept().use { socket ->
                     socket.soTimeout = 5_000
                     val input = socket.getInputStream()
                     runCatching {
+                        if (input.read() >= 0) requestSeen.countDown()
                         while (input.read() >= 0) {
-                            // the request bytes
+                            // the rest of the request bytes
                         }
                         clientClosed.set(true)
                     }
                 }
             }
 
-            // Act: the call is cancelled after 300 ms, while the read waits for an answer.
-            val result = runBlocking { withTimeoutOrNull(300) { HttpRateTransport().get("http://127.0.0.1:${server.localPort}/x") } }
+            // Act: the call is cancelled after the request reached the server, while the client waits for an answer.
+            val call = runBlocking {
+                val call = async(start = CoroutineStart.UNDISPATCHED) { transport.get("http://127.0.0.1:${server.localPort}/x") }
+                assertTrue(requestSeen.await(10, TimeUnit.SECONDS), "The request did not reach the server")
+                call.cancelAndJoin()
+                call
+            }
             worker.join(5_000)
 
             // Assert
-            assertEquals(null, result)
+            assertTrue(call.isCancelled)
             assertTrue(clientClosed.get(), "The server did not see the connection close")
         }
+    }
+
+    @Test
+    fun aCancelledCallClosesTheConnection() {
+        assertACancelledCallClosesTheConnection(HttpRateTransport())
+    }
+
+    @Test
+    fun aCancelledCallClosesTheConnectionAlsoWhenTheSetupOfTheCallIsSlow() {
+        val executor = slowExecutor(setupMillis = 600)
+
+        assertACancelledCallClosesTheConnection(HttpRateTransport(executor.asCoroutineDispatcher()))
+
+        executor.shutdown()
+        executor.awaitTermination(5, TimeUnit.SECONDS)
     }
 
     @Test
@@ -174,26 +219,30 @@ class HttpRateTransportTest {
             release.await()
         }
         busy.await()
-        var accepted = false
+        // The queued job of the call is the next task of the executor; a marker queued after it runs when that job ended.
+        val accepted = AtomicBoolean(false)
+        val jobEnded = CountDownLatch(1)
         ServerSocket(0, 1, loopback).use { server ->
-            server.soTimeout = 1_500
+            val acceptor = thread {
+                // A request would be accepted at once (and closed, so a client that sent one fails and ends its job).
+                runCatching { server.accept().use { accepted.set(true) } }
+            }
             val transport = HttpRateTransport(executor.asCoroutineDispatcher())
 
             // Act
             runBlocking {
                 val call = async(start = CoroutineStart.UNDISPATCHED) { transport.get("http://127.0.0.1:${server.localPort}/x") }
                 call.cancel()
+                executor.execute { jobEnded.countDown() }
                 release.countDown()
-                try {
-                    server.accept().close()
-                    accepted = true
-                } catch (e: SocketTimeoutException) {
-                    // no request arrived
-                }
+                call.join()
             }
+            assertTrue(jobEnded.await(10, TimeUnit.SECONDS), "The job of the call did not end")
+            server.close() // ends the accept of a server that got no request
+            acceptor.join(5_000)
 
             // Assert
-            assertFalse(accepted, "A request reached the server after the call was cancelled")
+            assertFalse(accepted.get(), "A request reached the server after the call was cancelled")
         }
         executor.shutdown()
         executor.awaitTermination(5, TimeUnit.SECONDS)
