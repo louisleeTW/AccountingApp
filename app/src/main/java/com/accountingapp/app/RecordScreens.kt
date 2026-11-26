@@ -88,6 +88,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceAmountColor
@@ -614,6 +615,7 @@ fun HomeScreen(
     onMessage: (String, Boolean) -> Unit,
     onAddRecord: () -> Unit,
     onOpenRecurring: () -> Unit,
+    onOpenStores: () -> Unit,
 ) {
     val pageModel = remember { HomePageModel() }
     var page by remember { mutableStateOf(pageModel.state) }
@@ -636,7 +638,7 @@ fun HomeScreen(
 
     val view = page.view(holdLoading)
     Column(Modifier.fillMaxSize()) {
-        PageTopBar("首頁", endContent = { RecurringButton(onOpenRecurring) })
+        PageTopBar("首頁", endContent = { HomeActionButtons(onOpenRecurring, onOpenStores) })
         PullToRefreshBox(
             isRefreshing = pulled && page.loading,
             onRefresh = {
@@ -684,9 +686,18 @@ fun HomeScreen(
     }
 }
 
-/** The 週期紀錄 button at the end of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
+/** The buttons at the end of the top bar (frame 97:80): 週期紀錄 and 商店, 8 apart. */
 @Composable
-private fun RecurringButton(onClick: () -> Unit) {
+private fun HomeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TonalPillButton(TealFinanceIcons.Repeat, "週期紀錄", onOpenRecurring)
+        TonalPillButton(TealFinanceIcons.Store, "商店", onOpenStores)
+    }
+}
+
+/** A button of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
+@Composable
+private fun TonalPillButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Row(
         Modifier
@@ -697,8 +708,8 @@ private fun RecurringButton(onClick: () -> Unit) {
         Arrangement.spacedBy(6.dp),
         Alignment.CenterVertically,
     ) {
-        Icon(TealFinanceIcons.Repeat, contentDescription = null, Modifier.size(18.dp), tint = accent)
-        Text("週期紀錄", style = MaterialTheme.typography.labelLarge, color = accent)
+        Icon(icon, contentDescription = null, Modifier.size(18.dp), tint = accent)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = accent)
     }
 }
 

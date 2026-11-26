@@ -1,6 +1,7 @@
 package com.accountingapp.app.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -139,6 +140,42 @@ object TealFinanceIcons {
     ).addPath(
         pathData = addPathNodes("M7,10l5,5 5,-5z"),
         fill = SolidColor(Color.Black),
+    ).build()
+
+    /** The `store` icon of the 商店 button of the home page (frame 97:76). */
+    val Store: ImageVector = icon(
+        "store", 18f,
+        "M15.6667,1.5H2.33333V3.375H15.6667V1.5ZM16.5,10.875V9L15.6667,4.3125H2.33333L1.5,9V10.875H2.33333V16.5H10.6667V10.875H14V16.5H15.6667V10.875H16.5ZM9,14.625H4V10.875H9V14.625Z",
+    )
+
+    /** The `my_location` icon of 使用目前位置 (frame 93:314): a ring, a dot and four ticks. */
+    val MyLocation: ImageVector = ImageVector.Builder(
+        name = "my_location", defaultWidth = 18.dp, defaultHeight = 18.dp, viewportWidth = 18f, viewportHeight = 18f,
+    ).addPath(
+        pathData = addPathNodes(
+            // The ring (radius 4.5, line 1.5) as the area between two circles, the dot (radius 2.25), and the four ticks.
+            "M9,3.75A5.25,5.25 0 1,1 9,14.25A5.25,5.25 0 1,1 9,3.75ZM9,5.25A3.75,3.75 0 1,0 9,12.75A3.75,3.75 0 1,0 9,5.25Z" +
+                "M9,6.75A2.25,2.25 0 1,1 9,11.25A2.25,2.25 0 1,1 9,6.75Z" +
+                "M8.25,0.75H9.75V3.75H8.25ZM8.25,14.25H9.75V17.25H8.25ZM0.75,8.25H3.75V9.75H0.75ZM14.25,8.25H17.25V9.75H14.25Z",
+        ),
+        fill = SolidColor(Color.Black),
+        pathFillType = PathFillType.EvenOdd,
+    ).build()
+
+    /** The `location_off` icon of 清除位置 (frame 93:323): a pin with a line across it. */
+    val LocationOff: ImageVector = ImageVector.Builder(
+        name = "location_off", defaultWidth = 18.dp, defaultHeight = 18.dp, viewportWidth = 18f, viewportHeight = 18f,
+    ).addPath(
+        pathData = addPathNodes(
+            "M9,1.5C6.0975,1.5 3.75,3.8475 3.75,6.75C3.75,10.6875 9,16.5 9,16.5C9,16.5 14.25,10.6875 14.25,6.75C14.25,3.8475 11.9025,1.5 9,1.5ZM9,8.625C7.965,8.625 7.125,7.785 7.125,6.75C7.125,5.715 7.965,4.875 9,4.875C10.035,4.875 10.875,5.715 10.875,6.75C10.875,7.785 10.035,8.625 9,8.625Z",
+        ),
+        fill = SolidColor(Color.Black),
+        pathFillType = PathFillType.EvenOdd,
+    ).addPath(
+        pathData = addPathNodes("M2.625,2.625L15.375,15.375"),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.5f,
+        strokeLineCap = StrokeCap.Round,
     ).build()
 
     private fun icon(name: String, size: Float, path: String): ImageVector = ImageVector.Builder(

@@ -9,6 +9,7 @@ import com.accountingapp.domain.recurring.CatchUpResult
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.CatchUpCoordinator
 import com.accountingapp.presentation.RecurringListMemory
+import com.accountingapp.presentation.StoreListMemory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,9 @@ class AppContainer(private val context: Context) {
      * the process (see [AccountingApplication] and [RecurringListMemory]).
      */
     val recurringListMemory = RecurringListMemory()
+
+    /** The last store list that a query read, for the whole run of the app (the page shows it when a later query fails). */
+    val storeListMemory = StoreListMemory()
 
     /** 取得匯率 for the record form and the recurring rule form (收支紀錄, 週期紀錄); one per process. */
     val rateFetcher = RateFetcher(HttpRateTransport())

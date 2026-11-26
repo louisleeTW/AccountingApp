@@ -110,6 +110,9 @@ import com.accountingapp.app.theme.DialogButtonSize
 import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL
 import com.accountingapp.app.theme.FieldLayout
 import com.accountingapp.app.theme.HintBlockStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_GAP
@@ -910,6 +913,8 @@ fun FormOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     danger: Boolean = false,
+    /** Padding inside the button; the location buttons of the store dialog draw 14 and 16 (frame 93:313). */
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -917,6 +922,7 @@ fun FormOutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        contentPadding = contentPadding,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(scheme, danger)),
         border = BorderStroke(1.dp, if (danger) scheme.error else tealFinanceFieldOutlineColor(scheme)),
         content = content,
@@ -1372,6 +1378,24 @@ fun DialogConfirmButton(
 @Composable
 private fun PressLayer(look: DialogButtonLook, content: @Composable () -> Unit) {
     if (look.showsPressLayer) content() else CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
+}
+
+/**
+ * The state tag of a card: `啟用中` in the success colour, any other state in the muted colour, 1dp outline, 54 x 20 for a label of
+ * three characters (frame 90:49).
+ */
+@Composable
+fun StatusTag(text: String, enabled: Boolean, modifier: Modifier = Modifier) {
+    val color = if (enabled) MaterialTheme.extraColors.success else tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    Text(
+        text,
+        modifier
+            .border(1.dp, if (enabled) color else MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL)
+            .lineBox(TEAL_FINANCE_CATEGORY_TAG_LINE),
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+    )
 }
 
 @Composable
