@@ -3,6 +3,7 @@ package com.accountingapp.app
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.VisualTransformation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -17,9 +18,53 @@ class CurrencyPrefixTransformationTest {
     private val placeholder = "請輸入金額"
     private val placeholderColor = Color(0xFF123456)
 
-    private fun drawn(text: String, code: String?) = (
-        if (code == null) ThousandsSeparatorTransformation else CurrencyPrefixTransformation(code, placeholder, placeholderColor)
-        ).filter(AnnotatedString(text))
+    // The choice is the production function of the field; an amount field of the rule form passes the thousands separators.
+    private fun drawn(text: String, code: String?) =
+        fieldVisualTransformation(null, code, ThousandsSeparatorTransformation, placeholder, placeholderColor).filter(AnnotatedString(text))
+
+    private fun chosen(emptyDisplay: String? = null, code: String? = null, valueTransformation: VisualTransformation? = null) =
+        fieldVisualTransformation(emptyDisplay, code, valueTransformation, placeholder, placeholderColor)
+
+    @Test
+    fun theFieldDrawsAnEmptyDisplayBeforeAnyOtherChoice() {
+        val onlyDisplay = chosen(emptyDisplay = "0")
+        val withCode = chosen(emptyDisplay = "0", code = "USD")
+        val withAll = chosen(emptyDisplay = "0", code = "USD", valueTransformation = ThousandsSeparatorTransformation)
+
+        assertTrue(onlyDisplay is EmptyValueDisplay)
+        assertTrue(withCode is EmptyValueDisplay)
+        assertTrue(withAll is EmptyValueDisplay)
+        assertEquals("0", withAll.filter(AnnotatedString("")).text.text)
+    }
+
+    @Test
+    fun theCurrencyCodeComesBeforeTheValueTransformationOfTheField() {
+        val withBoth = chosen(code = "USD", valueTransformation = ThousandsSeparatorTransformation)
+        val onlyCode = chosen(code = "JPY")
+
+        assertTrue(withBoth is CurrencyPrefixTransformation)
+        assertTrue(onlyCode is CurrencyPrefixTransformation)
+        assertEquals("USD 請輸入金額", withBoth.filter(AnnotatedString("")).text.text)
+        assertEquals("USD 1,234.50", withBoth.filter(AnnotatedString("1234.50")).text.text)
+        assertEquals("JPY 請輸入金額", onlyCode.filter(AnnotatedString("")).text.text)
+    }
+
+    @Test
+    fun aFieldWithOnlyAValueTransformationUsesIt() {
+        val chosen = chosen(valueTransformation = ThousandsSeparatorTransformation)
+
+        assertEquals(ThousandsSeparatorTransformation, chosen)
+        assertEquals("1,234.50", chosen.filter(AnnotatedString("1234.50")).text.text)
+    }
+
+    @Test
+    fun aFieldWithNoChoiceDrawsTheTextAsTyped() {
+        val chosen = chosen()
+
+        assertEquals(VisualTransformation.None, chosen)
+        assertEquals("1234.50", chosen.filter(AnnotatedString("1234.50")).text.text)
+        assertEquals("", chosen.filter(AnnotatedString("")).text.text)
+    }
 
     @Test
     fun aForeignAmountIsDrawnWithItsCodeAndSpaceBeforeIt() {

@@ -336,12 +336,9 @@ fun FormTextField(
         enabled = enabled,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
-        visualTransformation = when {
-            emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
-            currencyCode != null -> CurrencyPrefixTransformation(currencyCode, placeholder, tealFinanceSecondaryTextColor(scheme))
-            valueTransformation != null -> valueTransformation
-            else -> VisualTransformation.None
-        },
+        visualTransformation = fieldVisualTransformation(
+            emptyDisplay, currencyCode, valueTransformation, placeholder, tealFinanceSecondaryTextColor(scheme),
+        ),
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         interactionSource = interactions,
@@ -583,6 +580,23 @@ internal class CurrencyPrefixTransformation(
         }
         return TransformedText(AnnotatedString(prefix + inner.text.text), mapping)
     }
+}
+
+/**
+ * The transformation that a [FormTextField] draws its value with. The order decides: an [emptyDisplay] wins over a [currencyCode],
+ * a [currencyCode] wins over a [valueTransformation], and a field with none of them draws the text as typed.
+ */
+internal fun fieldVisualTransformation(
+    emptyDisplay: String?,
+    currencyCode: String?,
+    valueTransformation: VisualTransformation?,
+    placeholder: String,
+    placeholderColor: Color,
+): VisualTransformation = when {
+    emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+    currencyCode != null -> CurrencyPrefixTransformation(currencyCode, placeholder, placeholderColor)
+    valueTransformation != null -> valueTransformation
+    else -> VisualTransformation.None
 }
 
 /**
