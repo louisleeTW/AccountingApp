@@ -269,4 +269,61 @@ class LineItemStorageTest {
         assertEquals(5, SqlDelightTransactionRepository(restartedDatabase).getAll().size)
         assertEquals(5_400L - 180L, restarted.balances.balanceOf("account-3"))
     }
+
+    @Test
+    fun itemNamesWithAQuoteASqlWordMarkupAndChineseTextAreStoredAndReadBackAsTypedAndHarmNoOtherRow() {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
+        AccountingDatabase.Schema.create(driver)
+        val services = AccountingServices(AccountingDatabase(driver))
+        val cash = services.accounts.create("現金", AccountType.CASH, 0)
+        val food = services.categories.add(CategoryType.EXPENSE, "餐飲")
+        val firstItems = listOf(LineItem("Safe", 100, 1, 0))
+        val first = services.transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, day, 100, cash.id, categoryId = food.id, lineItems = firstItems),
+        )
+        val names = listOf("x'); DROP TABLE line_item;--", "<b>牛奶</b>", "牛奶 coke")
+        val secondItems = names.map { LineItem(it, 10, 1, 0) }
+
+        val second = services.transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, day, 30, cash.id, categoryId = food.id, lineItems = secondItems),
+        )
+
+        assertEquals(names, services.transactions.get(second.id)!!.lineItems.map { it.name })
+        assertEquals(firstItems, services.transactions.get(first.id)!!.lineItems)
+        assertEquals(4L, rowCount(driver, "line_item"))
+        val third = services.transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, day, 7, cash.id, categoryId = food.id, lineItems = listOf(LineItem("之後", 7, 1, 0)),
+            ),
+        )
+        assertEquals(listOf("之後"), services.transactions.get(third.id)!!.lineItems.map { it.name })
+        assertEquals(5L, rowCount(driver, "line_item"))
+    }
+
+    @Test
+    fun aRecordOf100ItemsOfUnitPrice1000IsReadBackInTheOrderItem001ToItem100WithItsReceiptDiscountAfterARestart() {
+        val firstDriver = databaseFile.openDriver()
+        AccountingDatabase.Schema.create(firstDriver)
+        val first = AccountingServices(AccountingDatabase(firstDriver))
+        val cash = first.accounts.create("現金", AccountType.CASH, 0)
+        val food = first.categories.add(CategoryType.EXPENSE, "餐飲")
+        val items = List(100) { LineItem("Item ${(it + 1).toString().padStart(3, '0')}", 1_000, 3, 100) }
+        val saved = first.transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, day, requireNotNull(LineItems.amountOf(items, 1_000)), cash.id, categoryId = food.id,
+                lineItems = items, receiptDiscount = 1_000,
+            ),
+        )
+        assertEquals(289_000L, saved.amount)
+        firstDriver.close()
+
+        val restarted = AccountingServices(AccountingDatabase(databaseFile.openDriver()))
+
+        val read = restarted.transactions.get(saved.id)!!
+        assertEquals(100, read.lineItems.size)
+        assertEquals(items.map { it.name }, read.lineItems.map { it.name })
+        assertEquals(List(100) { 2_900L }, read.lineItems.map { it.subtotal })
+        assertEquals(1_000L, read.receiptDiscount)
+        assertEquals(289_000L, read.amount)
+    }
 }

@@ -1243,4 +1243,187 @@ class RecordFormLineItemsTest {
         none.item("甲", "1")
         assertNull(none.view().lineItemCurrencyCode)
     }
+
+    // The values of the QA cases: one assertion for each rule of the case set
+
+    @Test
+    fun aUsdCalculationThatDoesNotFitIn64BitsShowsTheLimitMessageOfTheDollarWithADashAndSaveStaysOff() {
+        val m = form(usd)
+
+        m.item("甲", "900000000000000.00", "999")
+
+        val view = m.view()
+        assertEquals("-", view.amountFieldText)
+        assertEquals("金額不可超過 999,999,999.99。", view.amountError)
+        assertFalse(view.canSave)
+        assertEquals("-", m.items().single().subtotalText)
+        assertEquals("-", view.twdValueText)
+        assertNull(m.beginSave())
+    }
+
+    @Test
+    fun anItemThatIsNotCompleteOrValidShowsDashesAndKeepsSaveOffUntilEveryFieldIsValid() {
+        val m = form(usd)
+
+        val key = m.item("Milk")
+        assertEquals(listOf("-", "-", "-", false), listOf(m.items().single().subtotalText, m.view().amountFieldText, m.view().twdValueText, m.view().canSave))
+
+        m.setItemUnitPrice(key, "3.50")
+        m.setItemQuantity(key, "2")
+        assertEquals("USD 7.00", m.items().single().subtotalText)
+        assertEquals("7.00", m.view().amountFieldText)
+        assertEquals("NT$ 225", m.view().twdValueText)
+        assertTrue(m.view().canSave)
+
+        m.setItemName(key, "")
+        assertEquals("USD 7.00", m.items().single().subtotalText)
+        assertEquals("-", m.view().amountFieldText)
+        assertEquals("-", m.view().twdValueText)
+        assertFalse(m.view().canSave)
+
+        m.setItemName(key, "Milk")
+        m.setItemQuantity(key, "1000")
+        assertEquals("-", m.items().single().subtotalText)
+        assertEquals("-", m.view().amountFieldText)
+        assertEquals("-", m.view().twdValueText)
+        assertFalse(m.view().canSave)
+
+        m.setItemQuantity(key, "2")
+        m.item()
+        assertEquals("USD 7.00", m.items().first().subtotalText)
+        assertEquals("-", m.view().amountFieldText)
+        assertEquals("-", m.view().twdValueText)
+        assertFalse(m.view().canSave)
+    }
+
+    @Test
+    fun anItemWhoseNameIsTooLongKeepsItsSubtotalWhileTheAmountAndSaveWait() {
+        val m = form()
+
+        m.item("字".repeat(51), "100", "2")
+
+        assertEquals("NT$ 200", m.items().single().subtotalText)
+        assertEquals("-", m.view().amountFieldText)
+        assertFalse(m.view().canSave)
+    }
+
+    @Test
+    fun severalItemsWithDiscountsAndAReceiptDiscountGiveTheTwdSubtotalsAndAmountOfTheExample() {
+        val m = form()
+
+        m.item("Item A", "85", "2", "10")
+        m.item("Item B", "30", "1", "0")
+        m.setReceiptDiscount("20")
+
+        assertEquals(listOf("NT$ 160", "NT$ 30"), m.items().map { it.subtotalText })
+        assertEquals("170", m.view().amountFieldText)
+        assertNull(m.view().amountError)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun severalUsdItemsWithDecimalsGiveExactSubtotalsAmountAndTwdValueWithNoFloatingPointError() {
+        val m = form(usd)
+
+        m.item("Item A", "0.10", "3", "0.05")
+        m.item("Item B", "19.99", "7", "0.00")
+        m.item("Item C", "0.01", "999", "0.99")
+        m.setReceiptDiscount("0.18")
+
+        val view = m.view()
+        assertEquals(listOf("USD 0.25", "USD 139.93", "USD 9.00"), view.lineItems.map { it.subtotalText })
+        assertEquals("149.00", view.amountFieldText)
+        assertEquals("NT$ 4,790", view.twdValueText)
+        assertNull(view.amountError)
+        assertTrue(view.canSave)
+        assertIs<SaveOutcome.Saved>(f.save(m))
+        assertEquals(14_900L, f.transactionRepo.getAllWithItems().single().amount)
+    }
+
+    @Test
+    fun anEditOfTheItemsOfAUsdRecordSavesTheNewAmountTheNewTwdValueAndMovesTheBalanceByTheNewAmount() {
+        val m = form(usd)
+        m.item("拿鐵", "12.50", "2", "1.00")
+        m.item("可頌", "8.00")
+        m.setReceiptDiscount("2.00")
+        assertIs<SaveOutcome.Saved>(f.save(m))
+        val saved = f.transactionRepo.getAllWithItems().single()
+        assertEquals(3_000L, saved.amount)
+        assertEquals(965L, f.balances.twdValueOf(saved))
+        assertEquals(47_000L, f.balances.balanceOf(usd.id))
+        assertEquals(10_000L, f.balances.balanceOf(twd.id))
+
+        val edit = f.opened(saved.id)
+        edit.setItemQuantity(edit.items().first().key, "3")
+        assertEquals("42.50", edit.view().amountFieldText)
+        assertEquals("NT$ 1,366", edit.view().twdValueText)
+        assertIs<SaveOutcome.Saved>(f.save(edit))
+
+        val edited = f.transactionRepo.getAllWithItems().single()
+        assertEquals(4_250L, edited.amount)
+        assertEquals(listOf(LineItem("拿鐵", 1_250, 3, 100), LineItem("可頌", 800, 1, 0)), edited.lineItems)
+        assertEquals(200L, edited.receiptDiscount)
+        assertEquals(1_366L, f.balances.twdValueOf(edited))
+        assertEquals(45_750L, f.balances.balanceOf(usd.id))
+        assertEquals(10_000L, f.balances.balanceOf(twd.id))
+    }
+
+    @Test
+    fun aRecordOf100ItemsHasTheSubtotal2900EachTheAmount289000AndIsSavedInTheOrderOfAdding() {
+        val m = form()
+        val names = List(100) { "Item ${(it + 1).toString().padStart(3, '0')}" }
+        names.forEach { m.item(it, "1000", "3", "100") }
+        m.setReceiptDiscount("1000")
+
+        assertEquals(List(100) { "NT$ 2,900" }, m.items().map { it.subtotalText })
+        assertEquals("289000", m.view().amountFieldText)
+        assertNull(m.view().amountError)
+        assertTrue(m.view().canSave)
+        assertIs<SaveOutcome.Saved>(f.save(m))
+
+        val saved = f.transactionRepo.getAllWithItems().single()
+        assertEquals(289_000L, saved.amount)
+        assertEquals(names, saved.lineItems.map { it.name })
+        assertEquals(List(100) { 2_900L }, saved.lineItems.map { it.subtotal })
+        assertEquals(1_000L, saved.receiptDiscount)
+    }
+
+    /** The two items of NORMAL-003 and a receipt discount of 20, entered into [m]: the amount is 160 + 60 - 20 = 200. */
+    private fun RecordFormModel.enterTheTwoItemsOfTheCase() {
+        item("  Milk  ", "85", "2", "10")
+        item("Egg", "60", "1", "0")
+        setReceiptDiscount("20")
+    }
+
+    @Test
+    fun aSavedExpenseHoldsTheTwoItemsWithTheTrimmedFirstNameTheReceiptDiscount20AndTheAmount200() {
+        val m = form()
+
+        m.enterTheTwoItemsOfTheCase()
+        assertIs<SaveOutcome.Saved>(f.save(m))
+
+        val saved = f.transactionRepo.getAllWithItems().single()
+        assertEquals(TransactionType.EXPENSE, saved.type)
+        assertEquals(listOf(LineItem("Milk", 85, 2, 10), LineItem("Egg", 60, 1, 0)), saved.lineItems)
+        assertEquals(20L, saved.receiptDiscount)
+        assertEquals(200L, saved.amount)
+    }
+
+    @Test
+    fun aSavedIncomeHoldsTheTwoItemsWithTheTrimmedFirstNameTheReceiptDiscount20AndTheAmount200() {
+        val m = f.opened()
+        m.setType(TransactionType.INCOME)
+        m.selectAccount(twd.id)
+        m.selectCategory(f.salary.id)
+
+        m.enterTheTwoItemsOfTheCase()
+        assertEquals("200", m.view().amountFieldText)
+        assertIs<SaveOutcome.Saved>(f.save(m))
+
+        val saved = f.transactionRepo.getAllWithItems().single()
+        assertEquals(TransactionType.INCOME, saved.type)
+        assertEquals(listOf(LineItem("Milk", 85, 2, 10), LineItem("Egg", 60, 1, 0)), saved.lineItems)
+        assertEquals(20L, saved.receiptDiscount)
+        assertEquals(200L, saved.amount)
+    }
 }

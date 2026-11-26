@@ -244,8 +244,11 @@ internal sealed interface LineCalculation {
 
 /** The checks of one line item and the calculation of the amount (收支紀錄.md 明細項目與整單折扣, 收支紀錄-新增編輯.md 明細項目). */
 internal object LineItemRules {
-    /** [item] is set when every field is valid and the currency is known. */
-    class ItemCheck(val errors: LineItemErrors, val item: LineItem?)
+    /**
+     * [item] is set when every field is valid and the currency is known. [subtotal] needs only a valid unit price, quantity,
+     * and discount (the name is not part of it); it is null when one of them is not valid or the subtotal does not fit in 64 bits.
+     */
+    class ItemCheck(val errors: LineItemErrors, val item: LineItem?, val subtotal: Long?)
 
     fun check(form: LineItemForm, currency: Currency?): ItemCheck {
         val name = form.name.trim()
@@ -270,12 +273,12 @@ internal object LineItemRules {
         )
         val priceMinor = (price as? NumberCheck.Value)?.minor
         val discountMinor = (discount as? NumberCheck.Value)?.minor
-        val item = if (nameError == null && priceMinor != null && quantity != null && discountMinor != null) {
+        val numbers = if (priceMinor != null && quantity != null && discountMinor != null) {
             LineItem(name, priceMinor, quantity, discountMinor)
         } else {
             null
         }
-        return ItemCheck(errors, item)
+        return ItemCheck(errors, numbers.takeIf { nameError == null }, numbers?.subtotal)
     }
 
     fun checkReceiptDiscount(text: String, currency: Currency?): NumberCheck = checkNonNegative(text, currency, LineItemTexts.RECEIPT_DISCOUNT_SUBJECT)
@@ -582,7 +585,7 @@ internal object RecordFormRules {
                 unitPriceError = shown(itemErrors.unitPrice, item.unitPriceText, LineItemField.UnitPrice),
                 quantityError = shown(itemErrors.quantity, item.quantityText, LineItemField.Quantity),
                 discountError = itemErrors.discount,
-                subtotalText = LineItemRules.check(item, currency).item?.subtotal?.let { MoneyFormat.format(it, requireNotNull(currency)) }
+                subtotalText = LineItemRules.check(item, currency).subtotal?.let { MoneyFormat.format(it, requireNotNull(currency)) }
                     ?: RecordFormRules.NO_VALUE,
             )
         }
