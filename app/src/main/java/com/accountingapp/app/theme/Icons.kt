@@ -142,6 +142,14 @@ object TealFinanceIcons {
         fill = SolidColor(Color.Black),
     ).build()
 
+    /** The Material `close` icon of the store field that has a store (frame 76:634, title 清除商店). */
+    val Close: ImageVector = ImageVector.Builder(
+        name = "close", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes("M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"),
+        fill = SolidColor(Color.Black),
+    ).build()
+
     /** The `store` icon of the 商店 button of the home page (frame 97:76). */
     val Store: ImageVector = icon(
         "store", 18f,

@@ -86,6 +86,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import com.accountingapp.presentation.StoreOptionsRead
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,12 +138,21 @@ fun TransactionFormScreen(
     editId: String?,
     onDone: (String?, Boolean) -> Unit,
     onLink: (FormLink) -> Unit,
+    /** The page snackbar: the messages of the add store dialog (a failed save) show there. */
+    onMessage: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     var model by remember { mutableStateOf<RecordFormModel?>(null) }
-    var view by remember { mutableStateOf<RecordFormView?>(null) }
+    val source = rememberDeviceLocationSource()
     val scope = rememberCoroutineScope()
+    val latestOnMessage by rememberUpdatedState(onMessage)
+    val screen = remember { RecordFormScreenState { text, isError -> latestOnMessage(text, isError) } }
+    val runner = remember {
+        object : BlockingRunner {
+            override suspend fun <T> run(block: () -> T): T = app.db { block() }
+        }
+    }
 
-    fun changed() { view = model?.view() }
+    fun changed() = screen.publish(model)
 
     /** Reads what the model still needs (the record of an edit, then the options) and applies each result. */
     suspend fun load(m: RecordFormModel) {
@@ -168,6 +180,16 @@ fun TransactionFormScreen(
             m.finishOptionsRead(read)
             changed()
         }
+        if (m.needsStoreOptionsRead && m.state.recordLoad == LoadState.READY) {
+            val read = try {
+                app.db { m.readStoreOptions() }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                StoreOptionsRead.Failed
+            }
+            m.finishStoreOptionsRead(read)
+            changed()
+        }
     }
 
     /** The click on 重試: what failed is read again. */
@@ -178,10 +200,21 @@ fun TransactionFormScreen(
         }
     }
 
+    /** The click on 重試 under the store field: the stores are read again. */
+    fun retryStores(m: RecordFormModel) {
+        if (m.tapRetryStores()) {
+            changed()
+            scope.launch { load(m) }
+        }
+    }
+
     LaunchedEffect(Unit) {
         try {
             val m = app.db {
-                RecordFormModel(it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId, fetchRate = app.rateFetcher::fetch)
+                RecordFormModel(
+                    it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId,
+                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source,
+                )
             }
             m.open()
             model = m
@@ -195,7 +228,7 @@ fun TransactionFormScreen(
     }
 
     val m = model
-    val v = view
+    val v = screen.view
     fun cancel() {
         val current = model ?: return onDone(null, false)
         when (current.tapCancel()) {
@@ -286,6 +319,13 @@ fun TransactionFormScreen(
                     onFetchRate = ::fetchRate,
                     onRetry = { retry(m) },
                     onLink = { link -> link?.let(onLink) },
+                    onOpenStorePicker = {
+                        screen.openStorePicker(m)
+                    },
+                    onRetryStores = { retryStores(m) },
+                    onOpenPastItems = {
+                        if (screen.openPastItems(m)) scope.launch { screen.loadPastItems(m, runner) }
+                    },
                 )
                 FormButtonRow(
                     onCancel = ::cancel,
@@ -329,6 +369,56 @@ fun TransactionFormScreen(
         v.deleteDialog?.let { dialog ->
             DeleteRecordDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
         }
+        v.transferDialog?.let { dialog ->
+            FormDiscardDialog(
+                title = dialog.title,
+                body = dialog.body,
+                cancelLabel = dialog.cancelLabel,
+                confirmLabel = dialog.confirmLabel,
+                onCancel = { screen.edit(m) { cancelSwitchToTransfer() } },
+                onConfirm = { screen.edit(m) { confirmSwitchToTransfer() } },
+                buttons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS,
+            )
+        }
+        screen.picker?.let { picker ->
+            StorePickerSheet(
+                picker,
+                shownSort = pickerShownSort(picker, screen.choosing),
+                handlers = StorePickerHandlers(
+                    onSort = { sort ->
+                        // The position is requested here; the permission question needs the main thread of its own.
+                        if (screen.beginSort(m, sort)) scope.launch { screen.completeSort(m, Dispatchers.IO) }
+                    },
+                    onPick = { id -> screen.tapStore(m, id) },
+                    onAdd = { screen.openAddStore(m) },
+                    onCancel = { screen.cancelStorePicker(m) },
+                ),
+            )
+            screen.addStore?.let { addState ->
+                StoreFormDialog(
+                    state = addState,
+                    handlers = StoreFormHandlers(
+                        onName = { screen.editAddStore(m) { setName(it) } },
+                        onNote = { screen.editAddStore(m) { setNote(it) } },
+                        onLocate = { scope.launch { if (screen.beginLocate(m)) screen.locate(m, Dispatchers.IO) } },
+                        onClearLocation = { screen.editAddStore(m) { clearLocation() } },
+                        onCancel = { screen.cancelAddStore(m) },
+                        onSave = { scope.launch { screen.saveNewStore(m, runner) } },
+                    ),
+                )
+            }
+        }
+        screen.pastItems?.let { items ->
+            PastItemsSheet(
+                items,
+                PastItemsHandlers(
+                    onToggle = { key -> screen.togglePastItem(m, key) },
+                    onRetry = { if (screen.retryPastItems(m)) scope.launch { screen.loadPastItems(m, runner) } },
+                    onBringIn = { screen.bringInPastItems(m) },
+                    onCancel = { screen.cancelPastItems(m) },
+                ),
+            )
+        }
     }
 }
 
@@ -368,6 +458,9 @@ private fun RecordFormFields(
     onFetchRate: () -> Unit,
     onRetry: () -> Unit,
     onLink: (FormLink?) -> Unit,
+    onOpenStorePicker: () -> Unit,
+    onRetryStores: () -> Unit,
+    onOpenPastItems: () -> Unit,
 ) {
     val form = view.form
     fun edit(block: () -> Unit) {
@@ -399,7 +492,7 @@ private fun RecordFormFields(
             kind = FieldKind.LockedByRequest, // while 取得匯率 runs the date is dimmed to 0.6 (frame 76:276)
         )
         FormTextField(
-            value = form.amountText,
+            value = view.amountFieldText, // with line items the calculation (`-` until every item is valid), else the typed text
             onValueChange = { text -> edit { m.setAmount(text) } },
             label = view.amountLabel,
             placeholder = view.amountPlaceholder,
@@ -407,6 +500,8 @@ private fun RecordFormFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             valueTransformation = ThousandsSeparatorTransformation,
             suffix = view.amountCurrencyCode,
+            enabled = view.amountEnabled,
+            disabledTitle = view.amountDisabledTitle, // 金額由明細項目計算, the state description of the field that is off
         )
         if (view.showsTwdValue) ReadOnlyValueField(view.twdValueLabel, view.twdValueText)
         FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
@@ -466,6 +561,30 @@ private fun RecordFormFields(
                 )
             }
         }
+        if (view.showsStore) {
+            StoreFieldBlock(view, onOpen = onOpenStorePicker, onClear = { edit { m.tapClearStore() } }, onRetry = onRetryStores)
+            PillButton(
+                view.pastItemsLabel,
+                enabled = view.pastItemsEnabled,
+                onClick = onOpenPastItems,
+                modifier = Modifier.fillMaxWidth(),
+                disabledTitle = view.pastItemsDisabledTitle, // 請先選擇帳戶與商店 / 最多 100 筆明細項目
+            )
+        }
+        if (view.showsLineItems) {
+            LineItemsBlock(
+                view,
+                LineItemHandlers(
+                    onName = { key, text -> edit { m.setItemName(key, text) } },
+                    onUnitPrice = { key, text -> edit { m.setItemUnitPrice(key, text) } },
+                    onQuantity = { key, text -> edit { m.setItemQuantity(key, text) } },
+                    onDiscount = { key, text -> edit { m.setItemDiscount(key, text) } },
+                    onDelete = { key -> edit { m.removeLineItem(key) } },
+                    onAdd = { edit { m.addLineItem() } },
+                ),
+            )
+        }
+        if (view.showsReceiptDiscount) ReceiptDiscountField(view) { text -> edit { m.setReceiptDiscount(text) } }
         FormTextField(
             value = form.note,
             onValueChange = { text -> edit { m.setNote(text) } },

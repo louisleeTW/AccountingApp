@@ -407,7 +407,7 @@ private fun StoreDisableDialogView(dialog: StoreDisableDialog, onCancel: () -> U
  * are off, and while the save runs a layer covers the dialog.
  */
 @Composable
-private fun StoreFormDialog(
+internal fun StoreFormDialog(
     state: StoreFormState,
     handlers: StoreFormHandlers,
 ) {

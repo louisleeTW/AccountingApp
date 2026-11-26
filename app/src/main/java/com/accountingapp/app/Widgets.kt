@@ -236,6 +236,8 @@ private fun FieldFrame(
     accentLabelWhenFocused: Boolean = false,
     /** The space above the label and the left of the message line; the budget dialog frame gives its own. */
     layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
+    /** False draws the error border and label but no message line: the page draws the message elsewhere (quantity and discount of an item). */
+    showMessage: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -244,7 +246,7 @@ private fun FieldFrame(
         focused -> scheme.primary
         else -> tealFinanceFieldOutlineColor(scheme)
     }
-    val message = error ?: helper
+    val message = if (showMessage) error ?: helper else null
     Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(TEAL_FINANCE_FIELD_MESSAGE_GAP)) {
         Row(
             modifier
@@ -311,6 +313,12 @@ fun FormTextField(
     layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
     /** The unit at the end of the box, such as the currency code `USD` (frame 75:184): 14 Medium, `muted`. */
     suffix: String? = null,
+    /** False draws the field dimmed to 0.6 and takes no input (the amount that the line items calculate, frame 76:634). */
+    enabled: Boolean = true,
+    /** Spoken description of a field that is off, for the Title of the specification. */
+    disabledTitle: String? = null,
+    /** False draws the error border and label but not the message line (see [FieldFrame]). */
+    showMessage: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -318,6 +326,7 @@ fun FormTextField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         visualTransformation = when {
@@ -338,10 +347,12 @@ fun FormTextField(
                 focused = focused,
                 minHeight = tealFinanceTextFieldMinHeight(singleLine, layout),
                 shape = shape,
-                alpha = 1f,
+                alpha = fieldAlpha(FieldKind.Calculated, enabled),
+                modifier = Modifier.semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
                 layout = layout,
+                showMessage = showMessage,
                 trailing = suffix?.let { unit ->
                     { Text(unit, style = MaterialTheme.typography.labelLarge, color = tealFinanceSecondaryTextColor(scheme)) }
                 },
@@ -477,7 +488,7 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
 
 /** Read-only field that opens a picker when pressed. */
 @Composable
-private fun PressField(
+internal fun PressField(
     value: String,
     label: String,
     placeholder: String,
@@ -495,6 +506,8 @@ private fun PressField(
     shape: Shape = MaterialTheme.shapes.small,
     /** Draws the 2dp accent border and the accent label while the menu of the field is open (frame 71:57). */
     focused: Boolean = false,
+    /** The opacity that the frame draws for a state that [kind] does not know (the store field: dimmed while it loads, full when it failed); null takes it from [kind]. */
+    alpha: Float? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     FieldFrame(
@@ -506,7 +519,7 @@ private fun PressField(
         accentLabelWhenFocused = focused,
         minHeight = tealFinanceTextFieldMinHeight(singleLine = true),
         shape = shape,
-        alpha = fieldAlpha(kind, enabled),
+        alpha = alpha ?: fieldAlpha(kind, enabled),
         modifier = Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
@@ -532,13 +545,16 @@ enum class FieldKind {
 
     /** The date field of the record form while 取得匯率 runs (frame 76:276): 0.6, like the account field beside it. */
     LockedByRequest,
+
+    /** A text field that shows a calculated value and takes no input, the amount of a record with line items (frame 76:634): 0.6. */
+    Calculated,
 }
 
 /** The opacity of a field of [kind]: full while it can be used, else the dimmed value of its kind. */
 internal fun fieldAlpha(kind: FieldKind, enabled: Boolean): Float =
     if (enabled) 1f else when (kind) {
         FieldKind.Plain -> DEFAULT_DISABLED_ALPHA
-        FieldKind.OptionPick, FieldKind.LockedByRequest -> DISABLED_FIELD_ALPHA
+        FieldKind.OptionPick, FieldKind.LockedByRequest, FieldKind.Calculated -> DISABLED_FIELD_ALPHA
     }
 
 /** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */

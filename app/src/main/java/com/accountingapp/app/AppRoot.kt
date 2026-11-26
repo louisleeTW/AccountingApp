@@ -206,7 +206,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             onBack = { page = Page.Main(Tab.Home); reload++ },
                         )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
-                        is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
+                        is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)
                         is Page.RecurringList -> RecurringListScreen(
                             app, reload, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },
