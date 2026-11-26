@@ -132,6 +132,13 @@ internal object RecordFormRules {
     const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
 
+    /**
+     * 取得匯率 takes a tap when the rate field shows ([rateCurrency] is not null), nothing else runs ([idle]), and the
+     * date is set and valid. [date] is null when the date is empty or not valid: the button is off, with no title.
+     */
+    fun fetchRateEnabled(rateCurrency: Currency?, idle: Boolean, date: CalendarDate?): Boolean =
+        rateCurrency != null && idle && date != null
+
     fun currenciesOf(form: TransactionForm, currencyOf: CurrencyOf) = FormCurrencies(
         form.type,
         currencyOf(form.accountId),
@@ -897,10 +904,11 @@ class RecordFormModel(
     private val rateCurrency: Currency? get() = currencies.rateCurrency
 
     /**
-     * 取得匯率 takes a tap when the rate field shows and nothing else runs. The date of this form is always a valid
-     * calendar date, so the "date empty or not valid" rule of the specification cannot occur here.
+     * 取得匯率 takes a tap when the rate field shows and nothing else runs ([RecordFormRules.fetchRateEnabled]). The date
+     * of this form is a [CalendarDate], which is always set and valid, so the model passes it as it is.
      */
-    private val canFetchRate: Boolean get() = rateCurrency != null && editable && !state.fetchingRate
+    private val canFetchRate: Boolean
+        get() = RecordFormRules.fetchRateEnabled(rateCurrency, editable && !state.fetchingRate, state.form.date)
 
     /**
      * The click on 取得匯率: the button shows loading, the date, the account fields, and 儲存 are off until [finishFetchRate].

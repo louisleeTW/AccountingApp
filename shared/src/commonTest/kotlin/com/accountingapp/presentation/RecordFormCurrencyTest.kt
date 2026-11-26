@@ -471,6 +471,19 @@ class RecordFormCurrencyTest {
     }
 
     @Test
+    fun fetchRateIsOffWhenTheDateIsEmptyOrNotValidAndOnForAValidDate() {
+        val usd = Currency.USD
+        val validDate = CalendarDate(2026, 11, 26)
+
+        assertFalse(RecordFormRules.fetchRateEnabled(usd, idle = true, date = null))
+        assertTrue(RecordFormRules.fetchRateEnabled(usd, idle = true, date = validDate))
+        assertFalse(RecordFormRules.fetchRateEnabled(null, idle = true, date = validDate))
+        assertFalse(RecordFormRules.fetchRateEnabled(usd, idle = false, date = validDate))
+        // The button carries no title in any state: the view holds no title of the button, only its label.
+        assertEquals("取得匯率", f.expenseForm(f.usd("美元")).view().fetchRateLabel)
+    }
+
+    @Test
     fun fetchRateTakesNoTapWhileASaveRunsOrTheMinimumDialogIsOpen() {
         val usd = f.usd("美元", balanceMinor = 5_000, minimumMinor = 1_000)
         val saving = f.expenseForm(usd)
