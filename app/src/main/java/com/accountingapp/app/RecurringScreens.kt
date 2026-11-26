@@ -781,7 +781,7 @@ private fun RecurringFormFields(
                 // The failure of 取得匯率 shows above the form (frames 109:80, 109:159, 109:238).
                 RecurringFormRow.FetchError -> view.fetchError?.let { error -> MessageBanner(error) }
                 RecurringFormRow.Type -> RadioOptions(
-                    label = "類型 *",
+                    label = view.typeLabel,
                     options = TRANSACTION_TYPE_OPTIONS,
                     selected = form.type,
                     enabled = view.typeEnabled && !view.saving,
@@ -816,8 +816,8 @@ private fun RecurringFormFields(
                 }
                 RecurringFormRow.ToAccount -> FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
                     OptionPickerField(
-                        label = "轉入帳戶 *",
-                        placeholder = "請選擇轉入帳戶",
+                        label = view.toAccountLabel,
+                        placeholder = view.toAccountPlaceholder,
                         selectedId = form.toAccountId,
                         options = pairs(view.toAccountOptions),
                         enabled = view.accountFieldEnabled,
@@ -831,8 +831,8 @@ private fun RecurringFormFields(
                 }
                 RecurringFormRow.Category -> FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
                     OptionPickerField(
-                        label = "分類 *",
-                        placeholder = "請選擇分類",
+                        label = view.categoryLabel,
+                        placeholder = view.categoryPlaceholder,
                         selectedId = form.categoryId,
                         options = pairs(view.categoryOptions),
                         enabled = view.categoryFieldEnabled,
@@ -866,8 +866,8 @@ private fun RecurringFormFields(
                     shape = fieldShape,
                 )
                 RecurringFormRow.Period -> PickerField(
-                    label = "週期 *",
-                    placeholder = "請選擇週期",
+                    label = view.periodLabel,
+                    placeholder = view.periodPlaceholder,
                     selectedId = form.period?.name,
                     options = pairs(view.periodOptions),
                     enabled = !view.saving,
@@ -877,11 +877,11 @@ private fun RecurringFormFields(
                     onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
                 )
                 RecurringFormRow.StartDate -> DateField(
-                    label = "起始日 *",
+                    label = view.startDateLabel,
                     date = form.startDate,
                     onChange = { date -> date?.let { edit { m.selectStartDate(it) } } },
                     clearable = false,
-                    placeholder = "請選擇起始日",
+                    placeholder = view.startDatePlaceholder,
                     error = view.errors[RecurringField.StartDate],
                     enabled = view.startDateEnabled && !view.saving,
                     showIcon = true,
@@ -891,8 +891,8 @@ private fun RecurringFormFields(
                 RecurringFormRow.Note -> FormTextField(
                     value = form.note,
                     onValueChange = { text -> edit { m.setNote(text) } },
-                    label = "備註",
-                    placeholder = "選填備註",
+                    label = view.noteLabel,
+                    placeholder = view.notePlaceholder,
                     error = view.errors[RecurringField.Note],
                     // A multi-line box, 96 high, with no counter (frames 108:58, 110:2).
                     singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE,

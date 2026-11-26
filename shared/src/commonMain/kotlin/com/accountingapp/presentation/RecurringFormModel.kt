@@ -134,6 +134,17 @@ data class RecurringFormView(
     val amountInLabel: String = RecurringFormTexts.AMOUNT_IN_LABEL,
     val amountInPlaceholder: String = RecurringFormTexts.AMOUNT_IN_PLACEHOLDER,
     val amountInCurrencyCode: String? = null,
+    val typeLabel: String = RecurringFormTexts.TYPE_LABEL,
+    val toAccountLabel: String = RecurringFormTexts.TO_ACCOUNT_LABEL,
+    val toAccountPlaceholder: String = RecurringFormTexts.TO_ACCOUNT_PLACEHOLDER,
+    val categoryLabel: String = RecurringFormTexts.CATEGORY_LABEL,
+    val categoryPlaceholder: String = RecurringFormTexts.CATEGORY_PLACEHOLDER,
+    val periodLabel: String = RecurringFormTexts.PERIOD_LABEL,
+    val periodPlaceholder: String = RecurringFormTexts.PERIOD_PLACEHOLDER,
+    val startDateLabel: String = RecurringFormTexts.START_DATE_LABEL,
+    val startDatePlaceholder: String = RecurringFormTexts.START_DATE_PLACEHOLDER,
+    val noteLabel: String = RecurringFormTexts.NOTE_LABEL,
+    val notePlaceholder: String = RecurringFormTexts.NOTE_PLACEHOLDER,
 ) {
     val form: RecurringForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -149,8 +160,19 @@ data class RecurringFormView(
     val saveButton: SaveButtonLook get() = saveButtonLook(canSave, saving)
 }
 
-/** The texts of the currency fields of the rule form (週期紀錄-新增編輯.md 欄位說明); the frames draw the same texts. */
+/** The texts of the fields of the rule form (週期紀錄-新增編輯.md 欄位說明); the frames draw the same texts. */
 object RecurringFormTexts {
+    const val TYPE_LABEL = "類型 *"
+    const val TO_ACCOUNT_LABEL = "轉入帳戶 *"
+    const val TO_ACCOUNT_PLACEHOLDER = "請選擇轉入帳戶"
+    const val CATEGORY_LABEL = "分類 *"
+    const val CATEGORY_PLACEHOLDER = "請選擇分類"
+    const val PERIOD_LABEL = "週期 *"
+    const val PERIOD_PLACEHOLDER = "請選擇週期"
+    const val START_DATE_LABEL = "起始日 *"
+    const val START_DATE_PLACEHOLDER = "請選擇起始日"
+    const val NOTE_LABEL = "備註"
+    const val NOTE_PLACEHOLDER = "選填備註"
     const val AMOUNT_LABEL = "金額 *"
     const val AMOUNT_OUT_LABEL = "轉出金額 *"
     const val AMOUNT_PLACEHOLDER = "請輸入金額"
