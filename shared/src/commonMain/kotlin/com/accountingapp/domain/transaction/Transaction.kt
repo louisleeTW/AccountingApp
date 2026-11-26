@@ -123,4 +123,6 @@ data class TransactionDraft(
     /** For an expense or income: the line items, and the amount is their sum minus [receiptDiscount]. */
     val lineItems: List<LineItem> = emptyList(),
     val receiptDiscount: Long = 0,
+    /** For an expense or income: the store of the record, or null. A transfer has none. */
+    val storeId: String? = null,
 )

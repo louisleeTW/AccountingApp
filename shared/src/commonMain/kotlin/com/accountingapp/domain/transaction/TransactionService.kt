@@ -11,6 +11,10 @@ import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.store.InMemoryStoreRepository
+import com.accountingapp.domain.store.PastItem
+import com.accountingapp.domain.store.PastItems
+import com.accountingapp.domain.store.StoreRepository
 import kotlin.time.Clock
 
 /**
@@ -23,8 +27,20 @@ class TransactionService(
     private val categories: CategoryRepository,
     private val newId: () -> String = SequentialIds("transaction") { repository.getAll().map { it.id } },
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** The stores that a record can name. */
+    private val stores: StoreRepository = InMemoryStoreRepository(),
 ) {
     fun get(id: String): Transaction? = repository.get(id)
+
+    /**
+     * The past items of a store (收支紀錄-新增編輯.md 從過去品項帶入 Dialog): one entry for each item name in the saved records
+     * of the store whose account has [currency], with the unit price and date of its latest use. Reads the records with
+     * their line items.
+     */
+    fun pastItems(storeId: String, currency: Currency): List<PastItem> {
+        val currencies = accounts.getAll().associate { it.id to it.currency }
+        return PastItems.of(repository.getAllWithItems(), storeId) { currencies[it] == currency }
+    }
 
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
@@ -58,11 +74,16 @@ class TransactionService(
     }
 
     /**
-     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds] and the category [keepCategoryId]
-     * may be archived or disabled, because the thing that is edited already uses them.
+     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds], the category [keepCategoryId] and the
+     * store [keepStoreId] may be archived or disabled, because the thing that is edited already uses them.
      */
-    fun check(draft: TransactionDraft, keepAccountIds: Set<String> = emptySet(), keepCategoryId: String? = null) {
-        validate(draft, keepAccountIds, keepCategoryId)
+    fun check(
+        draft: TransactionDraft,
+        keepAccountIds: Set<String> = emptySet(),
+        keepCategoryId: String? = null,
+        keepStoreId: String? = null,
+    ) {
+        validate(draft, keepAccountIds, keepCategoryId, keepStoreId)
     }
 
     fun delete(id: String) {
@@ -75,10 +96,10 @@ class TransactionService(
     private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
 
     private fun validate(draft: TransactionDraft, original: Transaction?) {
-        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId)
+        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId, original?.storeId)
     }
 
-    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?) {
+    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?, originalStoreId: String?) {
         val source = draft.accountId?.let(accounts::get)
         if (draft.amount !in 1..AmountLimits.maxInput(source?.currency ?: Currency.TWD)) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
@@ -89,11 +110,13 @@ class TransactionService(
                 checkAccount(draft.toAccountId, originalAccounts)
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
+                if (draft.storeId != null) fail(DomainError.StoreNotAllowed)
                 checkTransferCurrencies(draft, requireNotNull(source), requireNotNull(accounts.get(requireNotNull(draft.toAccountId))))
             }
             TransactionType.EXPENSE, TransactionType.INCOME -> {
                 val expected = if (draft.type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME
                 checkCategory(draft.categoryId, expected, originalCategoryId)
+                checkStore(draft.storeId, originalStoreId)
                 checkExpenseOrIncomeCurrency(draft, requireNotNull(source))
             }
         }
@@ -187,6 +210,13 @@ class TransactionService(
         if (!category.enabled && categoryId != originalCategoryId) fail(DomainError.CategoryDisabled)
     }
 
+    /** The store is optional. It must exist, and it must be enabled unless the record already has it. */
+    private fun checkStore(storeId: String?, originalStoreId: String?) {
+        if (storeId == null) return
+        val store = stores.get(storeId) ?: fail(DomainError.StoreNotFound)
+        if (!store.enabled && storeId != originalStoreId) fail(DomainError.RecordStoreDisabled)
+    }
+
     companion object {
         const val MAX_NOTE_LENGTH = 100
     }
@@ -209,4 +239,5 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     savedAt = savedAt,
     lineItems = lineItems.map { it.copy(name = it.name.trim()) },
     receiptDiscount = receiptDiscount,
+    storeId = storeId.takeIf { type != TransactionType.TRANSFER },
 )

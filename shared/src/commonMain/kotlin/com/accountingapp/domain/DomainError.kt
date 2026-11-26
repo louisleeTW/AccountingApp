@@ -79,6 +79,12 @@ sealed class DomainError {
 
     /** An enable of a store that is not disabled. */
     data object StoreNotDisabled : DomainError()
+
+    /** A transfer has a store. */
+    data object StoreNotAllowed : DomainError()
+
+    /** The store of a new or changed record is disabled, and it is not the store that the record already has. */
+    data object RecordStoreDisabled : DomainError()
     data object RecurringRuleNotFound : DomainError()
     data object RecurringRuleAlreadyPaused : DomainError()
     data object RecurringRuleAlreadyActive : DomainError()

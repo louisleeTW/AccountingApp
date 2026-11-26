@@ -24,7 +24,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val recurringRepository = SqlDelightRecurringRuleRepository(database)
     private val storeRepository = SqlDelightStoreRepository(database)
 
-    val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository)
+    val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository, stores = storeRepository)
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
     val accounts = AccountService(accountRepository, beforeUnarchive = { recurring.onAccountRestored(it, today()) })
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })

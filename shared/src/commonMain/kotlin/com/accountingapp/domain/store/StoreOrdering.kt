@@ -16,7 +16,8 @@ object StoreOrdering {
         if (byDate != 0) byDate else compareNames(a.store.name, b.store.name)
     }
 
-    private fun compareNames(a: String, b: String): Int {
+    /** Name ascending, letters without case first; the store options and the past items of a store use it. */
+    internal fun compareNames(a: String, b: String): Int {
         val byLetters = a.lowercase().compareTo(b.lowercase())
         return if (byLetters != 0) byLetters else a.compareTo(b)
     }
