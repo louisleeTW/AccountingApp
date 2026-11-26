@@ -1,6 +1,15 @@
 package com.accountingapp.app
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -1430,6 +1439,39 @@ fun TableMessageCard(
     }
 }
 
+/** The tooltip of the `arrow_back` button of a page title row (the specification: 提示（Tooltip）為「返回」). */
+const val PAGE_BACK_TOOLTIP = "返回"
+
+/** The content description of the `arrow_back` button; it is the same text as [PAGE_BACK_TOOLTIP]. */
+const val PAGE_BACK_DESCRIPTION = PAGE_BACK_TOOLTIP
+
+/**
+ * The `arrow_back` button of a page title row. A tap goes back. A press-and-hold shows the plain tooltip
+ * [PAGE_BACK_TOOLTIP] and the release of that hold does not go back (`combinedClickable` calls `onLongClick`
+ * instead of `onClick`). The tooltip is shown by the long click itself, so the built-in tooltip gesture is off.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun PageBackButton(onBack: () -> Unit) {
+    val tooltipState = rememberTooltipState()
+    val scope = rememberCoroutineScope()
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(PAGE_BACK_TOOLTIP) } },
+        state = tooltipState,
+        enableUserInput = false,
+    ) {
+        Icon(
+            TealFinanceIcons.ArrowBack,
+            contentDescription = PAGE_BACK_DESCRIPTION,
+            modifier = Modifier.size(24.dp).combinedClickable(
+                onClick = onBack,
+                onLongClick = { scope.launch { tooltipState.show() } },
+            ),
+        )
+    }
+}
+
 /**
  * Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing]
  * after the title. [endContent] sits at the end of the bar (the 週期紀錄 button of the home page).
@@ -1446,13 +1488,7 @@ fun PageTopBar(
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            Icon(
-                TealFinanceIcons.ArrowBack,
-                contentDescription = "返回",
-                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
-            )
-        }
+        if (onBack != null) PageBackButton(onBack)
         Text(title, if (endContent != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.titleLarge)
         trailing?.invoke()
         endContent?.invoke()
