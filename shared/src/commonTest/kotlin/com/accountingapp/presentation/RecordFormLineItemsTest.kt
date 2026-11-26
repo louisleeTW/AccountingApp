@@ -1224,7 +1224,7 @@ class RecordFormLineItemsTest {
         assertEquals("折扣", LineItemTexts.DISCOUNT_LABEL)
         assertEquals("選填折扣", LineItemTexts.DISCOUNT_PLACEHOLDER)
         assertEquals("小計", LineItemTexts.SUBTOTAL_LABEL)
-        assertEquals("刪除明細項目", LineItemTexts.DELETE_TITLE)
+        assertEquals("刪除明細項目", LineItemTexts.DELETE_ITEM_TITLE)
         assertEquals("最多 100 筆明細項目", LineItemTexts.MAX_ITEMS_TITLE)
         assertEquals("金額由明細項目計算", LineItemTexts.AMOUNT_DISABLED_TITLE)
         assertEquals("切換為轉帳", RecordFormModel.TRANSFER_DIALOG_TITLE)

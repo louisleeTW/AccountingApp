@@ -208,16 +208,26 @@ abstract class TransactionRepositoryContract {
     }
 
     @Test
-    fun aRecordReadWithItemsStillReplacesOrRemovesItsItemsWhenItIsSavedWithOtherItems() {
+    fun aRecordReadWithItemsStillReplacesItsItemsWhenItIsSavedWithOtherItems() {
         val repository = newRepository()
         val items = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5))
         repository.save(expense.copy(amount = 205, lineItems = items, receiptDiscount = 5))
         val read = repository.getAllWithItems().single()
 
         repository.save(read.copy(amount = 7, lineItems = listOf(LineItem("丁", 7, 1, 0)), receiptDiscount = 0))
+
         assertEquals(listOf(LineItem("丁", 7, 1, 0)), repository.get("transaction-1")!!.lineItems)
+    }
+
+    @Test
+    fun aRecordReadWithItemsStillRemovesItsItemsWhenItIsSavedWithNoItems() {
+        val repository = newRepository()
+        val items = listOf(LineItem("丙", 10, 1, 0), LineItem("甲", 100, 2, 5))
+        repository.save(expense.copy(amount = 205, lineItems = items, receiptDiscount = 5))
+        val read = repository.getAllWithItems().single()
 
         repository.save(read.copy(amount = 50, lineItems = emptyList(), receiptDiscount = 0))
+
         assertEquals(emptyList(), repository.get("transaction-1")!!.lineItems)
         assertEquals(emptyList(), repository.getAllWithItems().single().lineItems)
     }

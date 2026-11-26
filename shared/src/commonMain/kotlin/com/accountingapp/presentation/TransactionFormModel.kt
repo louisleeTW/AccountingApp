@@ -124,7 +124,7 @@ object LineItemTexts {
     const val RECEIPT_DISCOUNT_PLACEHOLDER = "請輸入整單折扣"
 
     /** Title of the delete button of an item. */
-    const val DELETE_TITLE = "刪除明細項目"
+    const val DELETE_ITEM_TITLE = "刪除明細項目"
 
     /** Title of the add button (and of 從過去品項帶入) at 100 items. */
     const val MAX_ITEMS_TITLE = "最多 100 筆明細項目"
@@ -137,7 +137,13 @@ object LineItemTexts {
     const val UNIT_PRICE_REQUIRED = "請輸入單價。"
     const val QUANTITY_INVALID = "數量須為 1 到 999 的整數。"
     const val DISCOUNT_ABOVE_PRODUCT = "折扣不可大於單價乘以數量。"
-    const val NO_VALUE = "-"
+
+    /** The subject words of the amount format messages, and the message of a calculated amount below the minimum. */
+    const val UNIT_PRICE_SUBJECT = "單價"
+    const val DISCOUNT_SUBJECT = "折扣"
+    const val RECEIPT_DISCOUNT_SUBJECT = "整單折扣"
+
+    fun amountBelowMinimum(minimum: String) = "金額須至少為 $minimum，請調整明細項目或整單折扣。"
 }
 
 /** One line item as the screen draws it. A message of an empty field shows only after the user edited that field. */
@@ -248,9 +254,9 @@ internal object LineItemRules {
             name.length > LineItems.MAX_NAME_LENGTH -> LineItemTexts.NAME_TOO_LONG
             else -> null
         }
-        val price = checkPositive(form.unitPriceText, currency)
+        val price = checkUnitPrice(form.unitPriceText, currency)
         val quantity = parseQuantity(form.quantityText)
-        var discount = checkNonNegative(form.discountText, currency, "折扣")
+        var discount = checkNonNegative(form.discountText, currency, LineItemTexts.DISCOUNT_SUBJECT)
         // The discount is compared with unit price x quantity once both are valid. A product that does not fit in 64 bits is above any discount.
         if (discount is NumberCheck.Value && price is NumberCheck.Value && quantity != null) {
             val product = LineItems.productOf(price.minor, quantity)
@@ -272,7 +278,7 @@ internal object LineItemRules {
         return ItemCheck(errors, item)
     }
 
-    fun checkReceiptDiscount(text: String, currency: Currency?): NumberCheck = checkNonNegative(text, currency, "整單折扣")
+    fun checkReceiptDiscount(text: String, currency: Currency?): NumberCheck = checkNonNegative(text, currency, LineItemTexts.RECEIPT_DISCOUNT_SUBJECT)
 
     /** The amount of a form with items: the sum of the subtotals minus 整單折扣, when every field is valid and an account is chosen. */
     fun calculate(form: TransactionForm, currency: Currency?): LineCalculation {
@@ -284,10 +290,10 @@ internal object LineItemRules {
     }
 
     /** The unit price: required, above 0. A value that does not fit in a 64-bit integer gets the format message (the unit price has no upper limit of its own). */
-    private fun checkPositive(text: String, currency: Currency?): NumberCheck {
+    private fun checkUnitPrice(text: String, currency: Currency?): NumberCheck {
         val cleaned = text.trim().replace(",", "")
         if (cleaned.isEmpty()) return NumberCheck.Invalid(LineItemTexts.UNIT_PRICE_REQUIRED)
-        val formatMessage = amountFormatMessage("單價", currency ?: Currency.TWD)
+        val formatMessage = amountFormatMessage(LineItemTexts.UNIT_PRICE_SUBJECT, currency ?: Currency.TWD)
         if (currency == null) return if (looseNumber(cleaned)?.positive == true) NumberCheck.Unknown else NumberCheck.Invalid(formatMessage)
         val parsed = parseAmount(text, currency, min = Long.MIN_VALUE, max = Long.MAX_VALUE)
         return if (parsed is AmountParse.Value && parsed.minor >= 1) NumberCheck.Value(parsed.minor) else NumberCheck.Invalid(formatMessage)
@@ -372,7 +378,7 @@ internal object RecordFormRules {
             LineCalculation.Overflow -> AmountCheck.Invalid(amountTooLargeMessage(AMOUNT_SUBJECT, requireNotNull(currency)))
             is LineCalculation.Amount -> when {
                 calculation.minor < 1 ->
-                    AmountCheck.Invalid("金額須至少為 ${MoneyFormat.plain(1, requireNotNull(currency))}，請調整明細項目或整單折扣。")
+                    AmountCheck.Invalid(LineItemTexts.amountBelowMinimum(MoneyFormat.plain(1, requireNotNull(currency))))
                 calculation.minor > AmountLimits.maxInput(requireNotNull(currency)) ->
                     AmountCheck.Invalid(amountTooLargeMessage(AMOUNT_SUBJECT, currency))
                 else -> AmountCheck.Valid(calculation.minor)
@@ -399,7 +405,7 @@ internal object RecordFormRules {
         val amountIn = if (currencies.crossTransfer) amountInCheck(form, currencies) else null
         val valueOutOfRange = !currencies.transfer && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
             twdValue(amount.minor, currencies.fromCurrency, rate.rate) == null
-        val items = hasItems(form)
+        val withItems = hasItems(form)
         return TransactionFormErrors(
             amount = (amount as? AmountCheck.Invalid)?.message?.takeIf { it != AMOUNT_PENDING },
             account = if (form.accountId == null) (if (currencies.transfer) "請選擇轉出帳戶" else "請選擇帳戶") else null,
@@ -414,8 +420,8 @@ internal object RecordFormRules {
             amountIn = (amountIn as? AmountCheck.Invalid)?.message,
             rate = (rate as? RateCheck.Invalid)?.message,
             valueOutOfRange = valueOutOfRange,
-            lineItems = if (items) form.items.map { LineItemRules.check(it, currencies.fromCurrency).errors } else emptyList(),
-            receiptDiscount = if (items) {
+            lineItems = if (withItems) form.items.map { LineItemRules.check(it, currencies.fromCurrency).errors } else emptyList(),
+            receiptDiscount = if (withItems) {
                 (LineItemRules.checkReceiptDiscount(form.receiptDiscountText, currencies.fromCurrency) as? NumberCheck.Invalid)?.message
             } else {
                 null
@@ -577,7 +583,7 @@ internal object RecordFormRules {
                 quantityError = shown(itemErrors.quantity, item.quantityText, LineItemField.Quantity),
                 discountError = itemErrors.discount,
                 subtotalText = LineItemRules.check(item, currency).item?.subtotal?.let { MoneyFormat.format(it, requireNotNull(currency)) }
-                    ?: LineItemTexts.NO_VALUE,
+                    ?: RecordFormRules.NO_VALUE,
             )
         }
     }
@@ -985,7 +991,7 @@ class RecordFormModel(
     /** The immutable value that the screen draws. Take a new one after every change of the model. */
     fun view(): RecordFormView {
         val transfer = state.form.type == TransactionType.TRANSFER
-        val items = RecordFormRules.hasItems(state.form)
+        val withItems = RecordFormRules.hasItems(state.form)
         val errors = RecordFormRules.validate(state.form, currencyOf)
         return RecordFormView(
             state = state,
@@ -1022,7 +1028,7 @@ class RecordFormModel(
             addCategoryLinkLabel = "前往新增分類",
             // An empty field shows its required message only after the user typed in it (see [RequiredInput]).
             // With line items the amount is a calculation, so its message always shows.
-            amountError = if (!items && state.form.amountText.isEmpty() && RequiredInput.Amount !in state.touched) null else errors.amount,
+            amountError = if (!withItems && state.form.amountText.isEmpty() && RequiredInput.Amount !in state.touched) null else errors.amount,
             toAccountError = RecordFormRules.TO_ACCOUNT_REQUIRED.takeIf { transfer && state.form.toAccountId == null && state.toAccountCleared }
                 ?: RecordFormRules.UNSUPPORTED_TRANSFER.takeIf { currencies.unsupportedTransfer },
             noteError = errors.note,
@@ -1053,14 +1059,14 @@ class RecordFormModel(
             dateEnabled = !state.fetchingRate,
             accountFieldsEnabled = !state.fetchingRate,
             amountFieldText = RecordFormRules.amountFieldText(state.form, currencies),
-            amountEnabled = !items,
-            amountDisabledTitle = LineItemTexts.AMOUNT_DISABLED_TITLE.takeIf { items },
+            amountEnabled = !withItems,
+            amountDisabledTitle = LineItemTexts.AMOUNT_DISABLED_TITLE.takeIf { withItems },
             showsLineItems = !transfer,
             lineItems = RecordFormRules.itemViews(state.form, currencies.fromCurrency, errors, state.touchedItemFields),
             lineItemCurrencyCode = currencies.fromCurrency?.name,
             addLineItemEnabled = state.form.items.size < LineItems.MAX_COUNT,
             addLineItemDisabledTitle = LineItemTexts.MAX_ITEMS_TITLE.takeIf { state.form.items.size >= LineItems.MAX_COUNT },
-            showsReceiptDiscount = items,
+            showsReceiptDiscount = withItems,
             receiptDiscountText = state.form.receiptDiscountText,
             receiptDiscountError = errors.receiptDiscount,
             transferDialog = TransferDialogView(
