@@ -1,6 +1,8 @@
 package com.accountingapp.domain.location
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The result of one request for the current position. The store list and the store form map each kind to its message. */
@@ -22,14 +24,18 @@ object LocationRequest {
     /**
      * Permission denied gives [LocationResult.PermissionDenied] and asks no position. Otherwise the position source has
      * [TIMEOUT_MILLIS] to answer; no position (the phone has none, the source fails, or the time is over) gives
-     * [LocationResult.NotAvailable]. A cancelled request is cancelled and gives no result.
+     * [LocationResult.NotAvailable]. A cancelled request is cancelled and gives no result;
+     * a time limit inside the source that ends while the request is not cancelled gives [LocationResult.NotAvailable].
      */
     suspend fun request(source: LocationSource): LocationResult {
         val position = try {
             if (!source.permissionGranted()) return LocationResult.PermissionDenied
             withTimeoutOrNull(TIMEOUT_MILLIS) { source.positionOrNull() }
+        } catch (e: CancellationException) {
+            // A time limit of the source itself is also a CancellationException; only a cancelled request is rethrown.
+            currentCoroutineContext().ensureActive()
+            null
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
             null
         }
         return position?.let(LocationResult::Position) ?: LocationResult.NotAvailable

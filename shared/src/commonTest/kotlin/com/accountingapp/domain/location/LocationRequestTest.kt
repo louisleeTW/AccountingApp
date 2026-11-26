@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -167,6 +168,33 @@ class LocationRequestTest {
         request.cancelAndJoin()
 
         assertNull(result)
+    }
+
+    @Test
+    fun aSourceWithItsOwnTimeLimitThatEndsGivesTheNotAvailableKindWhenTheCallerIsNotCancelled() = runTest {
+        val source = object : LocationSource {
+            override suspend fun permissionGranted(): Boolean = true
+
+            override suspend fun positionOrNull(): GeoPoint? = withTimeout(1_000) { awaitCancellation() }
+        }
+
+        val result = LocationRequest.request(source)
+
+        assertEquals(LocationResult.NotAvailable, result)
+        assertEquals(1_000, currentTime)
+    }
+
+    @Test
+    fun aPermissionQuestionWithItsOwnTimeLimitThatEndsGivesTheNotAvailableKindWhenTheCallerIsNotCancelled() = runTest {
+        val source = object : LocationSource {
+            override suspend fun permissionGranted(): Boolean = withTimeout(1_000) { awaitCancellation() }
+
+            override suspend fun positionOrNull(): GeoPoint? = taipei
+        }
+
+        val result = LocationRequest.request(source)
+
+        assertEquals(LocationResult.NotAvailable, result)
     }
 
     @Test

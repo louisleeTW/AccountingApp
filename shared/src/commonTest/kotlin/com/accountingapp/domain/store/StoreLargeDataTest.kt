@@ -27,8 +27,10 @@ class StoreLargeDataTest {
         val latitudes = mutableMapOf<String, Double?>()
         val lastUsed = mutableMapOf<String, Int?>()
         for (number in 1..1_000) {
-            val name = "Shop " + number.toString().padStart(4, '0')
-            val latitude = if (number % 2 == 1) 25.0000 + 0.0001 * number else null
+            // The name order of two stores is not their creation order (37 and 1000 have no common factor).
+            val name = "Shop " + ((number * 37) % 1_000).toString().padStart(4, '0')
+            // Two located stores share one latitude, so they have the same distance; the default order decides between them.
+            val latitude = if (number % 2 == 1) 25.0000 + 0.0001 * ((number + 3) / 4) else null
             val store = service.add(StoreDraft(name, latitude?.let { GeoPoint(it, 121.5000) }))
             latitudes[store.id] = latitude
             var latest: Int? = null
@@ -46,7 +48,7 @@ class StoreLargeDataTest {
             lastUsed[store.id] = latest
         }
         for (number in 1..100) {
-            val store = service.add(StoreDraft("Unused " + number.toString().padStart(3, '0')))
+            val store = service.add(StoreDraft("Unused " + ((number * 37) % 100).toString().padStart(3, '0')))
             latitudes[store.id] = null
             lastUsed[store.id] = null
         }
