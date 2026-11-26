@@ -350,6 +350,16 @@ class RateFetcherTest {
     }
 
     @Test
+    fun noConnectionGivesNoNetworkAtOnceWithoutWaitingForTheFifteenSecondLimit() = runTest {
+        val transport = FakeTransport(mapOf(frankfurterPast to noConnection(), jsdelivrPast to noConnection(), mirrorPast to noConnection()))
+
+        val result = fetchRate(transport)
+
+        assertEquals(RateFetchResult.NoNetwork, result)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
     fun aSourceThatAnsweredWithAnErrorMakesTheResultServiceFailureNotNoNetwork() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to noConnection(), mirrorPast to noConnection()))
 
@@ -433,5 +443,40 @@ class RateFetcherTest {
 
         assertEquals(first, second)
         assertEquals(2, transport.requests.size)
+    }
+
+    @Test
+    fun aFailedFetchLeavesNothingThatChangesTheNextFetchOfTheSameFetcher() = runTest {
+        val allFail = mapOf<String, suspend () -> TransportAnswer>(
+            frankfurterPast to status(500), jsdelivrPast to status(500), mirrorPast to status(500),
+        )
+        val noNetwork = mapOf<String, suspend () -> TransportAnswer>(
+            frankfurterPast to noConnection(), jsdelivrPast to noConnection(), mirrorPast to noConnection(),
+        )
+        val firstSourceAnswers = mapOf(frankfurterPast to ok(frankfurter("USD", "32.985")))
+        val answers = allFail.toMutableMap()
+        val transport = FakeTransport(answers)
+        val fetcher = RateFetcher(transport)
+        fun switchTo(next: Map<String, suspend () -> TransportAnswer>) {
+            answers.clear()
+            answers.putAll(next)
+            transport.requests.clear()
+        }
+
+        val first = fetcher.fetch(Currency.USD, pastDay, today)
+        switchTo(firstSourceAnswers)
+        val second = fetcher.fetch(Currency.USD, pastDay, today)
+        val secondRequests = transport.requests.toList()
+        switchTo(noNetwork)
+        val third = fetcher.fetch(Currency.USD, pastDay, today)
+        switchTo(firstSourceAnswers)
+        val fourth = fetcher.fetch(Currency.USD, pastDay, today)
+
+        assertEquals(RateFetchResult.ServiceFailure, first)
+        assertEquals(success("32.985"), second)
+        assertEquals(listOf(frankfurterPast), secondRequests)
+        assertEquals(RateFetchResult.NoNetwork, third)
+        assertEquals(success("32.985"), fourth)
+        assertEquals(listOf(frankfurterPast), transport.requests)
     }
 }
