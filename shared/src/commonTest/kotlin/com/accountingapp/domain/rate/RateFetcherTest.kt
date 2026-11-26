@@ -56,14 +56,14 @@ class RateFetcherTest {
 
     private fun success(text: String) = RateFetchResult.Success(ExchangeRate.parse(text))
 
-    private suspend fun fetchUsd(
+    private suspend fun fetchRate(
         transport: RateTransport,
         date: CalendarDate = pastDay,
         currency: Currency = Currency.USD,
     ): RateFetchResult = RateFetcher(transport).fetch(currency, date, today)
 
     /** The result for a Frankfurter answer that holds [text] as the rate; the other sources fail, so they never decide. */
-    private suspend fun rateOf(text: String): RateFetchResult = fetchUsd(
+    private suspend fun rateOf(text: String): RateFetchResult = fetchRate(
         FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", text)), jsdelivrPast to status(500), mirrorPast to status(500))),
     )
 
@@ -73,7 +73,7 @@ class RateFetcherTest {
     fun aSuccessAnswerForUsdGivesOneUsdEqualsTheRateInTwd() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", "32.5"))))
 
-        val result = fetchUsd(transport)
+        val result = fetchRate(transport)
 
         assertEquals(success("32.5"), result)
         assertEquals(32_500_000L, (result as RateFetchResult.Success).rate.micros)
@@ -84,7 +84,7 @@ class RateFetcherTest {
         val url = "https://api.frankfurter.dev/v2/rates?base=JPY&quotes=TWD&date=2026-11-02"
         val transport = FakeTransport(mapOf(url to ok(frankfurter("JPY", "0.20613"))))
 
-        val result = fetchUsd(transport, currency = Currency.JPY)
+        val result = fetchRate(transport, currency = Currency.JPY)
 
         assertEquals(success("0.20613"), result)
     }
@@ -95,7 +95,7 @@ class RateFetcherTest {
             """{"date":"2026-11-02","base":"USD","quote":"TWD","rate":32.5}]"""
         val transport = FakeTransport(mapOf(frankfurterPast to ok(body)))
 
-        assertEquals(success("32.5"), fetchUsd(transport))
+        assertEquals(success("32.5"), fetchRate(transport))
     }
 
     // ---- rounding to 6 decimals, .5 up ----
@@ -133,7 +133,7 @@ class RateFetcherTest {
     fun aPastDateAsksForThatDateAndTheRequestHoldsOnlyTheCurrencyCodeAndTheDate() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to ok(frankfurter("USD", "32.5"))))
 
-        fetchUsd(transport)
+        fetchRate(transport)
 
         assertEquals(listOf(frankfurterPast), transport.requests)
     }
@@ -142,7 +142,7 @@ class RateFetcherTest {
     fun aFutureDateAsksForTheLatestRate() = runTest {
         val transport = FakeTransport(mapOf(frankfurterLatest to ok(frankfurter("USD", "32.985", "2026-11-25"))))
 
-        val result = fetchUsd(transport, date = CalendarDate(2026, 11, 26))
+        val result = fetchRate(transport, date = CalendarDate(2026, 11, 26))
 
         assertEquals(success("32.985"), result)
         assertEquals(listOf(frankfurterLatest), transport.requests)
@@ -153,7 +153,7 @@ class RateFetcherTest {
         val url = "https://api.frankfurter.dev/v2/rates?base=USD&quotes=TWD&date=2026-11-25"
         val transport = FakeTransport(mapOf(url to ok(frankfurter("USD", "32.985", "2026-11-25"))))
 
-        fetchUsd(transport, date = today)
+        fetchRate(transport, date = today)
 
         assertEquals(listOf(url), transport.requests)
     }
@@ -161,11 +161,11 @@ class RateFetcherTest {
     @Test
     fun theSecondSourceGetsTheSameKindOfRequestForAPastDateAndForAFutureDate() = runTest {
         val past = FakeTransport(mapOf(frankfurterPast to status(503), jsdelivrPast to ok(fawaz("usd", "32.63721794"))))
-        fetchUsd(past)
+        fetchRate(past)
         assertEquals(listOf(frankfurterPast, jsdelivrPast), past.requests)
 
         val future = FakeTransport(mapOf(frankfurterLatest to status(503), jsdelivrLatest to ok(fawaz("usd", "32.9"))))
-        fetchUsd(future, date = CalendarDate(2027, 1, 1))
+        fetchRate(future, date = CalendarDate(2027, 1, 1))
         assertEquals(listOf(frankfurterLatest, jsdelivrLatest), future.requests)
     }
 
@@ -174,13 +174,13 @@ class RateFetcherTest {
         val frankfurterToday = "https://api.frankfurter.dev/v2/rates?base=USD&quotes=TWD&date=2026-11-25"
         val mirrorLatest = "https://latest.currency-api.pages.dev/v1/currencies/usd.json"
         val viaCdn = FakeTransport(mapOf(frankfurterToday to status(503), jsdelivrLatest to ok(fawaz("usd", "32.99", "2026-11-24"))))
-        assertEquals(success("32.99"), fetchUsd(viaCdn, date = today))
+        assertEquals(success("32.99"), fetchRate(viaCdn, date = today))
         assertEquals(listOf(frankfurterToday, jsdelivrLatest), viaCdn.requests)
 
         val viaMirror = FakeTransport(
             mapOf(frankfurterToday to status(503), jsdelivrLatest to status(502), mirrorLatest to ok(fawaz("usd", "32.98", "2026-11-24"))),
         )
-        assertEquals(success("32.98"), fetchUsd(viaMirror, date = today))
+        assertEquals(success("32.98"), fetchRate(viaMirror, date = today))
         assertEquals(listOf(frankfurterToday, jsdelivrLatest, mirrorLatest), viaMirror.requests)
     }
 
@@ -188,7 +188,7 @@ class RateFetcherTest {
     fun anUnreadableAnswerOfTheSecondSourceGivesServiceFailure() = runTest {
         for (body in listOf("<html>Challenge</html>", "[1]", """{"date":"2026-11-02","usd":5}""")) {
             val transport = FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to ok(body), mirrorPast to status(500)))
-            assertEquals(RateFetchResult.ServiceFailure, fetchUsd(transport), body)
+            assertEquals(RateFetchResult.ServiceFailure, fetchRate(transport), body)
         }
     }
 
@@ -196,7 +196,7 @@ class RateFetcherTest {
 
     @Test
     fun anAnswerWithoutTheCurrencyGivesNoRateForTheDate() = runTest {
-        suspend fun resultOf(body: String) = fetchUsd(FakeTransport(mapOf(frankfurterPast to ok(body))))
+        suspend fun resultOf(body: String) = fetchRate(FakeTransport(mapOf(frankfurterPast to ok(body))))
 
         assertEquals(RateFetchResult.NoRateForDate, resultOf("[]"), "an empty list")
         assertEquals(
@@ -218,7 +218,7 @@ class RateFetcherTest {
 
     @Test
     fun anAnswerWithoutTheDateGivesNoRateForTheDate() = runTest {
-        suspend fun resultOf(body: String) = fetchUsd(FakeTransport(mapOf(frankfurterPast to ok(body))))
+        suspend fun resultOf(body: String) = fetchRate(FakeTransport(mapOf(frankfurterPast to ok(body))))
 
         assertEquals(
             RateFetchResult.NoRateForDate,
@@ -234,7 +234,7 @@ class RateFetcherTest {
 
     @Test
     fun aNoRateAnswerOfTheSecondSourceGivesNoRateForTheDate() = runTest {
-        suspend fun resultOf(body: String) = fetchUsd(
+        suspend fun resultOf(body: String) = fetchRate(
             FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to ok(body))),
         )
 
@@ -248,7 +248,7 @@ class RateFetcherTest {
     fun aNoRateAnswerOfTheFirstSourceIsFinalAndTheSecondSourceIsNotAsked() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to ok("[]")))
 
-        val result = fetchUsd(transport)
+        val result = fetchRate(transport)
 
         assertEquals(RateFetchResult.NoRateForDate, result)
         assertEquals(listOf(frankfurterPast), transport.requests)
@@ -262,13 +262,13 @@ class RateFetcherTest {
             val transport = FakeTransport(
                 mapOf(frankfurterPast to status(code), jsdelivrPast to status(code), mirrorPast to status(code)),
             )
-            assertEquals(RateFetchResult.ServiceFailure, fetchUsd(transport), "status $code")
+            assertEquals(RateFetchResult.ServiceFailure, fetchRate(transport), "status $code")
         }
     }
 
     @Test
     fun anAnswerThatCannotBeReadGivesServiceFailure() = runTest {
-        suspend fun resultOf(body: String) = fetchUsd(
+        suspend fun resultOf(body: String) = fetchRate(
             FakeTransport(mapOf(frankfurterPast to ok(body), jsdelivrPast to status(500), mirrorPast to status(500))),
         )
 
@@ -297,14 +297,14 @@ class RateFetcherTest {
     fun aTransportErrorOtherThanNoConnectionGivesServiceFailure() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to ioFailure(), jsdelivrPast to ioFailure(), mirrorPast to ioFailure()))
 
-        assertEquals(RateFetchResult.ServiceFailure, fetchUsd(transport))
+        assertEquals(RateFetchResult.ServiceFailure, fetchRate(transport))
     }
 
     @Test
     fun noAnswerWithinFifteenSecondsGivesServiceFailure() = runTest {
         val never = CompletableDeferred<TransportAnswer>()
         val transport = FakeTransport(mapOf(frankfurterPast to { never.await() }))
-        val fetching = async { fetchUsd(transport) }
+        val fetching = async { fetchRate(transport) }
 
         advanceTimeBy(14_999)
         runCurrent()
@@ -326,7 +326,7 @@ class RateFetcherTest {
             ),
         )
 
-        val result = fetchUsd(transport)
+        val result = fetchRate(transport)
 
         assertEquals(RateFetchResult.ServiceFailure, result)
         assertEquals(15_000L, currentTime)
@@ -336,7 +336,7 @@ class RateFetcherTest {
     fun aSlowFirstSourceThatAnswersInTimeStillGivesItsRate() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to { delay(14_000); TransportAnswer(200, frankfurter("USD", "32.5")) }))
 
-        assertEquals(success("32.5"), fetchUsd(transport))
+        assertEquals(success("32.5"), fetchRate(transport))
         assertEquals(14_000L, currentTime)
     }
 
@@ -346,14 +346,14 @@ class RateFetcherTest {
     fun noConnectionGivesNoNetwork() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to noConnection(), jsdelivrPast to noConnection(), mirrorPast to noConnection()))
 
-        assertEquals(RateFetchResult.NoNetwork, fetchUsd(transport))
+        assertEquals(RateFetchResult.NoNetwork, fetchRate(transport))
     }
 
     @Test
     fun aSourceThatAnsweredWithAnErrorMakesTheResultServiceFailureNotNoNetwork() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to noConnection(), mirrorPast to noConnection()))
 
-        assertEquals(RateFetchResult.ServiceFailure, fetchUsd(transport))
+        assertEquals(RateFetchResult.ServiceFailure, fetchRate(transport))
     }
 
     // ---- the second source ----
@@ -362,7 +362,7 @@ class RateFetcherTest {
     fun whenTheFirstSourceFailsTheSecondSourceIsAskedAndItsAnswerGivesTheResult() = runTest {
         val transport = FakeTransport(mapOf(frankfurterPast to status(500), jsdelivrPast to ok(fawaz("usd", "32.63721794"))))
 
-        val result = fetchUsd(transport)
+        val result = fetchRate(transport)
 
         assertEquals(success("32.637218"), result)
         assertEquals(listOf(frankfurterPast, jsdelivrPast), transport.requests)
@@ -372,7 +372,7 @@ class RateFetcherTest {
     fun theSecondSourceIsAlsoAskedWhenTheFirstOneCannotBeReachedOrReadOrFailsInTransport() = runTest {
         for (first in listOf(noConnection(), ioFailure(), ok("<html></html>"), status(404))) {
             val transport = FakeTransport(mapOf(frankfurterPast to first, jsdelivrPast to ok(fawaz("usd", "32.6"))))
-            assertEquals(success("32.6"), fetchUsd(transport))
+            assertEquals(success("32.6"), fetchRate(transport))
             assertEquals(2, transport.requests.size)
         }
     }
@@ -383,7 +383,7 @@ class RateFetcherTest {
             mapOf(frankfurterPast to status(500), jsdelivrPast to status(502), mirrorPast to ok(fawaz("usd", "32.6372179"))),
         )
 
-        assertEquals(success("32.637218"), fetchUsd(transport))
+        assertEquals(success("32.637218"), fetchRate(transport))
         assertEquals(listOf(frankfurterPast, jsdelivrPast, mirrorPast), transport.requests)
     }
 
@@ -394,7 +394,7 @@ class RateFetcherTest {
         val body = """{"date":"2026-11-02","krw":{"twd":0.0243,"usd":0.00075}}"""
         val transport = FakeTransport(mapOf(first to status(500), url to ok(body)))
 
-        assertEquals(success("0.0243"), fetchUsd(transport, currency = Currency.KRW))
+        assertEquals(success("0.0243"), fetchRate(transport, currency = Currency.KRW))
     }
 
     // ---- cancellation and misuse ----
@@ -403,7 +403,7 @@ class RateFetcherTest {
     fun aCancelledFetchIsNotAServiceFailure() = runTest {
         val never = CompletableDeferred<TransportAnswer>()
         val transport = FakeTransport(mapOf(frankfurterPast to { never.await() }))
-        val fetching = async { fetchUsd(transport) }
+        val fetching = async { fetchRate(transport) }
         runCurrent()
 
         fetching.cancel()
@@ -417,7 +417,7 @@ class RateFetcherTest {
     fun twdHasNoRateToFetch() = runTest {
         val transport = FakeTransport(emptyMap())
 
-        val failure = runCatching { fetchUsd(transport, currency = Currency.TWD) }.exceptionOrNull()
+        val failure = runCatching { fetchRate(transport, currency = Currency.TWD) }.exceptionOrNull()
 
         assertTrue(failure is IllegalArgumentException)
         assertEquals(emptyList(), transport.requests)
