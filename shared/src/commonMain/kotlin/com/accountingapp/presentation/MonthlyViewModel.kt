@@ -8,6 +8,7 @@ import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.transaction.TransactionType
+import kotlin.concurrent.Volatile
 
 data class TotalRow(val label: String, val amountText: String)
 

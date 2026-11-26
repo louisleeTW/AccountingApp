@@ -28,7 +28,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /** A record repository that counts the reads of the records (with and without line items) and can be told to fail them. */
-internal class ObservedTransactionRepository(
+internal class ReadCountingTransactionRepository(
     private val inner: TransactionRepository = InMemoryTransactionRepository(),
 ) : TransactionRepository by inner {
     var plainReads = 0
@@ -59,7 +59,7 @@ internal class ObservedTransactionRepository(
 class BudgetTwdValueTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
-    private val transactionRepo = ObservedTransactionRepository()
+    private val transactionRepo = ReadCountingTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
@@ -105,7 +105,7 @@ class BudgetTwdValueTest {
         return mapOf("cash" to cash.id, "bank" to bank.id, "usd" to usd.id, "oldCard" to oldCard.id, "food" to food.id, "traffic" to traffic.id)
     }
 
-    // ---- the calculation example of 計算規則 (record 9 is the USD record) ----
+    // 計算規則的範例（紀錄 9 是美元紀錄）
 
     @Test
     fun theCalculationExampleGivesUsd632Used368LeftAndTheOtherRowsTheirListedValues() {
@@ -158,7 +158,7 @@ class BudgetTwdValueTest {
         assertEquals(budgets.categoryRows(november), both.categories)
     }
 
-    // ---- the budget and the used amount of a foreign account are TWD amounts ----
+    // 外幣帳戶的預算與已用金額都是新台幣金額
 
     @Test
     fun theBudgetOfAForeignAccountIsATwdAmountThatIsComparedWithTheTwdValueOfItsExpenses() {
@@ -245,7 +245,7 @@ class BudgetTwdValueTest {
         assertEquals(3_100L, budgets.accountRows(november).single().used)
     }
 
-    // ---- the texts of the budget page ----
+    // 預算頁的文字
 
     @Test
     fun theBudgetPageShowsTheTwdUsedAndRemainingTextsOfTheCalculationExample() {
@@ -264,7 +264,7 @@ class BudgetTwdValueTest {
         )
     }
 
-    // ---- sums that do not fit, and the number of reads ----
+    // 超出範圍的加總與讀取次數
 
     @Test
     fun aUsedAmountThatDoesNotFitIn64BitsIsAnErrorAndNeverAWrappedNumber() {
