@@ -139,6 +139,12 @@ data class RecurringFormView(
     val saving: Boolean get() = state.saving
     val discardDialogOpen: Boolean get() = state.discardDialogOpen
 
+    /** The code drawn before the amount in the field: the code of a foreign account, none for TWD or before an account is chosen (週期紀錄-新增編輯.md 欄位說明 金額). */
+    val amountPrefix: String? get() = amountCurrencyCode?.takeIf { it != Currency.TWD.name }
+
+    /** The code drawn before 轉入金額: the code of a foreign target account, none when the target is TWD (欄位說明 轉入金額). */
+    val amountInPrefix: String? get() = amountInCurrencyCode?.takeIf { it != Currency.TWD.name }
+
     /** 儲存 keeps its normal colours while the save runs, and takes no tap. */
     val saveButton: SaveButtonLook get() = saveButtonLook(canSave, saving)
 }

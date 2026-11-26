@@ -950,9 +950,11 @@ class TealFinanceThemeTest {
     // Layout values of the recurring rule list, the recurring rule form and their dialogs (QA round 4, part E3).
 
     @Test
-    fun theNoteFieldOfTheRecurringRuleFormIsAOneLineFieldOf60WhileTheRecordFormKeepsItsNoteBoxOf96() {
-        assertEquals(60.dp, tealFinanceTextFieldMinHeight(singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE))
+    fun theNoteFieldOfTheRecurringRuleFormIsAMultiLineBoxOf96LikeTheRecordForm() {
+        // Stage 3 (frames 108:58, 110:2): the note is a multi line box; the other fields stay one line of 60.
+        assertEquals(96.dp, tealFinanceTextFieldMinHeight(singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE))
         assertEquals(96.dp, tealFinanceTextFieldMinHeight(singleLine = false))
+        assertEquals(60.dp, tealFinanceTextFieldMinHeight(singleLine = true))
         assertEquals(TEAL_FINANCE_FORM_FIELD_LAYOUT.boxHeight(hasError = false), tealFinanceTextFieldMinHeight(singleLine = true))
     }
 

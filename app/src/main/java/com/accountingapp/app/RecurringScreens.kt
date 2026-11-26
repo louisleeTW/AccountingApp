@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +86,7 @@ import com.accountingapp.presentation.RecurringEditResult
 import com.accountingapp.presentation.RecurringField
 import com.accountingapp.presentation.RecurringFormModel
 import com.accountingapp.presentation.RecurringFormView
+import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.RecurringListModel
 import com.accountingapp.presentation.RecurringListState
@@ -336,16 +339,24 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
             Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_RULE_ROW_GAP)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_RULE_TITLE_ROW), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    Text(row.typeText, Modifier.lineBox(TEAL_FINANCE_RULE_TYPE_LINE), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        row.amountText,
-                        Modifier.lineBox(TEAL_FINANCE_RULE_AMOUNT_LINE),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = tealFinanceAmountColor(row.type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
+                // A press-and-hold on the amount shows the full amount (週期紀錄-清單.md 資料表格 金額: 提示 完整金額); the amount is cut with … when it is too long (frame 111:2).
+                TooltipOnLongPress(row.amountTooltip, Modifier.fillMaxWidth()) { trigger ->
+                    RuleTitleRow(
+                        type = { Text(row.typeText, Modifier.lineBox(TEAL_FINANCE_RULE_TYPE_LINE), style = MaterialTheme.typography.titleSmall) },
+                        amount = {
+                            Text(
+                                row.amountText,
+                                Modifier.lineBox(TEAL_FINANCE_RULE_AMOUNT_LINE).then(trigger),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = tealFinanceAmountColor(row.type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        tag = { StateTag(row.stateText, if (row.actions.contains(RecurringAction.PAUSE)) MaterialTheme.colorScheme.primary else muted) },
                     )
-                    StateTag(row.stateText, if (row.actions.contains(RecurringAction.PAUSE)) MaterialTheme.colorScheme.primary else muted)
                 }
                 DetailRow("帳戶") { DetailText(row.accountText, singleLine = true) }
                 DetailRow("分類") { DetailText(row.categoryText, singleLine = true) }
@@ -376,6 +387,70 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Where the state chip and the amount go in the title row of a rule card (frames 110:983 and 111:2). */
+internal enum class RuleTitleShape {
+    /** Type, amount, and chip on one line. */
+    OneLine,
+
+    /** The amount does not leave room for the chip: the chip goes under the type, at the left edge (frame 110:983). */
+    TagBelow,
+
+    /** The amount does not even fit beside the type: it is cut with … and the chip stays on the line (frame 111:2). */
+    AmountCut,
+}
+
+/** The shape of the title row from the widths of its parts in pixels: [available] is the row, [gap] the space between two parts. */
+internal fun ruleTitleShape(available: Int, type: Int, amount: Int, tag: Int, gap: Int): RuleTitleShape = when {
+    type + gap + amount + gap + tag <= available -> RuleTitleShape.OneLine
+    type + gap + amount <= available -> RuleTitleShape.TagBelow
+    else -> RuleTitleShape.AmountCut
+}
+
+/** The width that a cut amount keeps: what the type, the chip, and the two gaps leave of the row. */
+internal fun ruleAmountCutWidth(available: Int, type: Int, tag: Int, gap: Int): Int = (available - type - tag - 2 * gap).coerceAtLeast(0)
+
+/**
+ * The title row of a rule card: [type], [amount], and [tag], 8 apart and centred in the line. The shape comes from [ruleTitleShape]:
+ * the chip wraps under the type when it does not fit, and an amount that is too long for its line is cut with an ellipsis.
+ */
+@Composable
+private fun RuleTitleRow(type: @Composable () -> Unit, amount: @Composable () -> Unit, tag: @Composable () -> Unit) {
+    Layout(
+        content = {
+            type()
+            amount()
+            tag()
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_RULE_TITLE_ROW),
+    ) { measurables, constraints ->
+        val gap = 8.dp.roundToPx()
+        val available = constraints.maxWidth
+        val (typeBox, amountBox, tagBox) = measurables
+        val typePlaceable = typeBox.measure(Constraints())
+        val tagPlaceable = tagBox.measure(Constraints())
+        val shape = ruleTitleShape(available, typePlaceable.width, amountBox.maxIntrinsicWidth(Constraints.Infinity), tagPlaceable.width, gap)
+        val amountPlaceable = amountBox.measure(
+            if (shape == RuleTitleShape.AmountCut) {
+                Constraints(maxWidth = ruleAmountCutWidth(available, typePlaceable.width, tagPlaceable.width, gap))
+            } else {
+                Constraints()
+            },
+        )
+        val line = maxOf(typePlaceable.height, amountPlaceable.height, if (shape == RuleTitleShape.TagBelow) 0 else tagPlaceable.height)
+        val height = (if (shape == RuleTitleShape.TagBelow) line + tagPlaceable.height else line).coerceAtLeast(constraints.minHeight)
+        layout(available, height) {
+            val amountX = typePlaceable.width + gap
+            typePlaceable.placeRelative(0, (line - typePlaceable.height) / 2)
+            amountPlaceable.placeRelative(amountX, (line - amountPlaceable.height) / 2)
+            if (shape == RuleTitleShape.TagBelow) {
+                tagPlaceable.placeRelative(0, line)
+            } else {
+                tagPlaceable.placeRelative(amountX + amountPlaceable.width + gap, (line - tagPlaceable.height) / 2)
             }
         }
     }
@@ -465,8 +540,80 @@ private fun DeleteRuleDialog(dialog: RecurringDeleteDialog, onCancel: () -> Unit
 
 
 /**
+ * What the rule form screen draws: the [RecurringFormView] that the model hands out. The model is a plain object that Compose cannot
+ * observe, so [publish] takes a new immutable view after every call of the model into a `mutableStateOf` value; the composables get
+ * that value, so Compose compares it and redraws what changed (a view that is equal draws nothing). The steps "call the model, then
+ * show its state" are functions of this class, so a test runs the same steps as the screen.
+ */
+internal class RecurringFormScreenState {
+    var view by mutableStateOf<RecurringFormView?>(null)
+        private set
+
+    fun publish(model: RecurringFormModel?) {
+        view = model?.view()
+    }
+
+    /** One edit of the form: the model changes, then its new view goes to the screen. */
+    fun edit(model: RecurringFormModel, edit: RecurringFormModel.() -> Unit) {
+        model.edit()
+        publish(model)
+    }
+
+    /**
+     * The tap on 取得匯率: the button loads and the account fields and 儲存 are off (the view says so) until the source answers; then
+     * the rate (or the message of the failure) shows. The request itself waits off the main thread and ends in 15 seconds
+     * ([RecurringFormModel.performFetchRate]). False when nothing starts (no rate field, a fetch or a save runs, a dialog is open).
+     */
+    suspend fun fetchRate(model: RecurringFormModel): Boolean {
+        val request = model.beginFetchRate() ?: return false
+        publish(model)
+        try {
+            val result = model.performFetchRate(request)
+            model.finishFetchRate(request, result)
+        } finally {
+            publish(model)
+        }
+        return true
+    }
+}
+
+/** The rows of the rule form, from the top (the order of the frames 108:2, 110:2, 110:311). */
+internal enum class RecurringFormRow { OptionsError, FetchError, Type, Amount, Account, ToAccount, Category, Rate, FetchRate, AmountIn, Period, StartDate, Note }
+
+/**
+ * The rows that the form draws, in order: the error boxes (a failed read of the options, then a failed 取得匯率), 類型, 金額, the
+ * account (a transfer: both accounts, else the account and the category), the rate with 取得匯率 when it shows, 轉入金額 when it
+ * shows, 週期, 起始日, 備註.
+ */
+internal fun recurringFormRows(
+    type: TransactionType,
+    showsRate: Boolean,
+    showsAmountIn: Boolean,
+    optionsError: String?,
+    fetchError: String?,
+): List<RecurringFormRow> = buildList {
+    if (optionsError != null) add(RecurringFormRow.OptionsError)
+    if (fetchError != null) add(RecurringFormRow.FetchError)
+    add(RecurringFormRow.Type)
+    add(RecurringFormRow.Amount)
+    add(RecurringFormRow.Account)
+    add(if (type == TransactionType.TRANSFER) RecurringFormRow.ToAccount else RecurringFormRow.Category)
+    if (showsRate) {
+        add(RecurringFormRow.Rate)
+        add(RecurringFormRow.FetchRate)
+    }
+    if (showsAmountIn) add(RecurringFormRow.AmountIn)
+    add(RecurringFormRow.Period)
+    add(RecurringFormRow.StartDate)
+    add(RecurringFormRow.Note)
+}
+
+internal fun recurringFormRows(view: RecurringFormView): List<RecurringFormRow> =
+    recurringFormRows(view.form.type, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError)
+
+/**
  * The add and edit form of a recurring rule. Every decision (field options, hints, messages, save scenarios, the
- * discard dialog) comes from [RecurringFormModel]; this code draws its state and sends the taps to it.
+ * discard dialog, 取得匯率) comes from [RecurringFormModel]; this code draws its state and sends the taps to it.
  *
  * [onDone] leaves the form for the list with an optional message; [onLink] leaves it for the page of a link.
  */
@@ -479,12 +626,12 @@ fun RecurringFormScreen(
     onLink: (FormLink) -> Unit,
 ) {
     var model by remember { mutableStateOf<RecurringFormModel?>(null) }
-    // The model is a plain object that Compose cannot observe. After every change of it the screen takes a new
-    // immutable [RecurringFormView]; the composables get that value, so Compose compares it and redraws what changed.
-    var view by remember { mutableStateOf<RecurringFormView?>(null) }
+    // After every change of the model the screen takes a new immutable [RecurringFormView] (see [RecurringFormScreenState]); the
+    // composables get that value, so Compose compares it and redraws what changed.
+    val screen = remember { RecurringFormScreenState() }
     val scope = rememberCoroutineScope()
 
-    fun changed() { view = model?.view() }
+    fun changed() = screen.publish(model)
 
     suspend fun loadOptions(m: RecurringFormModel) {
         val read = try {
@@ -499,7 +646,9 @@ fun RecurringFormScreen(
 
     LaunchedEffect(Unit) {
         try {
-            val m = app.db { RecurringFormModel(it.recurring, it.accounts, it.categories, ::systemToday, editId) }
+            val m = app.db {
+                RecurringFormModel(it.recurring, it.accounts, it.categories, ::systemToday, editId, fetchRate = app.rateFetcher::fetch)
+            }
             m.open()
             model = m
             changed()
@@ -520,7 +669,7 @@ fun RecurringFormScreen(
     }
 
     val m = model
-    val v = view
+    val v = screen.view
     fun cancel() {
         val current = model ?: return onDone(null, false)
         when (current.tapCancel()) {
@@ -553,6 +702,12 @@ fun RecurringFormScreen(
         }
     }
 
+    /** The tap on 取得匯率 (see [RecurringFormScreenState.fetchRate]). */
+    fun fetchRate() {
+        val current = model ?: return
+        scope.launch { screen.fetchRate(current) }
+    }
+
     Column(Modifier.fillMaxSize()) {
         PageTopBar(RecurringFormModel.titleFor(editId), onBack = ::cancel)
         if (m == null || v == null || v.state.ruleLoading) {
@@ -569,6 +724,7 @@ fun RecurringFormScreen(
                         v,
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                         onChange = ::changed,
+                        onFetchRate = ::fetchRate,
                         onRetry = {
                             if (m.tapRetry()) {
                                 changed()
@@ -597,7 +753,7 @@ fun RecurringFormScreen(
 }
 
 /**
- * The fields of the form, in the order of the frames. They draw [view] (an immutable value that Compose compares);
+ * The fields of the form, in the order of [recurringFormRows]. They draw [view] (an immutable value that Compose compares);
  * every edit goes to [m], and [onChange] then gives the screen a new view.
  */
 @Composable
@@ -606,6 +762,7 @@ private fun RecurringFormFields(
     view: RecurringFormView,
     modifier: Modifier,
     onChange: () -> Unit,
+    onFetchRate: () -> Unit,
     onRetry: () -> Unit,
     onLink: (FormLink?) -> Unit,
 ) {
@@ -619,106 +776,131 @@ private fun RecurringFormFields(
     val fieldShape = MaterialTheme.shapes.small
 
     Column(modifier, Arrangement.spacedBy(16.dp)) {
-        view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
-        RadioOptions(
-            label = "類型 *",
-            options = TRANSACTION_TYPE_OPTIONS,
-            selected = form.type,
-            enabled = view.typeEnabled && !view.saving,
-            onSelect = { type -> edit { m.setType(type) } },
-            disabledTitle = view.typeDisabledTitle,
-        )
-        FormTextField(
-            value = form.amountText,
-            onValueChange = { text -> edit { m.setAmount(text) } },
-            label = "金額 *",
-            placeholder = "請輸入金額",
-            error = view.errors[RecurringField.Amount],
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            shape = fieldShape,
-        )
-        FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-            OptionPickerField(
-                label = view.accountLabel,
-                placeholder = view.accountPlaceholder,
-                selectedId = form.accountId,
-                options = pairs(view.accountOptions),
-                enabled = view.accountFieldEnabled,
-                error = view.errors[RecurringField.Account],
-                loading = view.optionsLoading,
-                form = PickForm.Recurring,
-                helper = view.accountHint,
-                helperWarning = true,
-                onPick = { id -> edit { m.selectAccount(id) } },
-            )
-        }
-        if (view.showsToAccount) {
-            FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
-                OptionPickerField(
-                    label = "轉入帳戶 *",
-                    placeholder = "請選擇轉入帳戶",
-                    selectedId = form.toAccountId,
-                    options = pairs(view.toAccountOptions),
-                    enabled = view.accountFieldEnabled,
-                    error = view.errors[RecurringField.ToAccount],
-                    loading = view.optionsLoading,
-                form = PickForm.Recurring,
-                    helper = view.toAccountHint,
-                    helperWarning = true,
-                    onPick = { id -> edit { m.selectToAccount(id) } },
+        recurringFormRows(view).forEach { row ->
+            when (row) {
+                RecurringFormRow.OptionsError -> view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
+                // The failure of 取得匯率 shows above the form (frames 109:80, 109:159, 109:238).
+                RecurringFormRow.FetchError -> view.fetchError?.let { error -> MessageBanner(error) }
+                RecurringFormRow.Type -> RadioOptions(
+                    label = "類型 *",
+                    options = TRANSACTION_TYPE_OPTIONS,
+                    selected = form.type,
+                    enabled = view.typeEnabled && !view.saving,
+                    onSelect = { type -> edit { m.setType(type) } },
+                    disabledTitle = view.typeDisabledTitle,
+                )
+                RecurringFormRow.Amount -> FormTextField(
+                    value = form.amountText,
+                    onValueChange = { text -> edit { m.setAmount(text) } },
+                    label = view.amountLabel,
+                    placeholder = view.amountPlaceholder,
+                    error = view.errors[RecurringField.Amount],
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    // The code of a foreign account stands before the amount inside the field (frames 108:2, 109:317).
+                    valueTransformation = amountTransformation(view.amountPrefix),
+                    shape = fieldShape,
+                )
+                RecurringFormRow.Account -> FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+                    OptionPickerField(
+                        label = view.accountLabel,
+                        placeholder = view.accountPlaceholder,
+                        selectedId = form.accountId,
+                        options = pairs(view.accountOptions),
+                        enabled = view.accountFieldEnabled, // off while 取得匯率 runs, dimmed to 0.6 (frames 109:2, 110:745)
+                        error = view.errors[RecurringField.Account],
+                        loading = view.optionsLoading,
+                        form = PickForm.Recurring,
+                        helper = view.accountHint,
+                        helperWarning = true,
+                        onPick = { id -> edit { m.selectAccount(id) } },
+                    )
+                }
+                RecurringFormRow.ToAccount -> FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
+                    OptionPickerField(
+                        label = "轉入帳戶 *",
+                        placeholder = "請選擇轉入帳戶",
+                        selectedId = form.toAccountId,
+                        options = pairs(view.toAccountOptions),
+                        enabled = view.accountFieldEnabled,
+                        error = view.errors[RecurringField.ToAccount],
+                        loading = view.optionsLoading,
+                        form = PickForm.Recurring,
+                        helper = view.toAccountHint,
+                        helperWarning = true,
+                        onPick = { id -> edit { m.selectToAccount(id) } },
+                    )
+                }
+                RecurringFormRow.Category -> FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
+                    OptionPickerField(
+                        label = "分類 *",
+                        placeholder = "請選擇分類",
+                        selectedId = form.categoryId,
+                        options = pairs(view.categoryOptions),
+                        enabled = view.categoryFieldEnabled,
+                        error = view.errors[RecurringField.Category],
+                        loading = view.optionsLoading,
+                        form = PickForm.Recurring,
+                        helper = view.categoryHint,
+                        helperWarning = true,
+                        onPick = { id -> edit { m.selectCategory(id) } },
+                    )
+                }
+                RecurringFormRow.Rate -> FormTextField(
+                    value = form.rateText,
+                    onValueChange = { text -> edit { m.setRate(text) } },
+                    label = view.rateLabel,
+                    placeholder = view.ratePlaceholder,
+                    error = view.errors[RecurringField.Rate],
+                    helper = view.rateUnitText, // `1 USD = ? 新台幣` under the box; a message replaces it
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = fieldShape,
+                )
+                RecurringFormRow.FetchRate -> FetchRateButton(view.fetchRateLabel, loading = view.fetchingRate, enabled = view.fetchRateEnabled, onClick = onFetchRate)
+                RecurringFormRow.AmountIn -> FormTextField(
+                    value = form.amountInText,
+                    onValueChange = { text -> edit { m.setAmountIn(text) } },
+                    label = view.amountInLabel,
+                    placeholder = view.amountInPlaceholder,
+                    error = view.errors[RecurringField.AmountIn],
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    valueTransformation = amountTransformation(view.amountInPrefix),
+                    shape = fieldShape,
+                )
+                RecurringFormRow.Period -> PickerField(
+                    label = "週期 *",
+                    placeholder = "請選擇週期",
+                    selectedId = form.period?.name,
+                    options = pairs(view.periodOptions),
+                    enabled = !view.saving,
+                    error = view.errors[RecurringField.Period],
+                    showArrow = true,
+                    shape = fieldShape,
+                    onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
+                )
+                RecurringFormRow.StartDate -> DateField(
+                    label = "起始日 *",
+                    date = form.startDate,
+                    onChange = { date -> date?.let { edit { m.selectStartDate(it) } } },
+                    clearable = false,
+                    placeholder = "請選擇起始日",
+                    error = view.errors[RecurringField.StartDate],
+                    enabled = view.startDateEnabled && !view.saving,
+                    showIcon = true,
+                    disabledTitle = view.startDateDisabledTitle,
+                    shape = fieldShape,
+                )
+                RecurringFormRow.Note -> FormTextField(
+                    value = form.note,
+                    onValueChange = { text -> edit { m.setNote(text) } },
+                    label = "備註",
+                    placeholder = "選填備註",
+                    error = view.errors[RecurringField.Note],
+                    // A multi-line box, 96 high, with no counter (frames 108:58, 110:2).
+                    singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE,
+                    shape = fieldShape,
                 )
             }
         }
-        if (view.showsCategory) {
-            FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }) {
-                OptionPickerField(
-                    label = "分類 *",
-                    placeholder = "請選擇分類",
-                    selectedId = form.categoryId,
-                    options = pairs(view.categoryOptions),
-                    enabled = view.categoryFieldEnabled,
-                    error = view.errors[RecurringField.Category],
-                    loading = view.optionsLoading,
-                form = PickForm.Recurring,
-                    helper = view.categoryHint,
-                    helperWarning = true,
-                    onPick = { id -> edit { m.selectCategory(id) } },
-                )
-            }
-        }
-        PickerField(
-            label = "週期 *",
-            placeholder = "請選擇週期",
-            selectedId = form.period?.name,
-            options = pairs(view.periodOptions),
-            enabled = !view.saving,
-            error = view.errors[RecurringField.Period],
-            showArrow = true,
-            shape = fieldShape,
-            onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
-        )
-        DateField(
-            label = "起始日 *",
-            date = form.startDate,
-            onChange = { date -> date?.let { edit { m.selectStartDate(it) } } },
-            clearable = false,
-            placeholder = "請選擇起始日",
-            error = view.errors[RecurringField.StartDate],
-            enabled = view.startDateEnabled && !view.saving,
-            showIcon = true,
-            disabledTitle = view.startDateDisabledTitle,
-            shape = fieldShape,
-        )
-        FormTextField(
-            value = form.note,
-            onValueChange = { text -> edit { m.setNote(text) } },
-            label = "備註",
-            placeholder = "選填備註",
-            error = view.errors[RecurringField.Note],
-            // One line like the other fields, 60 high (frames 40:1272, 49:1613); a long note scrolls sideways.
-            singleLine = TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE,
-            shape = fieldShape,
-        )
     }
 }
 

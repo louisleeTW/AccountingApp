@@ -3,6 +3,8 @@ package com.accountingapp.app
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
@@ -510,6 +512,31 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
         return TransformedText(AnnotatedString(shown), mapping)
     }
 }
+
+/**
+ * Draws [code] and a space before a typed amount, after the thousands separators (`USD 1,000,000,000.00`, frame 110:486). With no
+ * [code] it draws only the separators, and an empty text draws nothing, so the placeholder shows without a code (frames 110:2, 110:311).
+ * The cursor positions skip the code: a position inside it maps to the start of the typed text.
+ */
+internal class CurrencyPrefixTransformation(private val code: String) : VisualTransformation {
+    private val prefix = "$code "
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (text.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val inner = ThousandsSeparatorTransformation.filter(text)
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = inner.offsetMapping.originalToTransformed(offset) + prefix.length
+
+            override fun transformedToOriginal(offset: Int): Int =
+                inner.offsetMapping.transformedToOriginal((offset - prefix.length).coerceAtLeast(0))
+        }
+        return TransformedText(AnnotatedString(prefix + inner.text.text), mapping)
+    }
+}
+
+/** The drawing of an amount field of the rule form: the thousands separators, with the currency [code] before them when there is one. */
+internal fun amountTransformation(code: String?): VisualTransformation =
+    if (code == null) ThousandsSeparatorTransformation else CurrencyPrefixTransformation(code)
 
 /** Read-only field that opens a picker when pressed. */
 @Composable
@@ -1487,29 +1514,47 @@ const val PAGE_BACK_TOOLTIP = "返回"
 const val PAGE_BACK_DESCRIPTION = PAGE_BACK_TOOLTIP
 
 /**
- * The `arrow_back` button of a page title row. A tap goes back. A press-and-hold shows the plain tooltip
- * [PAGE_BACK_TOOLTIP] and the release of that hold does not go back (`combinedClickable` calls `onLongClick`
- * instead of `onClick`). The tooltip is shown by the long click itself, so the built-in tooltip gesture is off.
+ * Shows the plain tooltip [text] below [content] while the user presses and holds it. The release of that hold does nothing more.
+ * The tooltip is shown by the long press itself, so the built-in tooltip gesture is off. [content] draws the anchor and puts the
+ * `trigger` modifier on the element that takes the press. With an [onClick], a tap on that element runs it and a long press shows
+ * the tooltip instead of the tap (`combinedClickable`); without one, the element only takes the long press.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun PageBackButton(onBack: () -> Unit) {
+internal fun TooltipOnLongPress(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable (trigger: Modifier) -> Unit,
+) {
     val tooltipState = rememberTooltipState()
     val scope = rememberCoroutineScope()
+    val show: () -> Unit = { scope.launch { tooltipState.show() } }
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-        tooltip = { PlainTooltip { Text(PAGE_BACK_TOOLTIP) } },
+        tooltip = { PlainTooltip { Text(text) } },
         state = tooltipState,
+        modifier = modifier,
         enableUserInput = false,
     ) {
-        Icon(
-            TealFinanceIcons.ArrowBack,
-            contentDescription = PAGE_BACK_DESCRIPTION,
-            modifier = Modifier.size(24.dp).combinedClickable(
-                onClick = onBack,
-                onLongClick = { scope.launch { tooltipState.show() } },
-            ),
+        content(
+            if (onClick != null) {
+                Modifier.combinedClickable(onClick = onClick, onLongClick = show)
+            } else {
+                Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { show() }) }
+            },
         )
+    }
+}
+
+/**
+ * The `arrow_back` button of a page title row. A tap goes back. A press-and-hold shows the plain tooltip
+ * [PAGE_BACK_TOOLTIP] and the release of that hold does not go back ([TooltipOnLongPress]).
+ */
+@Composable
+private fun PageBackButton(onBack: () -> Unit) {
+    TooltipOnLongPress(PAGE_BACK_TOOLTIP, onClick = onBack) { trigger ->
+        Icon(TealFinanceIcons.ArrowBack, contentDescription = PAGE_BACK_DESCRIPTION, modifier = Modifier.size(24.dp).then(trigger))
     }
 }
 

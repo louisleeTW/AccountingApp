@@ -229,8 +229,11 @@ val TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT: Dp = 17.dp
 
 // Recurring rule list, recurring rule form and their dialogs (QA round 4, part E3).
 
-/** The note field of the recurring rule form is a one line field of 60 like the other fields (frames 40:1272, 40:1326, 49:1613); the record form draws 96 (frame 52:263). */
-const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = true
+/**
+ * The note field of the recurring rule form is a multi line box of 96 like the record form (stage-3 frames 108:58, 110:2; the spec
+ * calls the field 多行文字). The stage-2 frames (40:1272, 49:1613) drew one line of 60.
+ */
+const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = false
 
 /** The multi line text box of the record form note (frame 52:263). */
 val TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT: Dp = 96.dp
