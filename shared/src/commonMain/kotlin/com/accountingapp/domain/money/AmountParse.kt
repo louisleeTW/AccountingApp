@@ -24,7 +24,7 @@ sealed class AmountParse {
     data class Invalid(val problem: AmountProblem) : AmountParse()
 }
 
-private val numberPattern = Regex("""^(-?)(\d*)(?:\.(\d*))?$""")
+internal val numberPattern = Regex("""^(-?)(\d*)(?:\.(\d*))?$""")
 
 /**
  * Reads the amount that the user typed for an account of [currency]. Spaces around the text and commas are ignored.

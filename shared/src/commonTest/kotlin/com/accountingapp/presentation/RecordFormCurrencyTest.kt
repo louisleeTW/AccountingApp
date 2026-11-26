@@ -178,6 +178,28 @@ class RecordFormCurrencyTest {
     }
 
     @Test
+    fun anAmountThatDoesNotFitIn64BitsIsTooLargeWhenPositiveAndAFormatErrorWhenNegative() {
+        val twd = f.expenseForm(f.twd("活存"))
+        twd.setAmount("99999999999999999999")
+        assertEquals("金額不可超過 999,999,999。", twd.view().amountError)
+        twd.setAmount("-99999999999999999999")
+        assertEquals("金額須為大於 0 的整數。", twd.view().amountError)
+
+        val usd = f.expenseForm(f.usd("美元"))
+        usd.setAmount("99999999999999999999")
+        assertEquals("金額不可超過 999,999,999.99。", usd.view().amountError)
+        // The whole part fits in a Long, but the whole part times 100 does not.
+        usd.setAmount("99999999999999999")
+        assertEquals("金額不可超過 999,999,999.99。", usd.view().amountError)
+        usd.setAmount("92,233,720,368,547,759")
+        assertEquals("金額不可超過 999,999,999.99。", usd.view().amountError)
+        usd.setAmount("-92,233,720,368,547,759")
+        assertEquals("金額須為大於 0 的數字，最多 2 位小數。", usd.view().amountError)
+        usd.setAmount("-99999999999999999")
+        assertEquals("金額須為大於 0 的數字，最多 2 位小數。", usd.view().amountError)
+    }
+
+    @Test
     fun theFormatIsCheckedBeforeTheRangeForAUsdAmount() {
         val m = f.expenseForm(f.usd("美元"))
 
@@ -446,6 +468,44 @@ class RecordFormCurrencyTest {
         assertNull(noAccount.beginFetchRate())
         assertTrue(usd.view().fetchRateEnabled)
         assertNotNull(usd.beginFetchRate())
+    }
+
+    @Test
+    fun fetchRateTakesNoTapWhileASaveRunsOrTheMinimumDialogIsOpen() {
+        val usd = f.usd("美元", balanceMinor = 5_000, minimumMinor = 1_000)
+        val saving = f.expenseForm(usd)
+        saving.setAmount("10.00")
+        saving.setRate("32.15")
+        assertTrue(saving.view().fetchRateEnabled)
+        assertNotNull(saving.beginSave())
+
+        assertNull(saving.beginFetchRate())
+        assertFalse(saving.view().fetchRateEnabled)
+        assertFalse(saving.view().fetchingRate)
+
+        val dialog = f.expenseForm(usd)
+        dialog.setAmount("42.00")
+        dialog.setRate("32.15")
+        assertIs<SaveOutcome.ConfirmMinimum>(f.save(dialog))
+
+        assertNull(dialog.beginFetchRate())
+        assertFalse(dialog.view().fetchRateEnabled)
+        assertFalse(dialog.view().fetchingRate)
+    }
+
+    @Test
+    fun aSaveEndsTheFailureOfTheLastFetchBeforeTheMinimumDialogOpens() {
+        val usd = f.usd("美元", balanceMinor = 5_000, minimumMinor = 1_000)
+        val m = f.expenseForm(usd)
+        m.setAmount("42.00")
+        m.setRate("32.15")
+        f.fetchAnswer = { RateFetchResult.ServiceFailure }
+        f.fetch(m)
+        assertEquals(RecordFormModel.FETCH_SERVICE_FAILURE_MESSAGE, m.view().banner?.text)
+
+        assertIs<SaveOutcome.ConfirmMinimum>(f.save(m))
+
+        assertNull(m.view().banner)
     }
 
     @Test

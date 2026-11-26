@@ -6,6 +6,7 @@ import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -325,10 +326,12 @@ class RecordFormTransferTest {
 
     @Test
     fun aMissingTargetAccountGivesItsRequiredMessageInValidation() {
+        val usd = f.usd("美元")
         val m = f.opened()
         m.setType(TransactionType.TRANSFER)
-        m.selectAccount(f.usd("美元").id)
+        m.selectAccount(usd.id)
 
+        assertEquals(usd.id, m.view().form.accountId)
         assertEquals("請選擇轉入帳戶", errors(m).toAccount)
         val none = f.opened()
         none.setType(TransactionType.TRANSFER)
@@ -441,6 +444,85 @@ class RecordFormTransferTest {
         assertEquals("32.15", m.view().form.rateText)
         assertEquals("100.00", m.view().form.amountInText)
         assertEquals("轉出金額 *", m.view().amountLabel)
+    }
+
+    @Test
+    fun theTargetAccountCannotBeChangedWhileTheRateIsFetchedAndCanAfterIt() = runTest {
+        val usd = f.usd("美元")
+        val usd2 = f.usd("美元二")
+        val m = f.transferForm(f.twd("活存"), usd)
+        val request = assertNotNull(m.beginFetchRate())
+
+        m.selectToAccount(usd2.id)
+
+        assertEquals(usd.id, m.view().form.toAccountId)
+        m.finishFetchRate(request, m.performFetchRate(request))
+        m.selectToAccount(usd2.id)
+        assertEquals(usd2.id, m.view().form.toAccountId)
+    }
+
+    @Test
+    fun loadShowsTheStoredAmountsOfATwdToUsdTransferInTheirOwnCurrencies() {
+        val m = f.transferForm(f.twd("活存", balance = 100_000), f.usd("美元"))
+        m.setAmount("3215")
+        m.setRate("32.15")
+        assertIs<SaveOutcome.Saved>(f.save(m))
+        val id = f.transactionRepo.getAll().single().id
+
+        val form = assertNotNull(f.base.load(id))
+
+        assertEquals("3215", form.amountText)
+        assertEquals("100.00", form.amountInText)
+        assertEquals("32.15", form.rateText)
+    }
+
+    @Test
+    fun loadShowsTheStoredAmountsOfAUsdToTwdTransferInTheirOwnCurrencies() {
+        val m = f.transferForm(f.usd("美元", balanceMinor = 100_000), f.twd("活存"))
+        m.setAmount("100.00")
+        m.setRate("32.15")
+        assertIs<SaveOutcome.Saved>(f.save(m))
+        val id = f.transactionRepo.getAll().single().id
+
+        val form = assertNotNull(f.base.load(id))
+
+        assertEquals("100.00", form.amountText)
+        assertEquals("3215", form.amountInText)
+        assertEquals("32.15", form.rateText)
+    }
+
+    @Test
+    fun theStageOneSourceAccountChangeKeepsTheRateOfTheSameForeignCurrencyAndClearsItOtherwise() {
+        val twd = f.twd("活存")
+        val usd = f.usd("美元")
+        val usd2 = f.usd("美元二")
+        val jpy = f.jpy("日圓")
+        val form = TransactionForm(TransactionType.EXPENSE, f.today, "30.00", usd.id, null, f.food.id, "", rateText = "32.15")
+
+        assertEquals("32.15", f.base.selectFromAccount(form, usd2.id).rateText)
+        assertEquals("", f.base.selectFromAccount(form, jpy.id).rateText)
+        assertEquals("", f.base.selectFromAccount(form, twd.id).rateText)
+    }
+
+    @Test
+    fun theStageOneTargetAccountChangeKeepsTheRateAndTheAmountInOfTheSameForeignCurrencyAndClearsThemOtherwise() {
+        val twd = f.twd("活存")
+        val usd = f.usd("美元")
+        val usd2 = f.usd("美元二")
+        val jpy = f.jpy("日圓")
+        val form = TransactionForm(
+            TransactionType.TRANSFER, f.today, "3215", twd.id, usd.id, null, "", rateText = "32.15", amountInText = "100.00",
+        )
+
+        val same = f.base.selectToAccount(form, usd2.id)
+        assertEquals("32.15", same.rateText)
+        assertEquals("100.00", same.amountInText)
+        val other = f.base.selectToAccount(form, jpy.id)
+        assertEquals("", other.rateText)
+        assertEquals("", other.amountInText)
+        val local = f.base.selectToAccount(form, f.twd("現金").id)
+        assertEquals("", local.rateText)
+        assertEquals("", local.amountInText)
     }
 
     @Test
