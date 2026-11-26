@@ -12,6 +12,7 @@ import com.accountingapp.app.theme.tealFinanceExtraColors
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 /**
  * The text styles of the month list, from the Figma text layers of frames 102:2 and 102:186 (get_design_context): each text has the
@@ -26,6 +27,8 @@ class MonthlyTextStyleTest {
         assertEquals(size.sp, style.fontSize, "size of $role")
         assertEquals(weight, style.fontWeight, "weight of $role")
         assertEquals(line.sp, style.lineHeight, "line height of $role")
+        assertEquals(role.lineHeight, style.lineHeight, "the box and the style of $role have one line height")
+        assertEquals(line.sp, role.lineHeight, "line height of the role $role")
         assertEquals(TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE, style.lineHeightStyle, "line height style of $role")
         assertEquals(line.dp, role.lineBox, "line box of $role")
     }
@@ -94,6 +97,14 @@ class MonthlyTextStyleTest {
     fun aOneLineTextIsExactlyItsLineBox() {
         assertEquals(Modifier.exactLineBox(22.dp), Modifier.monthTextBox(MonthTextRole.AmountFirst, MonthLineCount()))
         assertEquals(Modifier.exactLineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Label, MonthLineCount()))
+    }
+
+    @Test
+    fun aWrappingTextIsNotTheExactLineBoxAndGrowsByItsLines() {
+        for (role in MonthTextRole.entries.filter { it.wraps }) {
+            assertNotEquals(Modifier.exactLineBox(role.lineBox), Modifier.monthTextBox(role, MonthLineCount()), "box of $role")
+        }
+        assertNotEquals(Modifier.exactLineBox(19.dp), Modifier.monthTextBox(MonthTextRole.CardTitle, MonthLineCount()))
     }
 
     // ---- the colour of a text ----

@@ -122,7 +122,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_LABEL_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_RECORD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL
@@ -969,6 +972,9 @@ internal enum class MonthTextRole(val lineBox: Dp, val wraps: Boolean) {
 
     /** A wrapping text has no line limit; any other text has one line. */
     val maxLines: Int get() = if (wraps) Int.MAX_VALUE else 1
+
+    /** The line height of the text style and of the box of the text: the line box of the frame as sp, so it grows with the font scale. */
+    val lineHeight: TextUnit get() = lineBox.value.sp
 }
 
 /** The style of [role]: the size and weight of its frame layer, and a line height equal to its line box. */
@@ -981,7 +987,7 @@ internal fun monthTextStyle(role: MonthTextRole, typography: Typography): TextSt
         MonthTextRole.TableRow -> typography.bodyLarge
         MonthTextRole.Label -> typography.labelLarge
     }
-    return base.copy(lineHeight = role.lineBox.value.sp, lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
+    return base.copy(lineHeight = role.lineHeight, lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
 }
 
 /**
@@ -996,9 +1002,26 @@ internal class MonthLineCount {
  * The height in pixels of a wrapping text: one line height for each line, and not lower than the line box of the frame. A text with
  * CJK glyphs is as high as its font (the first and the last line of a paragraph never get shorter than the font line), so the
  * height of the text is not the height of the box. [lineBoxPx] is the line box of the frame (dp), [lineHeightPx] the line height of
- * the text style (sp), which grows with the font scale.
+ * the text style (sp), which grows with the font scale. The box is never outside [minHeightPx] and [maxHeightPx] of the parent; a
+ * minimum above the maximum wins.
  */
-internal fun monthTextBoxHeightPx(lineCount: Int, lineBoxPx: Int, lineHeightPx: Int): Int = maxOf(lineBoxPx, maxOf(1, lineCount) * lineHeightPx)
+internal fun monthTextBoxHeightPx(
+    lineCount: Int,
+    lineBoxPx: Int,
+    lineHeightPx: Int,
+    minHeightPx: Int = 0,
+    maxHeightPx: Int = Int.MAX_VALUE,
+): Int = maxOf(lineBoxPx, maxOf(1, lineCount) * lineHeightPx).coerceIn(minHeightPx, maxOf(minHeightPx, maxHeightPx))
+
+/** The line height of [role] in pixels, rounded up so that a line is never lower than its glyphs need. */
+internal fun Density.monthTextLineHeightPx(role: MonthTextRole): Int = ceil(role.lineHeight.toPx()).toInt()
+
+/** The box of a wrapping text of [role] that reported [lineCount] lines, in a parent that allows [minHeightPx] to [maxHeightPx]. */
+internal fun Density.monthTextRoleBoxHeightPx(role: MonthTextRole, lineCount: Int, minHeightPx: Int, maxHeightPx: Int): Int =
+    monthTextBoxHeightPx(lineCount, role.lineBox.roundToPx(), monthTextLineHeightPx(role), minHeightPx, maxHeightPx)
+
+/** The constraints of the text itself: the box takes the minimum height of the parent, not the text. */
+internal fun monthTextChildConstraints(parent: Constraints): Constraints = parent.copy(minHeight = 0)
 
 /** The top of a text of [textHeightPx] in a box of [boxHeightPx]: the text is centred, a taller text moves up (a negative top). */
 internal fun monthTextTopPx(boxHeightPx: Int, textHeightPx: Int): Int = (boxHeightPx - textHeightPx) / 2
@@ -1012,9 +1035,8 @@ internal fun Modifier.monthTextBox(role: MonthTextRole, lines: MonthLineCount): 
         exactLineBox(role.lineBox)
     } else {
         layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints.copy(minHeight = 0))
-            val height = monthTextBoxHeightPx(lines.value, role.lineBox.roundToPx(), ceil(role.lineBox.value.sp.toPx()).toInt())
-                .coerceIn(constraints.minHeight, maxOf(constraints.minHeight, constraints.maxHeight))
+            val placeable = measurable.measure(monthTextChildConstraints(constraints))
+            val height = monthTextRoleBoxHeightPx(role, lines.value, constraints.minHeight, constraints.maxHeight)
             layout(placeable.width, height) { placeable.place(0, monthTextTopPx(height, placeable.height)) }
         }
     }

@@ -1,7 +1,17 @@
 package com.accountingapp.app
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_RECORD_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL
+import com.accountingapp.app.theme.tealFinanceCategoryTagHeight
+import com.accountingapp.app.theme.tealFinanceMonthRecordCardHeight
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The box of a wrapping text of the month list (QA round 2: NORMAL-005, NORMAL-006, NORMAL-016). On the device a line with CJK
@@ -48,7 +58,8 @@ class MonthTextBoxTest {
 
     @Test
     fun aTextWithoutAReportedLineCountHasOneLine() {
-        assertEquals(50, monthTextBoxHeightPx(lineCount = 0, lineBoxPx = 50, lineHeightPx = 50))
+        // The line height is above the line box, so one line (the guard) and zero lines (the line box floor) give different boxes.
+        assertEquals(65, monthTextBoxHeightPx(lineCount = 0, lineBoxPx = 50, lineHeightPx = 65))
     }
 
     @Test
@@ -60,18 +71,98 @@ class MonthTextBoxTest {
     }
 
     @Test
-    fun aCardOfThreeSummaryLinesHas132DpOnTheQaDevice() {
-        // Arrange: px of the card parts at 2.625 px per dp: padding 13 dp (34 px) twice, title 50, tag 20 dp (53), gap 4 dp (11) four times.
-        val padding = 34
-        val title = monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 50, lineHeightPx = 50)
-        val summary = monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 45, lineHeightPx = 45)
-        val tag = 53
-        val gap = 11
+    fun aTextInAParentWithABoundedHeightIsNotHigherThanTheParentAllows() {
+        // Two lines are 100 px, the parent allows 40 px.
+        assertEquals(40, monthTextBoxHeightPx(lineCount = 2, lineBoxPx = 50, lineHeightPx = 50, minHeightPx = 0, maxHeightPx = 40))
+        // The parent allows more than the text needs: the box stays the height of the text.
+        assertEquals(100, monthTextBoxHeightPx(lineCount = 2, lineBoxPx = 50, lineHeightPx = 50, minHeightPx = 0, maxHeightPx = 300))
+    }
+
+    @Test
+    fun aTextInAParentWithAMinimumHeightIsAtLeastThatHigh() {
+        assertEquals(60, monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 50, lineHeightPx = 50, minHeightPx = 60, maxHeightPx = 60))
+        // A minimum above the maximum (a parent that cannot be satisfied): the minimum wins and nothing throws.
+        assertEquals(60, monthTextBoxHeightPx(lineCount = 1, lineBoxPx = 50, lineHeightPx = 50, minHeightPx = 60, maxHeightPx = 40))
+    }
+
+    @Test
+    fun theTextCanBeMeasuredWithAnyHeightUpToTheMaximumOfTheParent() {
+        // Arrange
+        val parent = Constraints(minWidth = 5, maxWidth = 200, minHeight = 60, maxHeight = 100)
 
         // Act
-        val card = padding * 2 + title + gap + tag + (gap + summary) * 3
+        val child = monthTextChildConstraints(parent)
 
-        // Assert: 132 dp = 346.5 px; the limit of the manager is 2 dp = 5 px.
-        assertEquals(true, kotlin.math.abs(card - 346.5) <= 5, "card $card px")
+        // Assert: only the minimum height is dropped, the box (not the text) takes it.
+        assertEquals(Constraints(minWidth = 5, maxWidth = 200, minHeight = 0, maxHeight = 100), child)
+    }
+
+    @Test
+    fun theLineHeightInPixelsIsRoundedUpAtAFractionalDensity() {
+        // 17 sp at 2.6 px per dp is 44.2 px: a line that is 44 px high would cut the glyphs, so it is 45 px.
+        val density = Density(2.6f, 1f)
+        assertEquals(45, density.monthTextLineHeightPx(MonthTextRole.Summary))
+        assertEquals(ceil(with(density) { MonthTextRole.Summary.lineBox.toPx() }).toInt(), density.monthTextLineHeightPx(MonthTextRole.Summary))
+        // 19 sp at 2.625 px per dp is 49.875 px.
+        assertEquals(50, Density(2.625f, 1f).monthTextLineHeightPx(MonthTextRole.CardTitle))
+    }
+
+    @Test
+    fun theLineHeightInPixelsGrowsWithTheFontScaleButTheLineBoxOfTheFrameDoesNot() {
+        // Arrange: font scale 1.3 at 2.625 px per dp (the font scale of the platform is not linear, so the pixels are read from it).
+        val density = Density(2.625f, 1.3f)
+        val summary = MonthTextRole.Summary
+        val sp = with(density) { summary.lineHeight.toPx() }
+
+        // Act
+        val lineHeight = density.monthTextLineHeightPx(summary)
+        val box = density.monthTextRoleBoxHeightPx(summary, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE)
+
+        // Assert: the line grows, rounded up, and the box grows by whole lines; the line box of the frame stays.
+        assertEquals(ceil(sp).toInt(), lineHeight)
+        assertTrue(lineHeight > with(density) { summary.lineBox.roundToPx() }, "line height $lineHeight px")
+        assertEquals(2 * lineHeight, box)
+    }
+
+    @Test
+    fun theBoxOfARoleUsesItsFrameLineBoxAsTheFloorAndTheClampOfTheParent() {
+        val density = Density(2.625f, 1f)
+        val lineBox = with(density) { MonthTextRole.CardTitle.lineBox.roundToPx() }
+
+        assertEquals(lineBox, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 1, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+        assertEquals(lineBox, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 0, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+        assertEquals(40, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 2, minHeightPx = 0, maxHeightPx = 40))
+        assertEquals(2 * lineBox, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+    }
+
+    /**
+     * The height in pixels of a record card of [summaryLines] summary lines on [density], built from the parts of the production
+     * code: the padding, the title box, the tag, and one gap and one summary box for each summary line.
+     */
+    private fun cardHeightPx(density: Density, summaryLines: Int): Int = with(density) {
+        fun box(role: MonthTextRole) = monthTextRoleBoxHeightPx(role, lineCount = 1, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE)
+        val gap = TEAL_FINANCE_MONTH_RECORD_GAP.roundToPx()
+        TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL.roundToPx() * 2 + box(MonthTextRole.CardTitle) + gap +
+            tealFinanceCategoryTagHeight().roundToPx() + (gap + box(MonthTextRole.Summary)) * summaryLines
+    }
+
+    @Test
+    fun theCardsHaveTheHeightOfTheFrameOnTheQaDevice() {
+        // Arrange: the QA device is 420 dpi (2.625 px per dp) with font scale 1.0. The frame heights are 132 dp (expense, three
+        // summary lines) and 111 dp (transfer, two summary lines); the limit of the manager is 2 dp.
+        val density = Density(2.625f, 1f)
+
+        // Act
+        val expense = cardHeightPx(density, summaryLines = 3)
+        val transfer = cardHeightPx(density, summaryLines = 2)
+
+        // Assert: the card is as high as the layout constants say, and as the frame says.
+        with(density) {
+            val limit = 2.dp.toPx()
+            assertTrue(abs(expense - tealFinanceMonthRecordCardHeight(3).toPx()) <= limit, "expense card $expense px")
+            assertTrue(abs(transfer - tealFinanceMonthRecordCardHeight(2).toPx()) <= limit, "transfer card $transfer px")
+            assertTrue(abs(expense - 132.dp.toPx()) <= limit, "expense card $expense px against 132 dp")
+            assertTrue(abs(transfer - 111.dp.toPx()) <= limit, "transfer card $transfer px against 111 dp")
+        }
     }
 }
