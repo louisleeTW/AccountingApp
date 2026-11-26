@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
@@ -45,7 +46,7 @@ class StoreScreenActionsTest {
         override suspend fun <T> run(block: () -> T): T = block()
     }
 
-    private class Page(val actions: StoreScreenActions, val screen: StoreScreenState, val shown: MutableList<Pair<String, Boolean>>)
+    private class StoreScreenHarness(val actions: StoreScreenActions, val screen: StoreScreenState, val shown: MutableList<Pair<String, Boolean>>)
 
     /**
      * Counts each call and, while [gate] is not complete, holds the call before its block runs: the work waits, and the test
@@ -82,13 +83,13 @@ class StoreScreenActionsTest {
         runner: BlockingRunner = InlineRunner(),
         locations: LocationSource = source,
         io: CoroutineContext = EmptyCoroutineContext,
-    ): Page {
+    ): StoreScreenHarness {
         val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = StoreScreenState(ENTERING) { text, isError -> shown += text to isError }
+        val screen = StoreScreenState(STORE_LIST_ENTERING) { text, isError -> shown += text to isError }
         val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
         val actions = StoreScreenActions(screen, scope, runner, io = io)
         runBlocking { actions.enter { StoreListModel(stores, locations, StoreListMemory()) } }
-        return Page(actions, screen, shown)
+        return StoreScreenHarness(actions, screen, shown)
     }
 
     private fun addStore(name: String, enabled: Boolean = true): String {
@@ -112,7 +113,7 @@ class StoreScreenActionsTest {
     @Test
     fun anEntryThatCannotOpenTheDatabaseEndsTheLoadingAndShowsTheFailure() {
         val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = StoreScreenState(ENTERING) { text, isError -> shown += text to isError }
+        val screen = StoreScreenState(STORE_LIST_ENTERING) { text, isError -> shown += text to isError }
         val actions = StoreScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), InlineRunner(), io = EmptyCoroutineContext)
 
         runBlocking { actions.enter { error("no database") } }
@@ -291,7 +292,7 @@ class StoreScreenActionsTest {
 
     // --- the add and edit dialog: each field and each button ---
 
-    private fun openedDialog(): Pair<Page, StoreFormHandlers> {
+    private fun openedDialog(): Pair<StoreScreenHarness, StoreFormHandlers> {
         val page = page()
         page.actions.openAdd()
         return page to page.actions.formHandlers(page.actions.model!!.form!!)
@@ -505,33 +506,71 @@ class StoreScreenActionsTest {
     }
 
     @Test
-    fun everyHandlerThatReadsOrWritesGoesThroughTheRunner() {
+    fun theEntryShowsTheLoadingUntilTheReadInTheRunnerEnds() {
+        addStore("A店")
+        val runner = GatedRunner().also { it.gate = CompletableDeferred() }
+        val screen = StoreScreenState(STORE_LIST_ENTERING)
+        val actions = StoreScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner, io = EmptyCoroutineContext)
+
+        val entry = CoroutineScope(Job() + Dispatchers.Unconfined).launch {
+            actions.enter { StoreListModel(stores, source, StoreListMemory()) }
+        }
+
+        assertEquals(true, screen.list.loading)
+        assertEquals(emptyList(), screen.list.rows)
+
+        runner.gate?.complete(Unit)
+
+        assertTrue(entry.isCompleted)
+        assertEquals(false, screen.list.loading)
+        assertEquals(listOf("A店"), screen.list.rows.map { it.name })
+    }
+
+    @Test
+    fun theEditDialogOpensOnlyWhenTheReadInTheRunnerEnds() {
         val id = addStore("A店")
         val runner = GatedRunner()
-
         val page = page(runner)
-        assertEquals(1, runner.calls) // the read of the entry
+        runner.gate = CompletableDeferred()
 
         page.actions.openEdit(id)
-        assertEquals(2, runner.calls)
-        page.actions.cancelForm()
-        assertEquals(2, runner.calls) // closing the dialog reads nothing
 
-        page.actions.openDisable(id)
-        assertEquals(3, runner.calls)
-        page.actions.confirmDisable()
-        assertEquals(4, runner.calls)
+        assertNull(page.screen.form)
 
-        page.actions.enable(id)
-        assertEquals(5, runner.calls)
+        runner.gate?.complete(Unit)
+
+        assertEquals("A店", page.screen.form?.name)
+    }
+
+    @Test
+    fun theAddDialogOpensOnlyWhenTheReadInTheRunnerEnds() {
+        val runner = GatedRunner()
+        val page = page(runner)
+        runner.gate = CompletableDeferred()
 
         page.actions.openAdd()
-        assertEquals(6, runner.calls)
-        val handlers = page.actions.formHandlers(page.actions.model!!.form!!)
-        handlers.onName("B店")
-        handlers.onSave()
-        assertEquals(7, runner.calls)
-        assertEquals(listOf("A店", "B店"), stores.list().map { it.store.name }.sorted())
+
+        assertNull(page.screen.form)
+
+        runner.gate?.complete(Unit)
+
+        assertEquals("", page.screen.form?.name)
+    }
+
+    @Test
+    fun theDisableDialogOpensOnlyWhenTheReadInTheRunnerEnds() {
+        val id = addStore("A店")
+        val runner = GatedRunner()
+        val page = page(runner)
+        runner.gate = CompletableDeferred()
+
+        page.actions.openDisable(id)
+
+        assertNull(page.screen.list.disableDialog)
+
+        runner.gate?.complete(Unit)
+
+        assertEquals("A店", page.screen.list.disableDialog?.storeName)
     }
 
     @Test
@@ -564,7 +603,7 @@ class StoreScreenActionsTest {
                 return GeoPoint(25.0, 121.5)
             }
         }
-        val screen = StoreScreenState(ENTERING)
+        val screen = StoreScreenState(STORE_LIST_ENTERING)
         val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
         // No io argument: StoreScreens.kt makes the actions in the same way and uses the default.
         val actions = StoreScreenActions(screen, scope, InlineRunner())

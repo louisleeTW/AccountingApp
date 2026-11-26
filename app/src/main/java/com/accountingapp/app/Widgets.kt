@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
@@ -1513,4 +1516,12 @@ fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
     val latest by rememberUpdatedState(onChange)
     LaunchedEffect(open) { latest(open) }
     DisposableEffect(Unit) { onDispose { latest(false) } }
+}
+
+/** The icon button of a row action (edit, disable, enable), shared by the category and the store lists. */
+@Composable
+fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
+        Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
 }

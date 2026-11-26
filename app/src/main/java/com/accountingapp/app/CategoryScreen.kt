@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.DrawnControlSizes
-import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_END
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_START
@@ -334,13 +332,6 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
-    IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
-        Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
     }
 }
 

@@ -410,7 +410,7 @@ class StoreScreenStateTest {
     @Test
     fun aQueryThatFailedBeforeAnyModelExistedEndsTheLoadingAndShowsTheFailureMessage() {
         val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = StoreScreenState(ENTERING) { text, isError -> shown += text to isError }
+        val screen = StoreScreenState(STORE_LIST_ENTERING) { text, isError -> shown += text to isError }
 
         screen.failed(hasModel = false)
 

@@ -2,6 +2,8 @@ package com.accountingapp.app
 
 import android.location.Location
 import android.location.LocationListener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -127,15 +129,24 @@ class DeviceLocationTest {
     }
 
     @Test
-    fun theListenerIsRegisteredBeforeTheWaitStartsAndNotRemovedBeforeItEnds() = runBlocking {
-        val events = mutableListOf<String>()
+    fun theListenerStaysRegisteredWhileTheWaitRunsAndIsRemovedWhenItEnds() = runBlocking {
+        var registered = false
+        var deliverLater: (String?) -> Unit = {}
 
-        awaitOneDelivery<String>(
-            register = { deliver -> events += "register"; deliver("fix") },
-            unregister = { events += "unregister" },
-        )
+        val waiting = async(Dispatchers.Unconfined) {
+            awaitOneDelivery<String>(
+                register = { deliver -> registered = true; deliverLater = deliver },
+                unregister = { registered = false },
+            )
+        }
 
-        assertEquals(listOf("register", "unregister"), events)
+        assertTrue(registered)
+        assertFalse(waiting.isCompleted)
+
+        deliverLater("fix")
+
+        assertEquals("fix", withTimeout(WAIT_LIMIT_MS) { waiting.await() })
+        assertFalse(registered)
     }
 
     // --- the listener of the system (before Android 11): the real listener and the real start and end of the wait ---

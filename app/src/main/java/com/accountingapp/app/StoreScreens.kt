@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.DialogKind
@@ -42,7 +40,6 @@ import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.SpinnerKind
-import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_END
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_CARD_PADDING_START
@@ -160,7 +157,7 @@ internal class StoreScreenState(initial: StoreListState, private val show: (Stri
      */
     fun failed(hasModel: Boolean) {
         choosing = null
-        if (!hasModel) showList(ENTERING.copy(loading = false))
+        if (!hasModel) showList(STORE_LIST_ENTERING.copy(loading = false))
         show(QUERY_FAILED_MESSAGE, true)
     }
 }
@@ -189,7 +186,7 @@ internal class MessageRelay(private val show: (String, Boolean) -> Unit) {
 }
 
 /** The page before its model exists: the loading state of the entry. */
-internal val ENTERING = StoreListState(
+internal val STORE_LIST_ENTERING = StoreListState(
     sort = StoreSort.DEFAULT,
     loading = true,
     sortEnabled = true,
@@ -216,7 +213,7 @@ fun StoreListScreen(
     val source = rememberDeviceLocationSource()
     val scope = rememberCoroutineScope()
     val latestOnMessage by rememberUpdatedState(onMessage)
-    val screen = remember { StoreScreenState(ENTERING) { text, isError -> latestOnMessage(text, isError) } }
+    val screen = remember { StoreScreenState(STORE_LIST_ENTERING) { text, isError -> latestOnMessage(text, isError) } }
     val actions = remember {
         StoreScreenActions(
             screen,
@@ -364,9 +361,9 @@ private fun StoreCard(row: StoreRow, onAction: (StoreAction) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     row.actions.forEach { action ->
                         when (action) {
-                            StoreAction.EDIT -> StoreActionIcon(R.drawable.ic_category_edit, action.label, muted) { onAction(action) }
-                            StoreAction.DISABLE -> StoreActionIcon(R.drawable.ic_category_visibility_off, action.label, muted) { onAction(action) }
-                            StoreAction.ENABLE -> StoreActionIcon(R.drawable.ic_category_visibility, action.label, MaterialTheme.colorScheme.primary) { onAction(action) }
+                            StoreAction.EDIT -> ActionIcon(R.drawable.ic_category_edit, action.label, muted) { onAction(action) }
+                            StoreAction.DISABLE -> ActionIcon(R.drawable.ic_category_visibility_off, action.label, muted) { onAction(action) }
+                            StoreAction.ENABLE -> ActionIcon(R.drawable.ic_category_visibility, action.label, MaterialTheme.colorScheme.primary) { onAction(action) }
                         }
                     }
                 }
@@ -385,13 +382,6 @@ private fun SummaryText(text: String, modifier: Modifier = Modifier, maxLines: I
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
     )
-}
-
-@Composable
-private fun StoreActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
-    IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
-        Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
-    }
 }
 
 /** 停用 (frames 94:1085, 94:1228, 94:1496): the texts and the look of the buttons come from [StoreDisableDialog]. */

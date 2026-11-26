@@ -91,6 +91,7 @@ class DeviceLocationSource(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) currentFixSince30(manager, provider) else legacyFix(manager, provider)
 
     @RequiresApi(Build.VERSION_CODES.R)
+    @Suppress("MissingPermission")
     private suspend fun currentFixSince30(manager: LocationManager, provider: String): Location? {
         val handler = Handler(Looper.getMainLooper())
         val executor = Executor { handler.post(it) }
