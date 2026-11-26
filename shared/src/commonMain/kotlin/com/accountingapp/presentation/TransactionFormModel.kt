@@ -315,8 +315,6 @@ sealed class RecordOptionsRead {
 /** The values of one save, taken when the user taps 儲存 or 仍要儲存 ([minimumConfirmed]). */
 data class RecordSaveRequest(val form: TransactionForm, val editId: String?, val minimumConfirmed: Boolean)
 
-enum class RecordCancelResult { Leave, ShowDiscardDialog, Ignored }
-
 /**
  * Screen logic of the stage-2 add and edit form of a record. It has no Android types and does no waiting by itself.
  * Reads, the save and the delete run on the IO thread through [readRecord], [readOptions], [performSave] and
@@ -601,11 +599,11 @@ class RecordFormModel(
     // Cancel, back arrow and system back
 
     /** The click on 取消, `arrow_back`, or the system back key. */
-    fun tapCancel(): RecordCancelResult {
-        if (state.saving || dialogOpen) return RecordCancelResult.Ignored
-        if (state.recordLoad != LoadState.READY || state.form == initialForm) return RecordCancelResult.Leave
+    fun tapCancel(): FormCancelResult {
+        if (state.saving || dialogOpen) return FormCancelResult.Ignored
+        if (state.recordLoad != LoadState.READY || state.form == initialForm) return FormCancelResult.Leave
         state = state.copy(discardDialogOpen = true)
-        return RecordCancelResult.ShowDiscardDialog
+        return FormCancelResult.ShowDiscardDialog
     }
 
     /** 取消 in the discard dialog: the dialog closes and the form stays with its input. */

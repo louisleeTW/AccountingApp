@@ -815,7 +815,7 @@ class RecurringFormModelTest {
     fun cancelOfAnUnchangedFormLeaves() {
         val m = opened()
 
-        assertEquals(RecurringCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
         assertFalse(m.state.discardDialogOpen)
     }
 
@@ -824,7 +824,7 @@ class RecurringFormModelTest {
         val rule = createRule(fx.expense(RecurringPeriod.MONTHLY, tomorrow))
         val m = opened(rule.id)
 
-        assertEquals(RecurringCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
     }
 
     @Test
@@ -832,7 +832,7 @@ class RecurringFormModelTest {
         val m = opened()
         m.setNote("備註")
 
-        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
         assertTrue(m.state.discardDialogOpen)
     }
 
@@ -842,7 +842,7 @@ class RecurringFormModelTest {
         val m = opened(rule.id)
         m.setAmount("999")
 
-        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
     }
 
     @Test
@@ -851,7 +851,7 @@ class RecurringFormModelTest {
         m.setNote("備註")
         m.setNote("")
 
-        assertEquals(RecurringCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
     }
 
     @Test
@@ -898,7 +898,7 @@ class RecurringFormModelTest {
         val m = model(rule.id)
         m.open()
 
-        assertEquals(RecurringCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
     }
 
     @Test
@@ -907,7 +907,7 @@ class RecurringFormModelTest {
         m.fillExpense()
         assertNotNull(m.beginSave())
 
-        assertEquals(RecurringCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
         assertFalse(m.state.discardDialogOpen)
         assertFalse(m.confirmDiscard())
     }
@@ -1497,14 +1497,14 @@ class RecurringFormModelTest {
     fun theViewKeepsTheAmountAndTheDirtyStateAfterTheDiscardDialogIsCancelled() {
         val m = opened()
         m.setAmount("50")
-        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
         assertTrue(m.view().discardDialogOpen)
 
         m.cancelDiscard()
 
         assertFalse(m.view().discardDialogOpen)
         assertEquals("50", m.view().form.amountText)
-        assertEquals(RecurringCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
     }
 
     @Test

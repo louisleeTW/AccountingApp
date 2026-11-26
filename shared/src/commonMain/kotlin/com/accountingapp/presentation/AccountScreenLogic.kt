@@ -12,16 +12,13 @@ fun initialRateHint(currency: Currency): String? =
 /** The text lines of an account card under its name, in the order of the frames: balance, TWD value (foreign only), summary. */
 val AccountRow.bodyLines: List<String> get() = listOfNotNull(balanceText, twdValueText, summaryText)
 
-/** What cancel, the back arrow and the system back key of the account form do. */
-enum class AccountFormExit { Leave, ShowDiscardDialog, Ignored }
-
 /**
  * The result of cancel, the back arrow or the system back key. A running save takes none of them. A form that is still
  * loading, or that has no change since it was opened, leaves; a changed form asks first. [initial] is the form as it was
  * opened (the defaults when adding, the stored values when editing).
  */
-fun accountFormExit(form: AddAccountForm?, initial: AddAccountForm?, saving: Boolean): AccountFormExit = when {
-    saving -> AccountFormExit.Ignored
-    form == null || initial == null || !form.hasChangesFrom(initial) -> AccountFormExit.Leave
-    else -> AccountFormExit.ShowDiscardDialog
+fun accountFormExit(form: AddAccountForm?, initial: AddAccountForm?, saving: Boolean): FormCancelResult = when {
+    saving -> FormCancelResult.Ignored
+    form == null || initial == null || !form.hasChangesFrom(initial) -> FormCancelResult.Leave
+    else -> FormCancelResult.ShowDiscardDialog
 }

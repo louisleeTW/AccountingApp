@@ -45,7 +45,7 @@ import com.accountingapp.presentation.FieldLook
 import com.accountingapp.presentation.MinimumDialogView
 import com.accountingapp.presentation.LoadState
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
-import com.accountingapp.presentation.RecordCancelResult
+import com.accountingapp.presentation.FormCancelResult
 import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.RecordFormView
 import com.accountingapp.presentation.RecordOption
@@ -194,9 +194,9 @@ fun TransactionFormScreen(
     fun cancel() {
         val current = model ?: return onDone(null, false)
         when (current.tapCancel()) {
-            RecordCancelResult.Leave -> onDone(null, false)
-            RecordCancelResult.ShowDiscardDialog -> changed()
-            RecordCancelResult.Ignored -> Unit
+            FormCancelResult.Leave -> onDone(null, false)
+            FormCancelResult.ShowDiscardDialog -> changed()
+            FormCancelResult.Ignored -> Unit
         }
     }
     BackHandler { cancel() }

@@ -78,7 +78,7 @@ import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.RecurringAction
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
-import com.accountingapp.presentation.RecurringCancelResult
+import com.accountingapp.presentation.FormCancelResult
 import com.accountingapp.presentation.RecurringDeleteDialog
 import com.accountingapp.presentation.RecurringEditResult
 import com.accountingapp.presentation.RecurringField
@@ -524,9 +524,9 @@ fun RecurringFormScreen(
     fun cancel() {
         val current = model ?: return onDone(null, false)
         when (current.tapCancel()) {
-            RecurringCancelResult.Leave -> onDone(null, false)
-            RecurringCancelResult.ShowDiscardDialog -> changed()
-            RecurringCancelResult.Ignored -> Unit
+            FormCancelResult.Leave -> onDone(null, false)
+            FormCancelResult.ShowDiscardDialog -> changed()
+            FormCancelResult.Ignored -> Unit
         }
     }
     BackHandler { cancel() }

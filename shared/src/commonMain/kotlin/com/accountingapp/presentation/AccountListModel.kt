@@ -79,10 +79,10 @@ fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boo
 class AccountListModel(private val accounts: AccountService, private val balances: BalanceService) {
     fun load(showArchived: Boolean): AccountListState {
         val rows = accounts.list(includeArchived = showArchived).map {
-            val detail = listOfNotNull(
+            val dateAndRate = listOfNotNull(
                 it.maturityDate?.let(::formatDate),
                 it.interestRate?.let { rate -> "$rate%" },
-            ).joinToString("、").ifEmpty { "-" }
+            ).joinToString("、")
             val typeLabel = when (it.type) {
                 AccountType.CURRENT -> "活存"
                 AccountType.FIXED_DEPOSIT -> "定存"
@@ -95,13 +95,9 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 name = it.name,
                 typeLabel = typeLabel,
                 balanceText = MoneyFormat.format(balance, it.currency),
-                detailText = detail,
+                detailText = dateAndRate.ifEmpty { "-" },
                 archived = it.archived,
-                summaryText = listOfNotNull(
-                    typeLabel,
-                    listOfNotNull(it.maturityDate?.let(::formatDate), it.interestRate?.let { rate -> "$rate%" })
-                        .joinToString("、").ifEmpty { null },
-                ).joinToString(" · "),
+                summaryText = listOfNotNull(typeLabel, dateAndRate.ifEmpty { null }).joinToString(" · "),
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
                 twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
             )

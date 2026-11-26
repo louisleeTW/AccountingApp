@@ -674,7 +674,7 @@ class RecordFormModelTest {
         m.setDate(CalendarDate(2026, 11, 20))
 
         assertEquals(CalendarDate(2026, 11, 20), m.view().form.date)
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
     }
 
     @Test
@@ -691,7 +691,7 @@ class RecordFormModelTest {
 
     @Test
     fun cancelOfAnUnchangedFormLeaves() {
-        assertEquals(RecordCancelResult.Leave, opened().tapCancel())
+        assertEquals(FormCancelResult.Leave, opened().tapCancel())
     }
 
     @Test
@@ -699,7 +699,7 @@ class RecordFormModelTest {
         val m = opened()
         m.setNote("x")
 
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
         assertTrue(m.view().discardDialogOpen)
         m.cancelDiscard()
         assertFalse(m.view().discardDialogOpen)
@@ -723,7 +723,7 @@ class RecordFormModelTest {
         m.setNote("x")
         m.setNote("")
 
-        assertEquals(RecordCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
     }
 
     @Test
@@ -734,7 +734,7 @@ class RecordFormModelTest {
         fillExpense(m, bank, food)
         m.beginSave()
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
     }
 
     @Test
@@ -759,9 +759,9 @@ class RecordFormModelTest {
     fun cancelEditsAndSaveAreIgnoredWhileTheDiscardDialogIsOpen() {
         val (m, _, _) = readyToSave()
         m.setNote("x")
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
         m.setNote("y")
         assertEquals("x", m.view().form.note)
         assertNull(m.beginSave())
@@ -1323,7 +1323,7 @@ class RecordFormModelTest {
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
         m.setAmount("1")
         assertEquals("400", m.view().form.amountText)
         assertNull(m.beginSave())
@@ -1491,6 +1491,6 @@ class RecordFormModelTest {
         val (m, _) = editing()
         m.tapDelete()
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
     }
 }

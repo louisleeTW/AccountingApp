@@ -126,8 +126,6 @@ sealed class RecurringSaveOutcome {
     data class Stay(val message: String, val clear: Set<RecurringField> = emptySet()) : RecurringSaveOutcome()
 }
 
-enum class RecurringCancelResult { Leave, ShowDiscardDialog, Ignored }
-
 /** A link of the form that leaves it without keeping the input. */
 sealed class FormLink {
     data object ToAddAccount : FormLink()
@@ -433,11 +431,11 @@ class RecurringFormModel(
     // Cancel, back arrow and system back
 
     /** The click on 取消, `arrow_back`, or the system back key. */
-    fun tapCancel(): RecurringCancelResult {
-        if (state.saving || state.discardDialogOpen) return RecurringCancelResult.Ignored
-        if (state.ruleLoading || state.form == initialForm) return RecurringCancelResult.Leave
+    fun tapCancel(): FormCancelResult {
+        if (state.saving || state.discardDialogOpen) return FormCancelResult.Ignored
+        if (state.ruleLoading || state.form == initialForm) return FormCancelResult.Leave
         state = state.copy(discardDialogOpen = true)
-        return RecurringCancelResult.ShowDiscardDialog
+        return FormCancelResult.ShowDiscardDialog
     }
 
     /** 取消 in the discard dialog: the dialog closes and the form stays with its input. */

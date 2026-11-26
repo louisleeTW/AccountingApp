@@ -72,7 +72,7 @@ import com.accountingapp.presentation.ActionGate
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.accountSaveButtonLook
-import com.accountingapp.presentation.AccountFormExit
+import com.accountingapp.presentation.FormCancelResult
 import com.accountingapp.presentation.INTEREST_RATE_HINT
 import com.accountingapp.presentation.accountCurrencyDisabledTitle
 import com.accountingapp.presentation.accountCurrencyEnabled
@@ -246,9 +246,10 @@ internal fun EmptyCard(message: String) {
 }
 
 /**
- * One account as a card: name with the warning mark or the archived tag, balance, summary, and the action icons. The card is
- * 102 high in every state: the text lines are boxes of 24, 27 and 21 (frame nodes 24:17, 24:19, 24:20) and the action buttons
- * are 40 x 40, ending 9 from the card edge (24:21).
+ * One account as a card: name with the warning mark or the archived tag, balance, the TWD value of a foreign account,
+ * summary, and the action icons. A TWD card is 102 high: the text lines are boxes of 24, 27 and 21 (frame nodes 24:17,
+ * 24:19, 24:20). A foreign card has one more 21 line and grows to 125 (frames 70:2, 70:113). The action buttons are
+ * 40 x 40, ending 9 from the card edge (24:21).
  */
 @Composable
 private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
@@ -357,9 +358,9 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
     val f = form
     fun cancel() {
         when (accountFormExit(f, initial, saving)) {
-            AccountFormExit.Leave -> onDone(null, false)
-            AccountFormExit.ShowDiscardDialog -> discarding = true
-            AccountFormExit.Ignored -> Unit
+            FormCancelResult.Leave -> onDone(null, false)
+            FormCancelResult.ShowDiscardDialog -> discarding = true
+            FormCancelResult.Ignored -> Unit
         }
     }
     androidx.activity.compose.BackHandler { cancel() }

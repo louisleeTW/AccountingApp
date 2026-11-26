@@ -93,14 +93,14 @@ class AccountScreenLogicTest {
     fun theBackKeyOfAnUnchangedAddFormLeaves() {
         val initial = AddAccountForm()
 
-        assertEquals(AccountFormExit.Leave, accountFormExit(initial, initial, saving = false))
+        assertEquals(FormCancelResult.Leave, accountFormExit(initial, initial, saving = false))
     }
 
     @Test
     fun theBackKeyOfAChangedAddFormAsksToDiscard() {
         val initial = AddAccountForm()
 
-        assertEquals(AccountFormExit.ShowDiscardDialog, accountFormExit(initial.copy(name = "現金"), initial, saving = false))
+        assertEquals(FormCancelResult.ShowDiscardDialog, accountFormExit(initial.copy(name = "現金"), initial, saving = false))
     }
 
     @Test
@@ -108,7 +108,7 @@ class AccountScreenLogicTest {
         val initial = AddAccountForm()
 
         assertEquals(
-            AccountFormExit.ShowDiscardDialog,
+            FormCancelResult.ShowDiscardDialog,
             accountFormExit(initial.withCurrency(Currency.USD), initial, saving = false),
         )
     }
@@ -118,7 +118,7 @@ class AccountScreenLogicTest {
         val initial = AddAccountForm()
         val back = initial.copy(name = "現金").copy(name = "")
 
-        assertEquals(AccountFormExit.Leave, accountFormExit(back, initial, saving = false))
+        assertEquals(FormCancelResult.Leave, accountFormExit(back, initial, saving = false))
     }
 
     @Test
@@ -126,23 +126,23 @@ class AccountScreenLogicTest {
         val account = accounts.create("美元活存", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = ExchangeRate.parse("30.5"))
         val loaded = assertIs<AccountEditLoad.Form>(formModel.loadForEdit(account.id)).form
 
-        assertEquals(AccountFormExit.Leave, accountFormExit(loaded, loaded, saving = false))
+        assertEquals(FormCancelResult.Leave, accountFormExit(loaded, loaded, saving = false))
         assertEquals(
-            AccountFormExit.ShowDiscardDialog,
+            FormCancelResult.ShowDiscardDialog,
             accountFormExit(loaded.copy(initialRateText = "31.00"), loaded, saving = false),
         )
     }
 
     @Test
     fun theBackKeyWhileTheFormIsStillLoadingLeaves() {
-        assertEquals(AccountFormExit.Leave, accountFormExit(form = null, initial = null, saving = false))
+        assertEquals(FormCancelResult.Leave, accountFormExit(form = null, initial = null, saving = false))
     }
 
     @Test
     fun theBackKeyDoesNothingWhileTheSaveRuns() {
         val initial = AddAccountForm()
 
-        assertEquals(AccountFormExit.Ignored, accountFormExit(initial, initial, saving = true))
-        assertEquals(AccountFormExit.Ignored, accountFormExit(initial.copy(name = "現金"), initial, saving = true))
+        assertEquals(FormCancelResult.Ignored, accountFormExit(initial, initial, saving = true))
+        assertEquals(FormCancelResult.Ignored, accountFormExit(initial.copy(name = "現金"), initial, saving = true))
     }
 }
