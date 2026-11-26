@@ -13,6 +13,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.location.LocationMessages
+import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.store.Store
@@ -134,6 +135,31 @@ internal class RecordStoreFixture {
         val names = picker.state.rows.map { it.name }
         picker.cancel()
         return names
+    }
+}
+
+/**
+ * A location source that behaves like the phone: the system permission question is raised only while the permission is
+ * undecided, and the answer of the user ([answer]) decides it for the next requests.
+ */
+internal class SystemQuestionLocationSource(private val answer: Boolean, var position: GeoPoint? = null) : LocationSource {
+    private var decided: Boolean? = null
+    var systemQuestions = 0
+    var permissionAsks = 0
+    var positionAsks = 0
+
+    override suspend fun permissionGranted(): Boolean {
+        permissionAsks++
+        if (decided == null) {
+            systemQuestions++
+            decided = answer
+        }
+        return decided == true
+    }
+
+    override suspend fun positionOrNull(): GeoPoint? {
+        positionAsks++
+        return position
     }
 }
 
@@ -639,6 +665,50 @@ class RecordFormStoreTest {
     }
 
     @Test
+    fun aPermissionDeniedBeforeShowsTheMessageAgainWithoutASystemQuestionOrAPositionRequest() = runTest {
+        val near = f.store("Near", GeoPoint(25.0010, 121.5000))
+        val far = f.store("Far", GeoPoint(25.0100, 121.5000))
+        val mid = f.store("Mid", GeoPoint(25.0050, 121.5000))
+        f.record(f.checking, CalendarDate(2026, 11, 20), far)
+        f.record(f.checking, CalendarDate(2026, 11, 10), near)
+        f.record(f.checking, CalendarDate(2026, 11, 1), mid)
+        val source = SystemQuestionLocationSource(answer = false, position = GeoPoint(25.0000, 121.5000))
+        val m = RecordFormModel(f.transactions, f.accounts, f.categories, f.balances, { f.today }, stores = f.storeService, location = source)
+        m.open()
+        m.finishOptionsRead(m.readOptions())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+        val denied = "無法取得目前位置，請在系統設定中允許本 App 使用位置。"
+
+        // Step 1: the permission is undecided, the system question is raised once, and the user denies.
+        val first = m.openStorePicker()!!
+        assertEquals(listOf("Far", "Near", "Mid"), first.state.rows.map { it.name })
+        assertTrue(first.beginSort(StoreSort.DISTANCE))
+        first.completeSort()
+        assertEquals(denied, first.state.message!!.text)
+        assertEquals(listOf("Far", "Near", "Mid"), first.state.rows.map { it.name })
+        assertTrue(first.state.rows.all { it.distanceText == null })
+        assertEquals(StoreSort.DEFAULT, first.state.sort)
+        assertTrue(first.state.sortEnabled)
+        assertEquals(1, source.systemQuestions)
+        assertEquals(0, source.positionAsks)
+        assertTrue(first.cancel())
+
+        // Step 2: the permission was denied before; no new system question and no position request.
+        val second = m.openStorePicker()!!
+        assertTrue(second.beginSort(StoreSort.DISTANCE))
+        second.completeSort()
+        assertEquals(denied, second.state.message!!.text)
+        assertEquals(listOf("Far", "Near", "Mid"), second.state.rows.map { it.name })
+        assertTrue(second.state.rows.all { it.distanceText == null })
+        assertEquals(StoreSort.DEFAULT, second.state.sort)
+        assertTrue(second.state.sortEnabled)
+        assertFalse(second.state.loading)
+        assertEquals(1, source.systemQuestions)
+        assertEquals(2, source.permissionAsks)
+        assertEquals(0, source.positionAsks)
+    }
+
+    @Test
     fun noPositionWithinTenSecondsAfterThePermissionAnswerKeepsTheOrderAndShowsTheTryAgainMessage() = runTest {
         storesOfTheDistanceExample()
         f.location.never = true
@@ -957,6 +1027,35 @@ class RecordFormStoreTest {
     }
 
     @Test
+    fun anEditedRecordThatPicksAnotherStoreWhichIsDisabledLaterStopsTheSaveAndKeepsTheRecordAsItWas() {
+        val original = f.store("舊店")
+        val picked = f.store("新店")
+        val saved = f.record(f.checking, day, original)
+        f.storeService.disable(original.id)
+        val m = f.opened(saved.id)
+        m.setNote("new note")
+        m.openStorePicker()!!.tapStore(picked.id)
+        f.storeService.disable(picked.id)
+
+        val request = assertNotNull(m.beginSave())
+        val outcome = m.finishSave(m.performSave(request))
+
+        assertEquals(
+            SaveOutcome.Stay("儲存失敗，商店(新店)已停用，請重新選擇。", setOf(FormField.Store)),
+            outcome,
+        )
+        val v = m.view()
+        assertNull(v.form.storeId)
+        assertNull(v.storeName)
+        assertEquals("new note", v.form.note)
+        assertEquals("儲存失敗，商店(新店)已停用，請重新選擇。", v.banner!!.text)
+        assertFalse(v.saving)
+        val stored = f.transactionRepo.get(saved.id)!!
+        assertEquals(original.id, stored.storeId)
+        assertEquals("", stored.note)
+    }
+
+    @Test
     fun aStoreChosenAfterItWasEnabledAgainSavesLikeAnyEnabledStore() {
         val a = f.store("全聯")
         val m = f.expenseForm()
@@ -1226,6 +1325,35 @@ class RecordFormStoreTest {
         assertFalse(v.pastItemsEnabled)
         assertEquals("最多 100 筆明細項目", v.pastItemsDisabledTitle)
         assertNull(m.openPastItems())
+    }
+
+    @Test
+    fun afterTheDeleteOfOneItemAt100TheButtonIsOnAgainAndItIsOnForAnIncomeToo() {
+        val a = f.store("全聯")
+        val m = f.expenseForm(amount = "")
+        m.openStorePicker()!!.tapStore(a.id)
+        repeat(100) { assertTrue(m.addLineItem()) }
+        assertFalse(m.view().pastItemsEnabled)
+        assertEquals("最多 100 筆明細項目", m.view().pastItemsDisabledTitle)
+
+        m.removeLineItem(m.view().lineItems.last().key)
+
+        assertEquals(99, m.view().lineItems.size)
+        assertTrue(m.view().pastItemsEnabled)
+        assertNull(m.view().pastItemsDisabledTitle)
+        assertTrue(assertNotNull(m.openPastItems()).cancel())
+
+        // The switch to an income clears the account; the store and the 99 items stay.
+        m.setType(TransactionType.INCOME)
+        assertEquals(TransactionType.INCOME, m.view().form.type)
+        assertFalse(m.view().pastItemsEnabled)
+        assertEquals("請先選擇帳戶與商店", m.view().pastItemsDisabledTitle)
+        m.selectAccount(f.checking.id)
+        assertEquals(a.id, m.view().form.storeId)
+        assertEquals(99, m.view().lineItems.size)
+        assertTrue(m.view().pastItemsEnabled)
+        assertNull(m.view().pastItemsDisabledTitle)
+        assertNotNull(m.openPastItems())
     }
 
     @Test

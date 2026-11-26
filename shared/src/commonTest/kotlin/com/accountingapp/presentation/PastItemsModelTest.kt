@@ -164,6 +164,27 @@ class PastItemsModelTest {
     }
 
     @Test
+    fun anOlderDatedRecordThatWasSavedLastNeverWinsAndTheListIsByDateThenName() {
+        val cafe = f.store("Cafe")
+        val nov8 = CalendarDate(2026, 11, 8)
+        // Saved in this order; R1 has the oldest date of the Latte records and the latest save time of all.
+        f.record(f.checking, nov8, cafe, "LATTE" to 120) // R2
+        f.record(f.checking, nov8, cafe, "latte" to 130, "Latte" to 140) // R3, saved after R2
+        f.record(f.checking, nov8, cafe, "Bagel" to 50) // R4
+        f.record(f.checking, nov8, cafe, "Apple" to 60) // R5
+        f.record(f.checking, CalendarDate(2026, 10, 20), cafe, "Cookie" to 30) // R6
+        f.record(f.checking, CalendarDate(2026, 10, 1), cafe, "Almond" to 20) // R7
+        f.record(f.checking, CalendarDate(2026, 11, 1), cafe, "Latte " to 100) // R1, saved last of all
+        val m = f.expenseForm(f.checking, amount = "")
+        m.openStorePicker()!!.tapStore(cafe.id)
+
+        val dialog = opened(m)
+
+        assertEquals(listOf("Apple", "Bagel", "Latte", "Cookie", "Almond"), dialog.names())
+        assertEquals(listOf("NT$ 60", "NT$ 50", "NT$ 140", "NT$ 30", "NT$ 20"), dialog.state.rows.map { it.priceText })
+    }
+
+    @Test
     fun theListIsBuiltAgainAtEveryOpen() {
         val records = theExample()
         val m = form()
