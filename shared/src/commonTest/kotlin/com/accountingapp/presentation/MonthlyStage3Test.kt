@@ -611,6 +611,80 @@ class MonthlyStage3Test {
         assertNull(cancelling.state.message)
     }
 
+    @Test
+    fun anOlderReadThatEndsAfterANewerSwitchFinishedIsDropped() {
+        addCalculationExample()
+        val hooked = HookedRecords(transactionRepo)
+        val page = MonthlyPageModel(MonthlyViewModel(MonthlyService(hooked, categoryRepo, accountRepo, storeRepo))) {
+            CalendarDate(2026, 10, 15)
+        }
+        page.open()
+        // While the read of 2026/10 runs, the user taps 下個月 and the read of 2026/11 ends first.
+        hooked.onRead = {
+            page.nextMonth()
+            page.load()
+        }
+
+        val late = page.load()
+
+        assertFalse(late.loading)
+        assertEquals(november, late.month)
+        assertEquals(monthly.load(november), late.content)
+        assertEquals(late, page.state)
+        assertNull(late.message)
+    }
+
+    @Test
+    fun anOlderReadThatEndsWhileANewerSwitchIsStillLoadingChangesNothing() {
+        addCalculationExample()
+        val hooked = HookedRecords(transactionRepo)
+        val page = MonthlyPageModel(MonthlyViewModel(MonthlyService(hooked, categoryRepo, accountRepo, storeRepo))) {
+            CalendarDate(2026, 10, 15)
+        }
+        page.open()
+        hooked.onRead = { page.nextMonth() }
+
+        val late = page.load()
+
+        assertTrue(late.loading)
+        assertEquals(november, late.month)
+        assertNull(late.content)
+        assertEquals(monthly.load(november), page.load().content)
+        assertEquals(november, page.state.month)
+    }
+
+    @Test
+    fun anOlderReadThatFailsAfterANewerSwitchStartedGivesNoMessage() {
+        val hooked = HookedRecords(transactionRepo)
+        val page = MonthlyPageModel(MonthlyViewModel(MonthlyService(hooked, categoryRepo, accountRepo, storeRepo))) {
+            CalendarDate(2026, 10, 15)
+        }
+        page.open()
+        hooked.onRead = {
+            page.nextMonth()
+            transactionRepo.failReads = true
+        }
+
+        val late = page.load()
+        transactionRepo.failReads = false
+
+        assertTrue(late.loading)
+        assertNull(late.message)
+        assertEquals(november, page.load().month)
+    }
+
+    /** A record repository that runs one action when the next read starts, as a tap that comes while a read runs. */
+    private class HookedRecords(private val inner: TransactionRepository) : TransactionRepository by inner {
+        var onRead: (() -> Unit)? = null
+
+        override fun getAllWithItems(): List<Transaction> {
+            val hook = onRead
+            onRead = null
+            hook?.invoke()
+            return inner.getAllWithItems()
+        }
+    }
+
     /** A record repository whose read is cancelled, as when the user leaves the page while it runs. */
     private class CancellingRecords : TransactionRepository by InMemoryTransactionRepository() {
         override fun getAllWithItems(): List<Transaction> = throw CancellationException("left the page")

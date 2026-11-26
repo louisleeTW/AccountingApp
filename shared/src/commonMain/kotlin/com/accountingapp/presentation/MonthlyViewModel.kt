@@ -142,6 +142,9 @@ class MonthlyPageModel(
     private var pendingMonth: YearMonth? = settledMonth
     private var lastContent: MonthlyPageState? = null
 
+    /** Counts the started queries; a read applies its result only when no newer query started meanwhile. */
+    @Volatile private var generation = 0
+
     /** Starts as loading the current month, so a new model is ready for its first [load]. */
     var state: MonthlyPageState = loadingState(settledMonth)
         private set
@@ -160,17 +163,26 @@ class MonthlyPageModel(
     /** Reads the month in view again (back from the record edit, or after a catch-up that generated records). */
     fun reload(): MonthlyPageState = startLoad(state.month)
 
-    /** Reads the month that is loading. Does nothing when no query is waiting. A cancelled read is thrown again. */
+    /**
+     * Reads the month that is loading. Does nothing when no query is waiting. A cancelled read is thrown again. A read
+     * that ends after a newer query started (a switch or a reload while it ran) changes nothing: the newer query decides.
+     */
     fun load(): MonthlyPageState {
         val month = pendingMonth ?: return state
+        val ticket = generation
         pendingMonth = null
-        state = try {
-            MonthlyPageState(month, loading = false, content = monthly.load(month), message = null).also {
-                settledMonth = month
-                lastContent = it
-            }
+        val loaded = try {
+            MonthlyPageState(month, loading = false, content = monthly.load(month), message = null)
         } catch (e: Exception) {
             rethrowCancellation(e)
+            null
+        }
+        if (ticket != generation) return state
+        state = if (loaded != null) {
+            settledMonth = month
+            lastContent = loaded
+            loaded
+        } else {
             val failure = ActionOutcome.Failure(QUERY_FAILED_MESSAGE)
             lastContent?.copy(message = failure) ?: loadingState(settledMonth).copy(loading = false, message = failure)
         }
@@ -178,6 +190,7 @@ class MonthlyPageModel(
     }
 
     private fun startLoad(month: YearMonth): MonthlyPageState {
+        generation++
         pendingMonth = month
         state = loadingState(month)
         return state
