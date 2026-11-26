@@ -102,6 +102,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.Typography
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.RadioOptionsStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
@@ -125,6 +126,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_BORDER
 import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TealFinanceExtraColors
 import androidx.compose.material3.ColorScheme
@@ -1529,13 +1531,13 @@ private fun PressLayer(look: DialogButtonLook, content: @Composable () -> Unit) 
     if (look.showsPressLayer) content() else CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
 }
 
-/** The text colour and the outline colour of a state tag. */
-internal class StatusTagColors(val text: Color, val outline: Color)
+/** The text colour and the outline colour of an outline tag. */
+internal data class OutlineTagColors(val text: Color, val outline: Color)
 
 /** `啟用中` is drawn in the success colour with a success outline; any other state is muted with the quiet outline. */
-internal fun statusTagColors(enabled: Boolean, scheme: ColorScheme, extra: TealFinanceExtraColors): StatusTagColors =
-    if (enabled) StatusTagColors(extra.success, extra.success)
-    else StatusTagColors(tealFinanceSecondaryTextColor(scheme), scheme.outlineVariant)
+internal fun statusTagColors(enabled: Boolean, scheme: ColorScheme, extra: TealFinanceExtraColors): OutlineTagColors =
+    if (enabled) OutlineTagColors(extra.success, extra.success)
+    else OutlineTagColors(tealFinanceSecondaryTextColor(scheme), scheme.outlineVariant)
 
 /**
  * The state tag of a card: `啟用中` in the success colour, any other state in the muted colour, 1dp outline, 54 x 20 for a label of
@@ -1543,8 +1545,7 @@ internal fun statusTagColors(enabled: Boolean, scheme: ColorScheme, extra: TealF
  */
 @Composable
 fun StatusTag(text: String, enabled: Boolean, modifier: Modifier = Modifier) {
-    val colors = statusTagColors(enabled, MaterialTheme.colorScheme, MaterialTheme.extraColors)
-    OutlineTag(text, colors.text, modifier, borderColor = colors.outline)
+    OutlineTag(text, statusTagColors(enabled, MaterialTheme.colorScheme, MaterialTheme.extraColors), modifier)
 }
 
 /** The colour of a tag role: expense danger, income success, transfer accent, item count muted (frame 102:2). */
@@ -1555,21 +1556,28 @@ internal fun tagColor(role: TagRole, scheme: ColorScheme, extra: TealFinanceExtr
     TagRole.Muted -> tealFinanceSecondaryTextColor(scheme)
 }
 
+/** A tag of the month list: the text and the outline have the colour of its kind (frames 102:2, 102:186). */
+internal fun monthTagColors(kind: MonthTagKind, scheme: ColorScheme, extra: TealFinanceExtraColors): OutlineTagColors =
+    tagColor(kind.role, scheme, extra).let { OutlineTagColors(text = it, outline = it) }
+
+/** The text of an outline tag: 12 medium (frames 102:2, 102:186). */
+internal fun tealFinanceOutlineTagTextStyle(typography: Typography): TextStyle = typography.labelMedium
+
 /**
  * A tag with a 1dp outline and 12 medium text (frames 102:2, 102:186, 29:23): at least 20 high, 9 from the outer edge to the text on
  * each side ([TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL]). The month list shows the type (支出, 收入, 轉帳) and the item count
- * (明細 2) with it; the category and store cards show their state. [borderColor] is the outline, [color] the text.
+ * (明細 2) with it; the category and store cards show their state.
  */
 @Composable
-fun OutlineTag(text: String, color: Color, modifier: Modifier = Modifier, borderColor: Color = color) {
+internal fun OutlineTag(text: String, colors: OutlineTagColors, modifier: Modifier = Modifier) {
     Box(
         modifier
             .heightIn(min = TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT)
-            .border(1.dp, borderColor, MaterialTheme.shapes.extraSmall)
+            .border(TEAL_FINANCE_OUTLINE_TAG_BORDER, colors.outline, MaterialTheme.shapes.extraSmall)
             .padding(horizontal = TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, softWrap = false)
+        Text(text, style = tealFinanceOutlineTagTextStyle(MaterialTheme.typography), color = colors.text, maxLines = 1, softWrap = false)
     }
 }
 

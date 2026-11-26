@@ -373,6 +373,9 @@ class MonthlyStage3Test {
 
         assertEquals(listOf("小吃店", "-"), listOf(rows[0].storeText, rows[0].itemCountText))
         assertEquals(listOf("小吃店", "1"), listOf(rows[1].storeText, rows[1].itemCountText))
+        // One line item is enough for the item count tag: the boundary of hasItems is 1, not 2.
+        assertEquals(listOf(0, 1), rows.map { it.itemCount })
+        assertEquals(listOf(false, true), rows.map { it.hasItems })
     }
 
     @Test

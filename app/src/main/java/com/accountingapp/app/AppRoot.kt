@@ -45,12 +45,32 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
-private enum class Tab(val label: String, val icon: ImageVector) {
+internal enum class Tab(val label: String, val icon: ImageVector) {
     Home("首頁", TealFinanceIcons.Home),
     Accounts("帳戶", TealFinanceIcons.Card),
     Categories("分類", TealFinanceIcons.Apps),
     Month("月份", TealFinanceIcons.Calendar),
     Budget("預算", TealFinanceIcons.Wallet),
+}
+
+/**
+ * True only for the entry of the month list that follows the return from the edit of a record that was opened from the month list:
+ * the list then reads the month that was selected (月度檢視-月份清單 情境 點擊紀錄列). Every other entry (a tap on the bottom bar) opens
+ * the current month. `AppRoot` remembers one per composition, so a recreated activity (which shows Home) starts without it.
+ */
+internal class MonthReturnSignal {
+    var returning by mutableStateOf(false)
+        private set
+
+    /** The edit of a record or an account ends and the page of [returnTab] shows again. */
+    fun onBackFromRecord(returnTab: Tab) {
+        returning = returnTab == Tab.Month
+    }
+
+    /** Any tap on the bottom bar: the entry is a normal one. */
+    fun onBarTap() {
+        returning = false
+    }
 }
 
 private sealed class Page {
@@ -88,9 +108,7 @@ private fun Page.kind(): PageKind = when (this) {
 fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
-    // True only for the entry of the month list that follows the return from the edit of a record (`back`): the list then reads the
-    // month that was selected. It lives in this composition, so a recreated activity (which shows Home) starts without it.
-    var monthReturning by remember { mutableStateOf(false) }
+    val monthReturn = remember { MonthReturnSignal() }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
     // Whether a dialog of the page that is open is open (reported by the page), and the reload that it holds back.
@@ -142,7 +160,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
-        monthReturning = returnTab == Tab.Month
+        monthReturn.onBackFromRecord(returnTab)
         page = Page.Main(returnTab)
     }
 
@@ -166,7 +184,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.entries.forEach { tab ->
                                 NavigationBarItem(
                                     selected = selectedTab == tab,
-                                    onClick = { monthReturning = false; page = Page.Main(tab); reload++ },
+                                    onClick = { monthReturn.onBarTap(); page = Page.Main(tab); reload++ },
                                     icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                     colors = NavigationBarItemDefaults.colors(
@@ -202,7 +220,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                             ) { pendingCategoryAdd = null }
-                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturn.returning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
                         is Page.StoreList -> StoreListScreen(

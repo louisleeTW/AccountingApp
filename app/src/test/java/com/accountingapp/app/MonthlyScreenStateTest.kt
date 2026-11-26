@@ -29,7 +29,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
 /** A transaction repository whose read can be told to fail, as when the database cannot be read. */
-private class FailingTransactions(private val inner: TransactionRepository) : TransactionRepository by inner {
+internal class FailingTransactions(private val inner: TransactionRepository) : TransactionRepository by inner {
     var fail = false
 
     /** Runs once at the start of the next read, as when the user taps while the read runs. */

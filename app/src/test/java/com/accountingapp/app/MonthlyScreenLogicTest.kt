@@ -8,6 +8,9 @@ import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Color
+import com.accountingapp.app.theme.TealFinanceExtraColors
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceExtraColors
 import com.accountingapp.presentation.ActionOutcome
@@ -17,6 +20,8 @@ import com.accountingapp.presentation.MonthlyPageState
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.RecordItem
 import com.accountingapp.presentation.TotalRow
+import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.LoadingSite
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -199,8 +204,8 @@ class MonthlyScreenLogicTest {
             val scheme = tealFinanceColorScheme(dark)
             val extra = tealFinanceExtraColors(dark)
 
-            assertEquals(scheme.error, totalsTable(TransactionType.EXPENSE, content).colors(scheme, extra).sumAmount)
-            assertEquals(extra.success, totalsTable(TransactionType.INCOME, content).colors(scheme, extra).sumAmount)
+            assertEquals(scheme.error, totalsTable(TransactionType.EXPENSE, content).lineColours(scheme, extra).last().second)
+            assertEquals(extra.success, totalsTable(TransactionType.INCOME, content).lineColours(scheme, extra).last().second)
         }
     }
 
@@ -210,15 +215,88 @@ class MonthlyScreenLogicTest {
 
         for (dark in listOf(false, true)) {
             val scheme = tealFinanceColorScheme(dark)
-            val colors = totalsTable(TransactionType.EXPENSE, content).colors(scheme, tealFinanceExtraColors(dark))
+            val colors = totalsTable(TransactionType.EXPENSE, content).lineColours(scheme, tealFinanceExtraColors(dark))
 
-            assertEquals(scheme.onSurfaceVariant, colors.header)
-            assertEquals(scheme.onSurface, colors.categoryRow)
-            assertEquals(scheme.onSurface, colors.sumLabel)
+            // Header row, the category row, the sum row: (label colour, amount colour).
+            assertEquals(scheme.onSurfaceVariant to scheme.onSurfaceVariant, colors[0])
+            assertEquals(scheme.onSurface to scheme.onSurface, colors[1])
+            assertEquals(scheme.onSurface, colors[2].first)
+            assertEquals(3, colors.size)
         }
     }
 
+    /** The colours of the label and the amount of each row of [this], as the table draws them (header row first, sum row last). */
+    private fun TotalsTableView.lineColours(scheme: ColorScheme, extra: TealFinanceExtraColors): List<Pair<Color, Color>> =
+        parts.filterIsInstance<TotalsPart.Line>().map { monthTextColor(it.label, sumType, scheme, extra) to monthTextColor(it.amount, sumType, scheme, extra) }
+
+    @Test
+    fun aTableWithRowsHasItsPartsInTheOrderOfTheFrameWithTheTextStyleAndColourRoleOfEachText() {
+        val content = state(expense = listOf(TotalRow("餐飲", "416"), TotalRow("交通", "50"), TotalRow("合計", "466")))
+
+        val parts = totalsTable(TransactionType.EXPENSE, content).parts
+
+        // Frame 102:90 / 102:274: title 16 bold, header 14 muted, rows 16 regular, divider, sum 16 bold (amount in the type colour).
+        assertEquals(
+            listOf(
+                TotalsPart.Text(MonthText("支出", MonthTextRole.TableTitle, AmountRole.Normal)),
+                TotalsPart.Line(MonthText("分類", MonthTextRole.TableHeader, AmountRole.Muted), MonthText("金額", MonthTextRole.TableHeader, AmountRole.Muted)),
+                TotalsPart.Line(MonthText("餐飲", MonthTextRole.TableRow, AmountRole.Normal), MonthText("416", MonthTextRole.TableRow, AmountRole.Normal)),
+                TotalsPart.Line(MonthText("交通", MonthTextRole.TableRow, AmountRole.Normal), MonthText("50", MonthTextRole.TableRow, AmountRole.Normal)),
+                TotalsPart.Divider,
+                TotalsPart.Line(MonthText("合計", MonthTextRole.TableSum, AmountRole.Normal), MonthText("466", MonthTextRole.TableSum, AmountRole.ByType)),
+            ),
+            parts,
+        )
+    }
+
+    @Test
+    fun aTableWithoutRowsHasOnlyItsTitleAndTheMutedNoDataText() {
+        val parts = totalsTable(TransactionType.INCOME, state(expense = listOf(TotalRow("餐飲", "80"), TotalRow("合計", "80")))).parts
+
+        assertEquals(
+            listOf(
+                TotalsPart.Text(MonthText("收入", MonthTextRole.TableTitle, AmountRole.Normal)),
+                TotalsPart.Text(MonthText("本月無資料", MonthTextRole.TableEmpty, AmountRole.Muted)),
+            ),
+            parts,
+        )
+    }
+
+    @Test
+    fun aTableThatHasAnEmptyTextIsDrawnWithoutRowsEvenWhenItHasASumRow() {
+        // showsRows needs both: no empty text and a sum row.
+        val withText = TotalsTableView("支出", emptyList(), TotalRow("合計", "0"), "本月無資料", TransactionType.EXPENSE)
+        val withoutSum = TotalsTableView("支出", emptyList(), null, null, TransactionType.EXPENSE)
+
+        assertFalse(withText.showsRows)
+        assertFalse(withoutSum.showsRows)
+        assertEquals(2, withText.parts.size)
+        assertEquals(TotalsPart.Text(MonthText("", MonthTextRole.TableEmpty, AmountRole.Muted)), withoutSum.parts.last())
+    }
+
     // ---- a record card (frames 102:2, 102:186) ----
+
+    @Test
+    fun theTitleOfACardIs16MediumInTheNormalColourAndTheSummaryLinesAre14Muted() {
+        val card = monthRecordCard(item(store = "好市多", note = "週末採買"))
+
+        assertEquals(MonthText("餐飲", MonthTextRole.CardTitle, AmountRole.Normal), card.titleText)
+        assertEquals(
+            listOf(
+                MonthText("2026/10/15", MonthTextRole.Summary, AmountRole.Muted),
+                MonthText("隨身現金", MonthTextRole.Summary, AmountRole.Muted),
+                MonthText("商店 好市多 · 備註 週末採買", MonthTextRole.Summary, AmountRole.Muted),
+            ),
+            card.summaryTexts,
+        )
+    }
+
+    @Test
+    fun aRecordWithOneItemHasTheItemCountTagOne() {
+        val card = monthRecordCard(item(itemCount = 1))
+
+        assertEquals(listOf(MonthTag("支出", MonthTagKind.Expense), MonthTag("明細 1", MonthTagKind.ItemCount)), card.tags)
+    }
 
     @Test
     fun anExpenseCardHasTheCategoryAsTitleTheTypeTagAndTheSummaryLines() {
@@ -227,7 +305,7 @@ class MonthlyScreenLogicTest {
         assertEquals("餐飲", card.title)
         assertEquals(listOf(MonthTag("支出", MonthTagKind.Expense)), card.tags)
         assertEquals(listOf("2026/10/15", "隨身現金", "商店 路邊早餐店 · 備註 -"), card.summary)
-        assertEquals(listOf(AmountLine("NT$ 80", AmountRole.ByType)), card.amountLines)
+        assertEquals(listOf(MonthText("NT$ 80", MonthTextRole.AmountFirst, AmountRole.ByType)), card.amountLines)
         assertEquals(TransactionType.EXPENSE, card.type)
     }
 
@@ -250,7 +328,7 @@ class MonthlyScreenLogicTest {
         assertEquals("玉山銀行活存帳戶 → 隨身現金", card.title)
         assertEquals(listOf(MonthTag("轉帳", MonthTagKind.Transfer)), card.tags)
         assertEquals(listOf("2026/10/20", "商店 - · 備註 -"), card.summary)
-        assertEquals(listOf(AmountLine("NT$ 3,000", AmountRole.ByType)), card.amountLines)
+        assertEquals(listOf(MonthText("NT$ 3,000", MonthTextRole.AmountFirst, AmountRole.ByType)), card.amountLines)
         assertEquals(TransactionType.TRANSFER, card.type)
     }
 
@@ -271,7 +349,7 @@ class MonthlyScreenLogicTest {
     fun aForeignRecordDrawsTheForeignAmountThenTheTwdValue() {
         val card = monthRecordCard(item(account = "日本旅遊現金", store = "小吃店", amount = "JPY 1,000", second = "NT$ 216"))
 
-        assertEquals(listOf(AmountLine("JPY 1,000", AmountRole.ByType), AmountLine("NT$ 216", AmountRole.Muted)), card.amountLines)
+        assertEquals(listOf(MonthText("JPY 1,000", MonthTextRole.AmountFirst, AmountRole.ByType), MonthText("NT$ 216", MonthTextRole.AmountSecond, AmountRole.Muted)), card.amountLines)
     }
 
     @Test
@@ -280,7 +358,7 @@ class MonthlyScreenLogicTest {
             item(type = TransactionType.TRANSFER, account = "玉山銀行活存帳戶 → 美元活存帳戶", amount = "NT$ 3,152", second = "USD 100.00"),
         )
 
-        assertEquals(listOf(AmountLine("NT$ 3,152", AmountRole.ByType), AmountLine("USD 100.00", AmountRole.Normal)), card.amountLines)
+        assertEquals(listOf(MonthText("NT$ 3,152", MonthTextRole.AmountFirst, AmountRole.ByType), MonthText("USD 100.00", MonthTextRole.TransferIn, AmountRole.Normal)), card.amountLines)
     }
 
     @Test
@@ -304,13 +382,13 @@ class MonthlyScreenLogicTest {
         val card = monthRecordCard(item(type = TransactionType.INCOME, account = "美元活存帳戶", amount = "USD 2,000.00", second = "NT$ 60,000"))
 
         assertEquals(TransactionType.INCOME, card.type)
-        assertEquals(listOf(AmountLine("USD 2,000.00", AmountRole.ByType), AmountLine("NT$ 60,000", AmountRole.Muted)), card.amountLines)
+        assertEquals(listOf(MonthText("USD 2,000.00", MonthTextRole.AmountFirst, AmountRole.ByType), MonthText("NT$ 60,000", MonthTextRole.AmountSecond, AmountRole.Muted)), card.amountLines)
     }
 
     // ---- the colour of each amount line (frames 102:2, 102:186) ----
 
     private fun lineColours(card: MonthRecordCard, dark: Boolean) =
-        monthAmountLineColors(card, tealFinanceColorScheme(dark), tealFinanceExtraColors(dark))
+        card.amountLines.map { monthTextColor(it, card.type, tealFinanceColorScheme(dark), tealFinanceExtraColors(dark)) }
 
     @Test
     fun theAmountLinesOfEachKindOfCardHaveTheColoursOfTheFrame() {
@@ -406,5 +484,61 @@ class MonthlyScreenLogicTest {
         assertEquals("查詢失敗，請重新操作。", stopped.message?.message)
         assertFalse(stopped.loading)
         assertNull(stopped.content)
+    }
+
+    // ---- the items of the list, in the order of the frames (102:2, 130:2) ----
+
+    @Test
+    fun whileTheMonthLoadsTheListIsTheSwitcherAndTheLoadingCardOfTheBudgetStyleWithoutMargin() {
+        assertEquals(
+            listOf(MonthListItem.Switcher("2026/10"), MonthListItem.Loading(LoadingSite.Budget, 0.dp)),
+            monthListItems(page(content = null, loading = true)),
+        )
+    }
+
+    @Test
+    fun aFirstQueryThatFailedShowsOnlyTheSwitcher() {
+        assertEquals(
+            listOf(MonthListItem.Switcher("2026/10")),
+            monthListItems(page(content = null, message = ActionOutcome.Failure("查詢失敗，請重新操作。"))),
+        )
+    }
+
+    @Test
+    fun aMonthWithoutRecordsShowsTheSwitcherAndTheNoDataCard() {
+        assertEquals(
+            listOf(MonthListItem.Switcher("2026/10"), MonthListItem.Empty("本月無資料")),
+            monthListItems(page(state(records = emptyList()))),
+        )
+    }
+
+    @Test
+    fun aMonthWithRecordsShowsTheSwitcherTheExpenseTableTheIncomeTableTheLabelAndOneCardPerRecord() {
+        val first = item(store = "星巴克").copy(id = "a")
+        val second = item(type = TransactionType.INCOME, category = "薪資").copy(id = "b")
+        val content = state(records = listOf(first, second), expense = listOf(TotalRow("餐飲", "80"), TotalRow("合計", "80")))
+
+        val items = monthListItems(page(content))
+
+        assertEquals(
+            listOf(
+                MonthListItem.Switcher("2026/10"),
+                MonthListItem.Table(totalsTable(TransactionType.EXPENSE, content)),
+                MonthListItem.Table(totalsTable(TransactionType.INCOME, content)),
+                MonthListItem.Label(MonthText("紀錄清單", MonthTextRole.Label, AmountRole.Muted)),
+                MonthListItem.Record("a", monthRecordCard(first)),
+                MonthListItem.Record("b", monthRecordCard(second)),
+            ),
+            items,
+        )
+        assertEquals(listOf("switcher", "table-EXPENSE", "table-INCOME", "label", "record-a", "record-b"), items.map { it.key })
+    }
+
+    @Test
+    fun theSwitcherShowsTheMonthOfThePageAlsoWhenAFailedQueryKeptTheEarlierContent() {
+        val items = monthListItems(MonthlyPageState(YearMonth(2026, 9), false, state(), ActionOutcome.Failure("查詢失敗，請重新操作。")))
+
+        assertEquals(MonthListItem.Switcher("2026/09"), items.first())
+        assertIs<MonthListItem.Record>(items.last())
     }
 }
