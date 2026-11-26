@@ -51,19 +51,19 @@ class CurrencyPrefixTransformationTest {
 
     @Test
     fun aFieldWithOnlyAValueTransformationUsesIt() {
-        val chosen = chosen(valueTransformation = ThousandsSeparatorTransformation)
+        val transformation = chosen(valueTransformation = ThousandsSeparatorTransformation)
 
-        assertEquals(ThousandsSeparatorTransformation, chosen)
-        assertEquals("1,234.50", chosen.filter(AnnotatedString("1234.50")).text.text)
+        assertEquals(ThousandsSeparatorTransformation, transformation)
+        assertEquals("1,234.50", transformation.filter(AnnotatedString("1234.50")).text.text)
     }
 
     @Test
     fun aFieldWithNoChoiceDrawsTheTextAsTyped() {
-        val chosen = chosen()
+        val transformation = chosen()
 
-        assertEquals(VisualTransformation.None, chosen)
-        assertEquals("1234.50", chosen.filter(AnnotatedString("1234.50")).text.text)
-        assertEquals("", chosen.filter(AnnotatedString("")).text.text)
+        assertEquals(VisualTransformation.None, transformation)
+        assertEquals("1234.50", transformation.filter(AnnotatedString("1234.50")).text.text)
+        assertEquals("", transformation.filter(AnnotatedString("")).text.text)
     }
 
     @Test
