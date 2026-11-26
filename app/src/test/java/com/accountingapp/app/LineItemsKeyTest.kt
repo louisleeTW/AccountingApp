@@ -10,6 +10,7 @@ import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import com.accountingapp.presentation.LineItemView
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -19,35 +20,43 @@ import kotlin.test.assertNull
  * description that a disabled element gives. Both run through the Compose runtime.
  */
 class LineItemsKeyTest {
+    /** Items that all have the same (empty) name, so that only the key tells them apart. */
+    private fun lineItem(key: Long) = LineItemView(
+        key = key, name = "", unitPrice = "", quantity = "", discount = "",
+        nameError = null, unitPriceError = null, quantityError = null, discountError = null, subtotalText = "-",
+    )
+
+    private fun lineItems(vararg keys: Long) = keys.map(::lineItem)
+
     /** The composition number that each key got at its last draw: a card that keeps its state keeps its number. */
-    private fun numbersAfter(start: List<Long>, edits: List<List<Long>>): Map<Long, Int> {
-        var keys by mutableStateOf(start)
+    private fun numbersAfter(start: List<LineItemView>, edits: List<List<LineItemView>>): Map<Long, Int> {
+        var items by mutableStateOf(start)
         var created = 0
         val numbers = mutableMapOf<Long, Int>()
 
         withComposition(
             draw = {
-                ForEachKeyed(keys, keyOf = { it }) { _, key ->
+                LineItemsKeyed(items) { _, item ->
                     val number = remember { created++ }
-                    numbers[key] = number
+                    numbers[item.key] = number
                 }
             },
         ) { nextFrame ->
-            edits.forEach { keys = it; nextFrame() }
+            edits.forEach { items = it; nextFrame() }
         }
         return numbers
     }
 
     @Test
     fun theStateOfACardStaysWithItsItemWhenAnEarlierItemIsDeleted() {
-        val numbers = numbersAfter(start = listOf(1, 2, 3), edits = listOf(listOf(2, 3)))
+        val numbers = numbersAfter(start = lineItems(1, 2, 3), edits = listOf(lineItems(2, 3)))
 
         assertEquals(mapOf(1L to 0, 2L to 1, 3L to 2), numbers)
     }
 
     @Test
     fun theStateOfACardStaysWithItsItemWhenAnItemIsAddedAtTheEnd() {
-        val numbers = numbersAfter(start = listOf(1, 2), edits = listOf(listOf(1, 2, 3)))
+        val numbers = numbersAfter(start = lineItems(1, 2), edits = listOf(lineItems(1, 2, 3)))
 
         assertEquals(mapOf(1L to 0, 2L to 1, 3L to 2), numbers)
     }
@@ -56,7 +65,7 @@ class LineItemsKeyTest {
     fun eachCardGetsItsPositionForItsTitle() {
         val positions = mutableMapOf<Long, Int>()
 
-        withComposition(draw = { ForEachKeyed(listOf(7L, 8L, 9L), keyOf = { it }) { index, key -> positions[key] = index } }) { }
+        withComposition(draw = { LineItemsKeyed(lineItems(7, 8, 9)) { index, item -> positions[item.key] = index } }) { }
 
         assertEquals(mapOf(7L to 0, 8L to 1, 9L to 2), positions)
     }

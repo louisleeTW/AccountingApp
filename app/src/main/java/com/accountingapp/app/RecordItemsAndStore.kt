@@ -197,17 +197,18 @@ internal class LineItemHandlers(
 
 /**
  * Draws [content] for each of [items] with its position. The state of what [content] draws (the focus and the cursor of a field)
- * follows the item by [keyOf], not its position: after an earlier item is deleted, the items after it keep their own state.
+ * follows the item by [LineItemView.key], not by its position or its name: after an earlier item is deleted, the items after it keep
+ * their own state. The key is fixed here, so a test of this function tests the key that [LineItemsBlock] gets.
  */
 @Composable
-internal fun <T> ForEachKeyed(items: List<T>, keyOf: (T) -> Any, content: @Composable (index: Int, item: T) -> Unit) {
-    items.forEachIndexed { index, item -> key(keyOf(item)) { content(index, item) } }
+internal fun LineItemsKeyed(items: List<LineItemView>, content: @Composable (index: Int, item: LineItemView) -> Unit) {
+    items.forEachIndexed { index, item -> key(item.key) { content(index, item) } }
 }
 
 /** The items of the form (frames 76:634, 77:184, 77:294) with 新增明細項目 after them. Each item is a card; its fields draw the value of [view]. */
 @Composable
 internal fun LineItemsBlock(view: RecordFormView, handlers: LineItemHandlers) {
-    ForEachKeyed(view.lineItems, keyOf = { it.key }) { index, item ->
+    LineItemsKeyed(view.lineItems) { index, item ->
         LineItemCard(
             title = LineItemTexts.itemTitle(index + 1),
             item = item,
