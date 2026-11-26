@@ -22,7 +22,7 @@ class MonthlyServiceTest {
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val monthly = MonthlyService(transactionRepo, categoryRepo)
+    private val monthly = MonthlyService(transactionRepo, categoryRepo, accountRepo, InMemoryStoreRepository())
 
     private val bank = accounts.create("活存", AccountType.CURRENT, 0)
     private val cash = accounts.create("現金", AccountType.CASH, 0)

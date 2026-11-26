@@ -1,22 +1,34 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
-import com.accountingapp.domain.account.AccountService
-import com.accountingapp.domain.category.CategoryService
-import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.monthly.CategoryTotals
+import com.accountingapp.domain.monthly.MonthRecord
 import com.accountingapp.domain.monthly.MonthlyService
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.transaction.TransactionType
 
 data class TotalRow(val label: String, val amountText: String)
 
+/**
+ * One row of the record list (月度檢視-月份清單, 紀錄清單). [amountText] is the first line of the amount column and
+ * [secondAmountText] the second line, or null when the row has one line: a TWD record has `NT$ 120`; a foreign
+ * record has its amount (`JPY 1,000`) and the TWD value of the record (`NT$ 216`); a transfer between a TWD and a
+ * foreign account has the amount out and the amount in; a transfer between two accounts of one currency has one amount.
+ */
 data class RecordItem(
     val id: String,
     val dateText: String,
     val typeLabel: String,
     val categoryText: String,
     val accountText: String,
+    /** The name of the store, or `-` (no store, or a transfer). */
+    val storeText: String,
+    /** The number of line items, or `-` (no line items, or a transfer). */
+    val itemCountText: String,
     val amountText: String,
+    val secondAmountText: String?,
     val noteText: String,
     val type: TransactionType,
 )
@@ -29,57 +41,161 @@ data class MonthlyState(
     val records: List<RecordItem>,
 ) {
     val isEmpty: Boolean get() = records.isEmpty()
+
+    /** The text that replaces the expense table when the month has no expense (the other table can still have rows). */
+    val expenseEmptyText: String? get() = MonthlyViewModel.NO_DATA_TEXT.takeIf { expense.isEmpty() }
+
+    val incomeEmptyText: String? get() = MonthlyViewModel.NO_DATA_TEXT.takeIf { income.isEmpty() }
 }
 
 /** Screen logic of the month list: category totals and the record list of one month. */
-class MonthlyViewModel(
-    private val monthly: MonthlyService,
-    private val accounts: AccountService,
-    private val categories: CategoryService,
-) {
+class MonthlyViewModel(private val monthly: MonthlyService) {
     fun previous(month: YearMonth) = month.previous()
 
     fun next(month: YearMonth) = month.next()
 
-    fun load(month: YearMonth): MonthlyState = MonthlyState(
-        monthText = "${month.year}/${month.month.toString().padStart(2, '0')}",
-        expense = table(monthly.categoryTotals(month, CategoryType.EXPENSE)),
-        income = table(monthly.categoryTotals(month, CategoryType.INCOME)),
-        records = monthly.transactionsIn(month).map {
-            val from = accountName(it.accountId)
-            RecordItem(
-                id = it.id,
-                dateText = formatDate(it.date),
-                typeLabel = when (it.type) {
-                    TransactionType.EXPENSE -> "支出"
-                    TransactionType.INCOME -> "收入"
-                    TransactionType.TRANSFER -> "轉帳"
-                },
-                categoryText = it.categoryId?.let { id -> categories.get(id)?.name } ?: "-",
-                accountText = if (it.type == TransactionType.TRANSFER) "$from → ${accountName(it.toAccountId)}" else from,
-                amountText = grouped(it.amount),
-                noteText = it.note.ifEmpty { "-" },
-                type = it.type,
-            )
-        },
-    )
+    /** Reads the month once. A failed read (also a TWD value that does not fit in a 64-bit integer) throws. */
+    fun load(month: YearMonth): MonthlyState {
+        val data = monthly.monthData(month)
+        return MonthlyState(
+            monthText = monthText(month),
+            expense = table(data.expense),
+            income = table(data.income),
+            records = data.records.map(::recordItem),
+        )
+    }
 
-    private fun accountName(id: String?): String = id?.let { accounts.get(it)?.name } ?: "-"
+    private fun recordItem(record: MonthRecord): RecordItem {
+        val transaction = record.transaction
+        val transfer = transaction.type == TransactionType.TRANSFER
+        val amounts = amountLines(record)
+        return RecordItem(
+            id = transaction.id,
+            dateText = formatDate(transaction.date),
+            typeLabel = when (transaction.type) {
+                TransactionType.EXPENSE -> "支出"
+                TransactionType.INCOME -> "收入"
+                TransactionType.TRANSFER -> "轉帳"
+            },
+            categoryText = record.category?.name ?: "-",
+            accountText = if (transfer) "${record.account.name} → ${record.toAccount?.name ?: "-"}" else record.account.name,
+            storeText = record.storeName ?: "-",
+            itemCountText = if (record.itemCount > 0) record.itemCount.toString() else "-",
+            amountText = amounts.first(),
+            secondAmountText = amounts.getOrNull(1),
+            noteText = transaction.note.ifEmpty { "-" },
+            type = transaction.type,
+        )
+    }
+
+    /** The lines of the amount column: one, or two for a foreign record and for a transfer between a TWD and a foreign account. */
+    private fun amountLines(record: MonthRecord): List<String> {
+        val transaction = record.transaction
+        val amount = MoneyFormat.format(transaction.amount, record.account.currency)
+        return when {
+            transaction.type == TransactionType.TRANSFER ->
+                listOfNotNull(amount, transaction.amountIn?.let { MoneyFormat.format(it, requireNotNull(record.toAccount).currency) })
+            record.account.currency == Currency.TWD -> listOf(amount)
+            else -> listOf(amount, TwdFormat.twd(requireNotNull(record.twdValue)))
+        }
+    }
 
     private fun table(totals: CategoryTotals): List<TotalRow> =
         if (totals.rows.isEmpty()) emptyList()
         else totals.rows.map { TotalRow(it.category.name, grouped(it.amount)) } + TotalRow("合計", grouped(totals.total))
 
     private fun grouped(amount: Long) = TwdFormat.twd(amount).removePrefix("NT$ ")
+
+    companion object {
+        /** The text of a category table or of the whole page when the month has no record of that kind. */
+        const val NO_DATA_TEXT = "本月無資料"
+
+        /** `yyyy/MM`. */
+        fun monthText(month: YearMonth): String = "${month.year}/${month.month.toString().padStart(2, '0')}"
+    }
+}
+
+/**
+ * What the month list holds between queries. [month] is the month that the switcher shows: the month being loaded
+ * while [loading], else the month of [content]. [content] is null while loading, and after a first query that failed.
+ */
+data class MonthlyPageState(
+    val month: YearMonth,
+    val loading: Boolean,
+    val content: MonthlyState?,
+    val message: ActionOutcome.Failure?,
+) {
+    val monthText: String get() = MonthlyViewModel.monthText(month)
+}
+
+/**
+ * Screen logic of the query of the month list (月度檢視-月份清單, 情境: 載入與切換月份). The screen calls [open],
+ * [previousMonth], [nextMonth], or [reload], which return the loading state, and then [load] on the IO thread. A query
+ * that fails keeps the rows and the month of the last good query; when there is none (the first query after entering
+ * the page), it shows no rows and stays on the month of entering. Both give the query failure message.
+ */
+class MonthlyPageModel(
+    private val monthly: MonthlyViewModel,
+    private val today: () -> CalendarDate,
+) {
+    private var settledMonth: YearMonth = today().yearMonth
+    private var pendingMonth: YearMonth? = settledMonth
+    private var lastContent: MonthlyPageState? = null
+
+    /** Starts as loading the current month, so a new model is ready for its first [load]. */
+    var state: MonthlyPageState = loadingState(settledMonth)
+        private set
+
+    /** Enter the page: the current month by the device date, loading, with no rows of an earlier visit. */
+    fun open(): MonthlyPageState {
+        settledMonth = today().yearMonth
+        lastContent = null
+        return startLoad(settledMonth)
+    }
+
+    fun previousMonth(): MonthlyPageState = startLoad(state.month.previous())
+
+    fun nextMonth(): MonthlyPageState = startLoad(state.month.next())
+
+    /** Reads the month in view again (back from the record edit, or after a catch-up that generated records). */
+    fun reload(): MonthlyPageState = startLoad(state.month)
+
+    /** Reads the month that is loading. Does nothing when no query is waiting. A cancelled read is thrown again. */
+    fun load(): MonthlyPageState {
+        val month = pendingMonth ?: return state
+        pendingMonth = null
+        state = try {
+            MonthlyPageState(month, loading = false, content = monthly.load(month), message = null).also {
+                settledMonth = month
+                lastContent = it
+            }
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            val failure = ActionOutcome.Failure(QUERY_FAILED_MESSAGE)
+            lastContent?.copy(message = failure) ?: loadingState(settledMonth).copy(loading = false, message = failure)
+        }
+        return state
+    }
+
+    private fun startLoad(month: YearMonth): MonthlyPageState {
+        pendingMonth = month
+        state = loadingState(month)
+        return state
+    }
+
+    private fun loadingState(month: YearMonth) = MonthlyPageState(month, loading = true, content = null, message = null)
 }
 
 /** One account of the home page. [belowMinimum] is true when its balance is below its minimum balance. */
 data class HomeAccount(
     val name: String,
     val typeLabel: String,
+    /** The balance in the currency of the account: `NT$ 10,000`, `USD 100.00`. */
     val balanceText: String,
     val belowMinimum: Boolean = false,
     val id: String = "",
+    /** The second line of a foreign account: `約 NT$ 3,100`. Null for a TWD account, which shows no second line. */
+    val twdValueText: String? = null,
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) AccountRow.BELOW_MINIMUM_HINT else null
@@ -128,7 +244,7 @@ class HomeModel(private val accountList: AccountListModel) {
         val state = accountList.load(showArchived = false)
         return HomeState(
             state.totalText,
-            state.rows.map { HomeAccount(it.name, it.typeLabel, it.balanceText, it.belowMinimum, it.id) },
+            state.rows.map { HomeAccount(it.name, it.typeLabel, it.balanceText, it.belowMinimum, it.id, it.twdValueText) },
         )
     }
 

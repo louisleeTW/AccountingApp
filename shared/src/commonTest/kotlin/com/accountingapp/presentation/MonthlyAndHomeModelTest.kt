@@ -26,7 +26,7 @@ class MonthlyAndHomeModelTest {
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val monthly = MonthlyViewModel(MonthlyService(transactionRepo, categoryRepo), accounts, categories)
+    private val monthly = MonthlyViewModel(MonthlyService(transactionRepo, categoryRepo, accountRepo, InMemoryStoreRepository()))
     private val home = HomeModel(AccountListModel(accounts, BalanceService(accountRepo, transactionRepo)))
 
     private val wallet = accounts.create("錢包", AccountType.CASH, 1_000)
@@ -70,7 +70,7 @@ class MonthlyAndHomeModelTest {
         assertEquals("轉帳", transfer.typeLabel)
         assertEquals("-", transfer.categoryText)
         assertEquals("錢包 → 銀行", transfer.accountText)
-        assertEquals("3,000", transfer.amountText)
+        assertEquals("NT$ 3,000", transfer.amountText)
         assertEquals("-", transfer.noteText)
         assertEquals("午餐", rows[3].noteText)
         assertEquals("餐飲", rows[3].categoryText)

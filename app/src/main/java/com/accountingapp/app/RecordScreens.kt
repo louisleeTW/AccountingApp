@@ -755,7 +755,7 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
     var state by remember { mutableStateOf<MonthlyState?>(null) }
     LaunchedEffect(month, reloadKey) {
         try {
-            state = app.db { MonthlyViewModel(it.monthly, it.accounts, it.categories).load(month) }
+            state = app.db { MonthlyViewModel(it.monthly).load(month) }
         } catch (e: Exception) {
             rethrowCancellation(e)
             onMessage("查詢失敗，請重新操作。", true)
