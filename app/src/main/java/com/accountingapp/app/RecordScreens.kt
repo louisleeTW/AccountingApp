@@ -1127,7 +1127,10 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
 
 /** One item of the month list, top to bottom; [key] is its key in the lazy list. */
 internal sealed class MonthListItem(val key: String) {
-    data class Switcher(val monthText: String) : MonthListItem("switcher")
+    data class Switcher(val monthText: String) : MonthListItem("switcher") {
+        /** The month as the switcher draws it: 16 medium, the normal text colour (frame 102:84). */
+        val text: MonthText get() = MonthText(monthText, MonthTextRole.Switcher, AmountRole.Normal)
+    }
 
     /** The Loading card of the page: the budget style, no margin of its own (the list keeps the space). */
     data class Loading(val site: LoadingSite, val margin: Dp) : MonthListItem("loading")
@@ -1368,7 +1371,7 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
             items(monthListItems(session.page), key = { it.key }) { item ->
                 when (item) {
                     is MonthListItem.Switcher -> MonthPillSwitcher(
-                        item.monthText,
+                        item.text,
                         onPrevious = { scope.launch { session.previous(returning) } },
                         onNext = { scope.launch { session.next(returning) } },
                     )
@@ -1399,7 +1402,7 @@ private fun MonthLineText(text: MonthText, type: TransactionType?, modifier: Mod
 
 /** The month switcher of the frames: a pill of 118 x 40 with `chevron_left`, the month, and `chevron_right` (frame 102:84). */
 @Composable
-private fun MonthPillSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun MonthPillSwitcher(monthText: MonthText, onPrevious: () -> Unit, onNext: () -> Unit) {
     val border = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme)
     Row(
         Modifier
@@ -1413,7 +1416,7 @@ private fun MonthPillSwitcher(monthText: String, onPrevious: () -> Unit, onNext:
         Alignment.CenterVertically,
     ) {
         SwitcherArrow(TealFinanceIcons.ChevronLeft, MonthlyScreenTexts.PREVIOUS, onPrevious)
-        MonthLineText(MonthText(monthText, MonthTextRole.Switcher, AmountRole.Normal), type = null)
+        MonthLineText(monthText, type = null)
         SwitcherArrow(TealFinanceIcons.ChevronRight, MonthlyScreenTexts.NEXT, onNext)
     }
 }

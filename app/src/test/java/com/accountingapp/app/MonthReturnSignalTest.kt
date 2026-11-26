@@ -54,4 +54,34 @@ class MonthReturnSignalTest {
             Tab.entries.filter { tab -> MonthReturnSignal().also { it.onBackFromRecord(tab) }.returning },
         )
     }
+
+    @Test
+    fun aSecondReturnAfterAReturnIsStillAReturn() {
+        val signal = MonthReturnSignal()
+        signal.onBackFromRecord(Tab.Month)
+
+        signal.onBackFromRecord(Tab.Month)
+
+        assertTrue(signal.returning)
+    }
+
+    @Test
+    fun aTapOnTheBottomBarOnASignalThatIsNotAReturnStaysNotAReturn() {
+        val signal = MonthReturnSignal()
+
+        signal.onBarTap()
+
+        assertFalse(signal.returning)
+    }
+
+    @Test
+    fun twoTapsOnTheBottomBarAfterAReturnGiveNoReturn() {
+        val signal = MonthReturnSignal()
+        signal.onBackFromRecord(Tab.Month)
+
+        signal.onBarTap()
+        signal.onBarTap()
+
+        assertFalse(signal.returning)
+    }
 }

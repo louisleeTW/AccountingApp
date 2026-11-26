@@ -541,4 +541,36 @@ class MonthlyScreenLogicTest {
         assertEquals(MonthListItem.Switcher("2026/09"), items.first())
         assertIs<MonthListItem.Record>(items.last())
     }
+
+    @Test
+    fun everyItemOfTheListHasItsOwnKey() {
+        val loading = monthListItems(page(content = null, loading = true)).map { it.key }
+        val failed = monthListItems(page(content = null, message = ActionOutcome.Failure("查詢失敗，請重新操作。"))).map { it.key }
+        val empty = monthListItems(page(state(records = emptyList()))).map { it.key }
+
+        assertEquals(listOf("switcher", "loading"), loading)
+        assertEquals(listOf("switcher"), failed)
+        assertEquals(listOf("switcher", "empty"), empty)
+    }
+
+    @Test
+    fun theKeysOfTheLoadingAndNoDataItemsDifferFromEveryKeyOfAMonthWithRecords() {
+        val content = state(records = listOf(item().copy(id = "a")), expense = listOf(TotalRow("餐飲", "80"), TotalRow("合計", "80")))
+        val keys = monthListItems(page(content)).map { it.key } +
+            monthListItems(page(content = null, loading = true)).drop(1).map { it.key } +
+            monthListItems(page(state(records = emptyList()))).drop(1).map { it.key }
+
+        assertEquals(keys.size, keys.toSet().size, "keys: $keys")
+    }
+
+    @Test
+    fun theMonthOfTheSwitcherIs16MediumInTheNormalTextColour() {
+        val switcher = monthListItems(page(state())).first() as MonthListItem.Switcher
+
+        assertEquals(MonthText("2026/10", MonthTextRole.Switcher, AmountRole.Normal), switcher.text)
+        for (dark in listOf(false, true)) {
+            val scheme = tealFinanceColorScheme(dark)
+            assertEquals(scheme.onSurface, monthTextColor(switcher.text, null, scheme, tealFinanceExtraColors(dark)))
+        }
+    }
 }
