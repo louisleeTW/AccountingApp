@@ -60,4 +60,17 @@ class RecurringFormCurrencyPrefixTest {
         assertEquals("USD", view.amountPrefix)
         assertNull(view.amountInPrefix)
     }
+
+    @Test
+    fun theCodeShowsWhileTheAmountIsStillEmptyAndTheAmountStaysEmpty() {
+        val expense = f.expenseOn(f.usd, amount = "").view()
+        val transfer = f.transferForm(f.fx.bank, f.usd, amount = "").view()
+
+        assertEquals("", expense.form.amountText)
+        assertEquals("USD", expense.amountPrefix)
+        assertEquals("", transfer.form.amountInText)
+        assertEquals("USD", transfer.amountInPrefix)
+        assertEquals("請輸入金額", expense.amountPlaceholder)
+        assertEquals("請輸入轉入金額", transfer.amountInPlaceholder)
+    }
 }

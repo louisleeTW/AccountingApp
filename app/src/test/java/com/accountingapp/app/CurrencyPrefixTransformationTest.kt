@@ -1,16 +1,25 @@
 package com.accountingapp.app
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The amount fields of the recurring rule form draw the currency code before the amount (週期紀錄-新增編輯.md 欄位說明; frames 108:2,
- * 109:317, 110:486: `USD 30.00`, `USD 1,000,000,000.00`), and no code for a TWD amount or an empty field (110:2, 110:311).
+ * 109:317, 110:486: `USD 30.00`, `USD 1,000,000,000.00`), and no code for a TWD amount (110:2, 110:311). An empty amount of a foreign
+ * account draws the code before the placeholder too (週期紀錄-新增編輯.md 欄位說明: 外幣帳戶時欄位內金額前顯示幣別代碼).
  */
 class CurrencyPrefixTransformationTest {
-    private fun drawn(text: String, code: String?) = amountTransformation(code).filter(AnnotatedString(text))
+    private val placeholder = "請輸入金額"
+    private val placeholderColor = Color(0xFF123456)
+
+    private fun drawn(text: String, code: String?) = (
+        if (code == null) ThousandsSeparatorTransformation else CurrencyPrefixTransformation(code, placeholder, placeholderColor)
+        ).filter(AnnotatedString(text))
 
     @Test
     fun aForeignAmountIsDrawnWithItsCodeAndSpaceBeforeIt() {
@@ -33,9 +42,44 @@ class CurrencyPrefixTransformationTest {
     }
 
     @Test
-    fun anEmptyAmountDrawsNoCodeSoThePlaceholderShowsAlone() {
-        assertEquals("", drawn("", "USD").text.text)
-        assertEquals(OffsetMapping.Identity, drawn("", "USD").offsetMapping)
+    fun anEmptyAmountOfAForeignAccountDrawsTheCodeBeforeThePlaceholder() {
+        assertEquals("USD 請輸入金額", drawn("", "USD").text.text)
+        assertEquals("JPY 請輸入金額", drawn("", "JPY").text.text)
+    }
+
+    @Test
+    fun theCodeOfAnEmptyAmountKeepsTheValueColourAndThePlaceholderTakesItsOwn() {
+        val shown = drawn("", "USD").text
+
+        assertEquals(listOf(AnnotatedString.Range(androidx.compose.ui.text.SpanStyle(color = placeholderColor), 4, shown.length)), shown.spanStyles)
+    }
+
+    @Test
+    fun theCursorOfAnEmptyAmountStandsAfterTheCodeAndNoDrawnPositionMapsInsideTheTypedText() {
+        val mapping = drawn("", "USD").offsetMapping // drawn as USD 請輸入金額
+
+        assertEquals(4, mapping.originalToTransformed(0))
+        assertEquals(List(10) { 0 }, (0..9).map { mapping.transformedToOriginal(it) })
+    }
+
+    @Test
+    fun theFirstDigitReplacesThePlaceholderAndKeepsTheCode() {
+        assertEquals("USD 3", drawn("3", "USD").text.text)
+        assertEquals(listOf(), drawn("3", "USD").text.spanStyles)
+    }
+
+    @Test
+    fun anEmptyAmountWithNoCodeDrawsNothingSoThePlaceholderShowsAlone() {
+        assertEquals("", drawn("", null).text.text)
+        assertEquals(OffsetMapping.Identity, drawn("", null).offsetMapping)
+    }
+
+    @Test
+    fun theFieldDrawsItsOwnPlaceholderTextOnlyWhileThereIsNoValueNoEmptyDisplayAndNoCode() {
+        assertTrue(drawsPlaceholderText(valueIsEmpty = true, emptyDisplay = null, currencyCode = null))
+        assertFalse(drawsPlaceholderText(valueIsEmpty = true, emptyDisplay = null, currencyCode = "USD")) // the transformation draws it
+        assertFalse(drawsPlaceholderText(valueIsEmpty = true, emptyDisplay = "0", currencyCode = null))
+        assertFalse(drawsPlaceholderText(valueIsEmpty = false, emptyDisplay = null, currencyCode = null))
     }
 
     @Test

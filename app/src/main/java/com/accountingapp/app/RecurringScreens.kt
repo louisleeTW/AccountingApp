@@ -796,7 +796,8 @@ private fun RecurringFormFields(
                     error = view.errors[RecurringField.Amount],
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     // The code of a foreign account stands before the amount inside the field (frames 108:2, 109:317).
-                    valueTransformation = amountTransformation(view.amountPrefix),
+                    valueTransformation = ThousandsSeparatorTransformation,
+                    currencyCode = view.amountPrefix,
                     shape = fieldShape,
                 )
                 RecurringFormRow.Account -> FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
@@ -862,7 +863,8 @@ private fun RecurringFormFields(
                     placeholder = view.amountInPlaceholder,
                     error = view.errors[RecurringField.AmountIn],
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    valueTransformation = amountTransformation(view.amountInPrefix),
+                    valueTransformation = ThousandsSeparatorTransformation,
+                    currencyCode = view.amountInPrefix,
                     shape = fieldShape,
                 )
                 RecurringFormRow.Period -> PickerField(

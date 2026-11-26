@@ -305,6 +305,11 @@ fun FormTextField(
     emptyDisplay: String? = null,
     /** How the typed value is drawn (the amount fields draw thousands separators). The field text stays as typed. */
     valueTransformation: VisualTransformation? = null,
+    /**
+     * The currency code of a foreign amount: it stands inside the field before the amount, also while the field is empty (it then
+     * stands before the placeholder, [CurrencyPrefixTransformation]). It is a drawing only: the field text never holds it.
+     */
+    currencyCode: String? = null,
     /** Corner shape of the field box. */
     shape: Shape = MaterialTheme.shapes.small,
     /** Right-aligned text under the box, such as the note's `0 / 100`. */
@@ -333,6 +338,7 @@ fun FormTextField(
         cursorBrush = SolidColor(scheme.primary),
         visualTransformation = when {
             emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+            currencyCode != null -> CurrencyPrefixTransformation(currencyCode, placeholder, tealFinanceSecondaryTextColor(scheme))
             valueTransformation != null -> valueTransformation
             else -> VisualTransformation.None
         },
@@ -361,7 +367,7 @@ fun FormTextField(
             ) {
                 // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
                 Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty() && emptyDisplay == null) {
+                    if (drawsPlaceholderText(value.isEmpty(), emptyDisplay, currencyCode)) {
                         Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
                     }
                     inner()
@@ -438,12 +444,39 @@ internal fun OutlinedPill(
  */
 @Composable
 fun FetchRateButton(label: String, loading: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedPill(onClick, enabled = enabled && !loading, dimmed = loading || !enabled, modifier = modifier) {
-        if (loading) {
-            TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER)
-            Spacer(Modifier.width(8.dp))
+    FetchRateButtonBody(
+        loading = loading,
+        enabled = enabled,
+        pill = { tappable, dimmed, content -> OutlinedPill(onClick, enabled = tappable, dimmed = dimmed, modifier = modifier) { content() } },
+        spinner = { TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER) },
+        gap = { Spacer(Modifier.width(8.dp)) },
+        label = { Text(label) },
+    )
+}
+
+/** What 取得匯率 draws and does: the spinner before the label while the rate loads, dimmed, and a tap only when it is on and idle. */
+internal data class FetchRateButtonLook(val showsSpinner: Boolean, val tappable: Boolean, val dimmed: Boolean)
+
+internal fun fetchRateButtonLook(loading: Boolean, enabled: Boolean) =
+    FetchRateButtonLook(showsSpinner = loading, tappable = enabled && !loading, dimmed = loading || !enabled)
+
+/** The body of [FetchRateButton]; the slots let a test see what the button draws (the project has no Compose UI test library). */
+@Composable
+internal fun FetchRateButtonBody(
+    loading: Boolean,
+    enabled: Boolean,
+    pill: @Composable (tappable: Boolean, dimmed: Boolean, content: @Composable () -> Unit) -> Unit,
+    spinner: @Composable () -> Unit,
+    gap: @Composable () -> Unit,
+    label: @Composable () -> Unit,
+) {
+    val look = fetchRateButtonLook(loading, enabled)
+    pill(look.tappable, look.dimmed) {
+        if (look.showsSpinner) {
+            spinner()
+            gap()
         }
-        Text(label)
+        label()
     }
 }
 
@@ -514,15 +547,33 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
 }
 
 /**
- * Draws [code] and a space before a typed amount, after the thousands separators (`USD 1,000,000,000.00`, frame 110:486). With no
- * [code] it draws only the separators, and an empty text draws nothing, so the placeholder shows without a code (frames 110:2, 110:311).
- * The cursor positions skip the code: a position inside it maps to the start of the typed text.
+ * Draws [code] and a space before an amount, after the thousands separators (`USD 1,000,000,000.00`, frame 110:486). An empty
+ * text draws the code before the [placeholder] (`USD 請輸入金額`; 週期紀錄-新增編輯.md 欄位說明: 外幣帳戶時欄位內金額前顯示幣別代碼), the
+ * placeholder in [placeholderColor] and the code in the value colour. The cursor positions skip the code: the cursor of an empty
+ * field stands after the code, and a position inside the code (or in the placeholder) maps to the start of the typed text. The
+ * field text, the selection, and the saved amount do not change; only the drawing does.
  */
-internal class CurrencyPrefixTransformation(private val code: String) : VisualTransformation {
+internal class CurrencyPrefixTransformation(
+    private val code: String,
+    private val placeholder: String,
+    private val placeholderColor: Color,
+) : VisualTransformation {
     private val prefix = "$code "
 
     override fun filter(text: AnnotatedString): TransformedText {
-        if (text.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        if (text.isEmpty()) {
+            val spans = if (placeholderColor == Color.Unspecified) {
+                emptyList()
+            } else {
+                listOf(AnnotatedString.Range(SpanStyle(color = placeholderColor), prefix.length, prefix.length + placeholder.length))
+            }
+            val mapping = object : OffsetMapping {
+                override fun originalToTransformed(offset: Int): Int = prefix.length
+
+                override fun transformedToOriginal(offset: Int): Int = 0
+            }
+            return TransformedText(AnnotatedString(prefix + placeholder, spans), mapping)
+        }
         val inner = ThousandsSeparatorTransformation.filter(text)
         val mapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int = inner.offsetMapping.originalToTransformed(offset) + prefix.length
@@ -534,9 +585,12 @@ internal class CurrencyPrefixTransformation(private val code: String) : VisualTr
     }
 }
 
-/** The drawing of an amount field of the rule form: the thousands separators, with the currency [code] before them when there is one. */
-internal fun amountTransformation(code: String?): VisualTransformation =
-    if (code == null) ThousandsSeparatorTransformation else CurrencyPrefixTransformation(code)
+/**
+ * True when the field draws its placeholder as a separate text. With a value, an [emptyDisplay], or a currency code it does not:
+ * the transformation of the field draws the placeholder after the code itself ([CurrencyPrefixTransformation]).
+ */
+internal fun drawsPlaceholderText(valueIsEmpty: Boolean, emptyDisplay: String?, currencyCode: String?): Boolean =
+    valueIsEmpty && emptyDisplay == null && currencyCode == null
 
 /** Read-only field that opens a picker when pressed. */
 @Composable
