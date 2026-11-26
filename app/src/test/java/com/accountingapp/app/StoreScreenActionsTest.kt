@@ -17,12 +17,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -546,5 +549,30 @@ class StoreScreenActionsTest {
         page.actions.formHandlers(page.actions.model!!.form!!).onLocate()
         assertEquals(2, gated.requests)
         assertEquals("io", gated.context)
+    }
+
+    @Test
+    fun theActionsMadeAsTheScreenMakesThemRunThePositionRequestOnTheIoDispatcher() {
+        addStore("A店")
+        val started = CompletableDeferred<Unit>()
+        var dispatcher: Any? = null
+        val locations = object : LocationSource {
+            override suspend fun permissionGranted() = true
+            override suspend fun positionOrNull(): GeoPoint? {
+                dispatcher = currentCoroutineContext()[ContinuationInterceptor]
+                started.complete(Unit)
+                return GeoPoint(25.0, 121.5)
+            }
+        }
+        val screen = StoreScreenState(ENTERING)
+        val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
+        // No io argument: StoreScreens.kt makes the actions in the same way and uses the default.
+        val actions = StoreScreenActions(screen, scope, InlineRunner())
+        runBlocking { actions.enter { StoreListModel(stores, locations, StoreListMemory()) } }
+
+        actions.pickSort(StoreSort.DISTANCE)
+        runBlocking { withTimeout(5_000) { started.await() } }
+
+        assertSame(Dispatchers.IO, dispatcher)
     }
 }
