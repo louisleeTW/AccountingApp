@@ -239,7 +239,34 @@ class MonthlyStage3Test {
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { monthly.load(november) })
     }
 
-    // ---- 紀錄清單: the columns 商店, 明細 and 金額 ----
+    @Test
+    fun aForeignRecordRoundedToZeroTwdStillShowsItsRowAndItsCategoryWithZeroWhileOneRoundedToOneShowsOne() {
+        val euroA = accounts.create("歐元現金A", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        val euroB = accounts.create("歐元現金B", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
+        // EUR 0.01 at 49.99 is 0.4999, rounded half up to 0; at 50.00 it is 0.5, rounded half up to 1.
+        expense(october, 5, 1, euroA, food, rateText = "49.99")
+        expense(october, 6, 1, euroB, traffic, rateText = "50.00")
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("EUR 0.01", "NT$ 1"), state.records[0].amounts())
+        assertEquals(listOf("EUR 0.01", "NT$ 0"), state.records[1].amounts())
+        assertEquals(listOf("交通" to "1", "餐飲" to "0", "合計" to "1"), state.expense.map { it.label to it.amountText })
+    }
+
+    @Test
+    fun recordsWithLineItemsCountOnceInTheCategoryTableOfTwdAndUsdRecords() {
+        val twdItems = listOf(LineItem("拿鐵", 100, 2, 0), LineItem("蛋糕", 200, 1, 0), LineItem("牛奶", 100, 2, 0))
+        val usdItems = listOf(LineItem("麵包", 1_000, 1, 0), LineItem("咖啡豆", 2_000, 1, 0))
+        expense(october, 5, 600, bank, food, items = twdItems)
+        expense(october, 6, 3_000, usd, food, rateText = "31.00", items = usdItems)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("餐飲" to "1,530", "合計" to "1,530"), state.expense.map { it.label to it.amountText })
+    }
+
+    // ---- 紀錄清單: the columns 類型, 商店, 明細 and 金額 ----
 
     @Test
     fun aTwdRecordShowsNtDollarsAndNoSecondLine() {
@@ -389,9 +416,8 @@ class MonthlyStage3Test {
 
     @Test
     fun anExpenseRowShowsTheTypeExpenseAndAnIncomeRowShowsTheTypeIncomeWithTheirAmounts() {
-        val mainUsd = accounts.create("Main USD", AccountType.CURRENT, 0, currency = Currency.USD, initialRate = rate("31.00"))
         expense(october, 5, 1_200, bank, food, note = "Lunch")
-        income(october, 6, 1_000, mainUsd, rateText = "31.456789")
+        income(october, 6, 1_000, usd, rateText = "31.456789")
 
         val rows = monthly.load(october).records
 
@@ -403,31 +429,15 @@ class MonthlyStage3Test {
     }
 
     @Test
-    fun aForeignRecordWorthZeroTwdKeepsItsRowItsCategoryRowWithZeroAndOneWorthOneShowsOne() {
-        val euroA = accounts.create("Euro A", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
-        val euroB = accounts.create("Euro B", AccountType.CASH, 1_000, currency = Currency.EUR, initialRate = rate("35.00"))
-        // EUR 0.01 at 49.99 is 0.4999, rounded half up to 0; at 50.00 it is 0.5, rounded half up to 1.
-        expense(october, 5, 1, euroA, food, rateText = "49.99")
-        expense(october, 6, 1, euroB, traffic, rateText = "50.00")
-
-        val state = monthly.load(october)
-
-        assertEquals(listOf("EUR 0.01", "NT$ 1"), state.records[0].amounts())
-        assertEquals(listOf("EUR 0.01", "NT$ 0"), state.records[1].amounts())
-        assertEquals(listOf("交通" to "1", "餐飲" to "0", "合計" to "1"), state.expense.map { it.label to it.amountText })
-    }
-
-    @Test
-    fun recordsWithLineItemsShowTheirItemCountsAndCountOnceInTheCategoryTableOfTwdAndUsdRecords() {
-        val twdItems = listOf(LineItem("A", 100, 2, 0), LineItem("B", 200, 1, 0), LineItem("C", 100, 2, 0))
-        val usdItems = listOf(LineItem("D", 1_000, 1, 0), LineItem("E", 2_000, 1, 0))
+    fun recordsWithLineItemsShowTheirItemCounts() {
+        val twdItems = listOf(LineItem("拿鐵", 100, 2, 0), LineItem("蛋糕", 200, 1, 0), LineItem("牛奶", 100, 2, 0))
+        val usdItems = listOf(LineItem("麵包", 1_000, 1, 0), LineItem("咖啡豆", 2_000, 1, 0))
         expense(october, 5, 600, bank, food, items = twdItems)
         expense(october, 6, 3_000, usd, food, rateText = "31.00", items = usdItems)
 
         val state = monthly.load(october)
 
         assertEquals(listOf("2", "3"), state.records.map { it.itemCountText })
-        assertEquals(listOf("餐飲" to "1,530", "合計" to "1,530"), state.expense.map { it.label to it.amountText })
     }
 
     // ---- reads ----
