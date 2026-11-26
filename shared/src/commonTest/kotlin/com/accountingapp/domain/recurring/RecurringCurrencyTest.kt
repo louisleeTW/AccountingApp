@@ -158,26 +158,26 @@ class RecurringCurrencyTest {
 
     @Test
     fun aTwdRuleAndASameCurrencyTransferRuleTakeNoRateAndNoAmountIn() {
-        val start = start.plusDays(5)
+        val laterStart = start.plusDays(5)
 
         assertEquals(
             DomainError.RecordRateNotAllowed,
-            errorOf { f.recurring.create(f.expense(RecurringPeriod.DAILY, start).copy(rate = rate("1.5")), f.today) },
+            errorOf { f.recurring.create(f.expense(RecurringPeriod.DAILY, laterStart).copy(rate = rate("1.5")), f.today) },
         )
         assertEquals(
             DomainError.AmountInNotAllowed,
-            errorOf { f.recurring.create(f.expense(RecurringPeriod.DAILY, start).copy(amountIn = 5), f.today) },
+            errorOf { f.recurring.create(f.expense(RecurringPeriod.DAILY, laterStart).copy(amountIn = 5), f.today) },
         )
         assertEquals(
             DomainError.RecordRateNotAllowed,
-            errorOf { f.recurring.create(f.transfer(RecurringPeriod.DAILY, start).copy(rate = rate("1.5")), f.today) },
+            errorOf { f.recurring.create(f.transfer(RecurringPeriod.DAILY, laterStart).copy(rate = rate("1.5")), f.today) },
         )
         assertEquals(
             DomainError.AmountInNotAllowed,
-            errorOf { f.recurring.create(f.transfer(RecurringPeriod.DAILY, start).copy(amountIn = 5), f.today) },
+            errorOf { f.recurring.create(f.transfer(RecurringPeriod.DAILY, laterStart).copy(amountIn = 5), f.today) },
         )
         val sameForeign = RecurringRuleDraft(
-            TransactionType.TRANSFER, 100, usd.id, usdSavings.id, null, RecurringPeriod.DAILY, start,
+            TransactionType.TRANSFER, 100, usd.id, usdSavings.id, null, RecurringPeriod.DAILY, laterStart,
         )
         assertEquals(DomainError.RecordRateNotAllowed, errorOf { f.recurring.create(sameForeign.copy(rate = rate("31")), f.today) })
         assertEquals(DomainError.AmountInNotAllowed, errorOf { f.recurring.create(sameForeign.copy(amountIn = 100), f.today) })

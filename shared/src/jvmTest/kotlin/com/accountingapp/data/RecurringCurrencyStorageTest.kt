@@ -220,7 +220,7 @@ class RecurringCurrencyStorageTest {
     }
 
     @Test
-    fun aVersion8FileKeepsItsRulesAfterTheUpgradeAndTheEarlierUpgradeTestsStillHold() {
+    fun aVersion8FileKeepsItsRulesAfterTheUpgradeAsRulesWithNoRateAndNoAmountIn() {
         createVersion8Database()
 
         val database = databaseFile.upgradeFrom(8)
