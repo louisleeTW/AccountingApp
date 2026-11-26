@@ -289,6 +289,35 @@ class StoreListModelTest {
     }
 
     @Test
+    fun aFailedQueryOnALaterEntryAfterAWriteInTheDistanceOrderShowsTheRowsInTheDefaultOrderWithNoDistance() = runTest {
+        // default order: the used store, the unused enabled store, the disabled one; distance order: near to far
+        val farUsed = service.add(StoreDraft("遠店", location = near(900.0)))
+        val nearOff = service.add(StoreDraft("近店", location = near(100.0)))
+        service.add(StoreDraft("近的第二店", location = near(200.0)))
+        use(farUsed.id, CalendarDate(2026, 11, 20))
+        source.position = here
+        enter()
+        chooseDistance()
+        assertTrue(model.tapDisable(nearOff.id))
+        assertTrue(model.beginDisable())
+        val afterWrite = model.confirmDisable()
+        // the page itself stays in the distance order, so the two orders are different lists
+        assertEquals(listOf("近的第二店", "遠店", "近店"), names(afterWrite))
+        assertTrue(afterWrite.rows.take(2).all { it.distanceText != null })
+        repository.failReads = true
+
+        val laterVisit = StoreListModel(service, source, memory)
+        laterVisit.open()
+        val after = laterVisit.load()
+
+        assertEquals(listOf("遠店", "近的第二店", "近店"), names(after))
+        assertEquals(listOf(1, 2, 3), after.rows.map { it.number })
+        assertEquals(listOf("啟用中", "啟用中", "已停用"), after.rows.map { it.stateText })
+        assertTrue(after.rows.all { it.distanceText == null })
+        assertEquals("查詢失敗，請重新操作。", after.message?.text)
+    }
+
+    @Test
     fun aFailedExtraReadOfTheDefaultOrderAfterAWriteInTheDistanceOrderKeepsTheOldMemory() = runTest {
         val a = service.add(StoreDraft("A店", location = near(100.0)))
         source.position = here
