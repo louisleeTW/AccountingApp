@@ -594,7 +594,10 @@ class RecordFormModelTest {
         assertNull(m.view().amountError)
         m.setAmount("0")
         assertEquals("金額須為大於 0 的整數。", m.view().amountError)
+        // Stage 3: with no account chosen, the decimal places are not checked (RecordFormCurrencyTest holds the rule per currency).
         m.setAmount("1.5")
+        assertNull(m.view().amountError)
+        m.setAmount("-1.5")
         assertEquals("金額須為大於 0 的整數。", m.view().amountError)
         m.setAmount("1000000000")
         assertEquals("金額不可超過 999,999,999。", m.view().amountError)

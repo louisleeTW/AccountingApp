@@ -9,6 +9,11 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.MoneyFormat
+import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -25,7 +30,10 @@ private fun List<Account>.selectableAccounts(keep: Set<String>): List<Account> =
 private fun List<Category>.selectableCategories(keep: String?): List<Category> =
     filter { it.enabled || it.id == keep }.sortedBy { it.createdOrder }
 
-/** What the user typed and picked in the record form. [accountId] is the source account of a transfer. */
+/**
+ * What the user typed and picked in the record form. [accountId] is the source account of a transfer. The amount is in
+ * the currency of that account; [rateText] and [amountInText] are used only when the accounts need them (see [FormCurrencies]).
+ */
 data class TransactionForm(
     val type: TransactionType,
     val date: CalendarDate,
@@ -34,6 +42,12 @@ data class TransactionForm(
     val toAccountId: String?,
     val categoryId: String?,
     val note: String,
+    /** 匯率: 1 unit of the foreign currency = this many TWD. Empty when the form shows no rate field. */
+    val rateText: String = "",
+    /** 轉入金額, in the currency of the target account. Empty when the form shows no such field. */
+    val amountInText: String = "",
+    /** The calculated 轉入金額 is too big to hold ([amountInText] is then empty): it shows the upper limit message. */
+    val amountInOverflow: Boolean = false,
 ) {
     companion object {
         fun empty(today: CalendarDate) = TransactionForm(TransactionType.EXPENSE, today, "", null, null, null, "")
@@ -46,8 +60,14 @@ data class TransactionFormErrors(
     val toAccount: String? = null,
     val category: String? = null,
     val note: String? = null,
+    val amountIn: String? = null,
+    val rate: String? = null,
+    /** The TWD value of the amount at the rate does not fit in a 64-bit integer: no message exists for it, and the record cannot be saved. */
+    val valueOutOfRange: Boolean = false,
 ) {
-    val canSave: Boolean get() = amount == null && account == null && toAccount == null && category == null && note == null
+    val canSave: Boolean
+        get() = amount == null && account == null && toAccount == null && category == null && note == null &&
+            amountIn == null && rate == null && !valueOutOfRange
 }
 
 /**
@@ -74,6 +94,204 @@ sealed class DeleteOutcome {
     data class Failed(val message: String) : DeleteOutcome()
 }
 
+/** The currency of an account by its id; null for no account or an unknown one. */
+internal typealias CurrencyOf = (String?) -> Currency?
+
+/**
+ * What the accounts of a form mean for its currency fields (收支紀錄.md 幣別與金額, 匯率與新台幣價值, 跨幣別轉帳).
+ * [from] is the currency of [TransactionForm.accountId] and [to] that of the target account of a transfer.
+ */
+internal class FormCurrencies(val type: TransactionType, val from: Currency?, val to: Currency?) {
+    val transfer: Boolean = type == TransactionType.TRANSFER
+
+    /** A transfer between two different foreign currencies: not supported. */
+    val unsupportedTransfer: Boolean = transfer && from != null && to != null && from != to && from.isForeign && to.isForeign
+
+    /**
+     * The foreign currency of the rate field, or null when the form has none: an expense or income of a foreign account,
+     * or a transfer between a TWD account and a foreign account.
+     */
+    val rateCurrency: Currency? = when {
+        !transfer -> from?.takeIf { it.isForeign }
+        from == null || to == null || from == to || unsupportedTransfer -> null
+        from.isForeign -> from
+        else -> to
+    }
+
+    /** A transfer between a TWD account and a foreign account: it has 轉出金額, 匯率, and 轉入金額. */
+    val crossTransfer: Boolean = transfer && rateCurrency != null
+}
+
+/** The rules of the record form for foreign accounts. They take the currencies from [CurrencyOf], so they read no database. */
+internal object RecordFormRules {
+    const val AMOUNT_SUBJECT = "金額"
+    const val AMOUNT_IN_SUBJECT = "轉入金額"
+    const val AMOUNT_REQUIRED = "請輸入金額"
+    const val AMOUNT_IN_REQUIRED = "請輸入轉入金額。"
+    const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
+    const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
+
+    fun currenciesOf(form: TransactionForm, currencyOf: CurrencyOf) = FormCurrencies(
+        form.type,
+        currencyOf(form.accountId),
+        currencyOf(form.toAccountId.takeIf { form.type == TransactionType.TRANSFER }),
+    )
+
+    fun amountCheck(form: TransactionForm, c: FormCurrencies) =
+        checkAmountText(form.amountText, c.from, AMOUNT_SUBJECT, AMOUNT_REQUIRED)
+
+    fun amountInCheck(form: TransactionForm, c: FormCurrencies): AmountCheck {
+        val target = c.to ?: Currency.TWD
+        if (form.amountInOverflow) return AmountCheck.Invalid(amountTooLargeMessage(AMOUNT_IN_SUBJECT, target))
+        return checkAmountText(form.amountInText, target, AMOUNT_IN_SUBJECT, AMOUNT_IN_REQUIRED)
+    }
+
+    fun validate(form: TransactionForm, currencyOf: CurrencyOf): TransactionFormErrors {
+        val c = currenciesOf(form, currencyOf)
+        val amount = amountCheck(form, c)
+        val rate = if (c.rateCurrency != null) checkRateText(form.rateText) else null
+        val amountIn = if (c.crossTransfer) amountInCheck(form, c) else null
+        val valueOutOfRange = !c.transfer && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
+            twdValue(amount.minor, c.from, rate.rate) == null
+        return TransactionFormErrors(
+            amount = (amount as? AmountCheck.Invalid)?.message,
+            account = if (form.accountId == null) (if (c.transfer) "請選擇轉出帳戶" else "請選擇帳戶") else null,
+            toAccount = when {
+                !c.transfer -> null
+                form.toAccountId == null || form.toAccountId == form.accountId -> TO_ACCOUNT_REQUIRED
+                c.unsupportedTransfer -> UNSUPPORTED_TRANSFER
+                else -> null
+            },
+            category = if (!c.transfer && form.categoryId == null) "請選擇分類" else null,
+            note = if (form.note.length > TransactionService.MAX_NOTE_LENGTH) "備註不可超過 100 字。" else null,
+            amountIn = (amountIn as? AmountCheck.Invalid)?.message,
+            rate = (rate as? RateCheck.Invalid)?.message,
+            valueOutOfRange = valueOutOfRange,
+        )
+    }
+
+    /** The TWD value, or null when it does not fit in a 64-bit integer. */
+    private fun twdValue(minor: Long, currency: Currency?, rate: ExchangeRate): Long? = try {
+        TwdConversion.toTwd(minor, currency ?: Currency.TWD, rate)
+    } catch (e: DomainException) {
+        null
+    }
+
+    /** The text of 新台幣價值: `NT$ 965`, or `-` while the amount or the rate is empty or not valid. */
+    fun twdValueText(form: TransactionForm, c: FormCurrencies): String {
+        val amount = amountCheck(form, c) as? AmountCheck.Valid ?: return NO_VALUE
+        val rate = checkRateText(form.rateText) as? RateCheck.Valid ?: return NO_VALUE
+        val value = twdValue(amount.minor, c.from, rate.rate) ?: return NO_VALUE
+        return MoneyFormat.format(value, Currency.TWD)
+    }
+
+    const val NO_VALUE = "-"
+
+    /** The draft to save. The form must pass [validate]. */
+    fun draftOf(form: TransactionForm, currencyOf: CurrencyOf): TransactionDraft {
+        val c = currenciesOf(form, currencyOf)
+        val rate = (checkRateText(form.rateText) as? RateCheck.Valid)?.rate.takeIf { c.rateCurrency != null }
+        val amountIn = (amountInCheck(form, c) as? AmountCheck.Valid)?.minor.takeIf { c.crossTransfer }
+        return TransactionDraft(
+            type = form.type,
+            date = form.date,
+            amount = (amountCheck(form, c) as AmountCheck.Valid).minor,
+            accountId = form.accountId,
+            toAccountId = form.toAccountId,
+            categoryId = form.categoryId,
+            note = form.note,
+            rate = rate,
+            amountIn = amountIn,
+        )
+    }
+
+    /** The form of a stored record. The amounts show in the currency of their account, without separators. */
+    fun formOf(record: Transaction, fromCurrency: Currency, toCurrency: Currency?) = TransactionForm(
+        type = record.type,
+        date = record.date,
+        amountText = MoneyFormat.plain(record.amount, fromCurrency),
+        accountId = record.accountId,
+        toAccountId = record.toAccountId,
+        categoryId = record.categoryId,
+        note = record.note,
+        rateText = record.rate?.toString().orEmpty(),
+        amountInText = record.amountIn?.let { MoneyFormat.plain(it, toCurrency ?: Currency.TWD) }.orEmpty(),
+    )
+
+    // Changes of the form. Each returns the new form with the dependent fields settled.
+
+    /** Switching the type clears the accounts, the category, and the rate with its amount in; date, amount, and note stay. */
+    fun switchType(form: TransactionForm, type: TransactionType) = form.copy(
+        type = type, accountId = null, toAccountId = null, categoryId = null, rateText = "", amountInText = "", amountInOverflow = false,
+    )
+
+    /** Choosing the source account clears an equal target account (收支紀錄-新增編輯.md 情境「變更帳戶」). */
+    fun selectFromAccount(form: TransactionForm, id: String?, currencyOf: CurrencyOf): TransactionForm =
+        afterAccountChange(form, form.copy(accountId = id, toAccountId = form.toAccountId.takeIf { it != id }), currencyOf)
+
+    fun selectToAccount(form: TransactionForm, id: String?, currencyOf: CurrencyOf): TransactionForm =
+        afterAccountChange(form, form.copy(toAccountId = id), currencyOf)
+
+    /**
+     * 變更帳戶, from the top of the table: the rate and the amount in stay only when the form still asks for the rate of the same
+     * foreign currency (another account of one foreign currency). A change to two different foreign currencies, to one
+     * currency, to TWD, or to another foreign currency clears both. Entered amounts are never converted or changed.
+     */
+    private fun afterAccountChange(old: TransactionForm, new: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
+        val before = currenciesOf(old, currencyOf).rateCurrency
+        val after = currenciesOf(new, currencyOf).rateCurrency
+        return if (after != null && after == before) new else new.copy(rateText = "", amountInText = "", amountInOverflow = false)
+    }
+
+    /** A new amount (the amount out of a transfer): the amount in is calculated again when both it and the rate are valid. */
+    fun withAmount(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm =
+        recalculateAmountIn(form.copy(amountText = text), currencyOf)
+
+    /** A new rate: the amount in is calculated again when the amount out and the new rate are valid. */
+    fun withRate(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm =
+        recalculateAmountIn(form.copy(rateText = text), currencyOf)
+
+    /**
+     * A new amount in: the rate is calculated again (TWD amount / foreign amount, 6 decimals, half up) when the amount out
+     * and the amount in are both valid; else the rate stays. A rate that rounds to 0 shows 0 with its own message.
+     */
+    fun withAmountIn(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm {
+        val edited = form.copy(amountInText = text, amountInOverflow = false)
+        val c = currenciesOf(edited, currencyOf)
+        val from = c.from
+        val to = c.to
+        if (!c.crossTransfer || from == null || to == null) return edited
+        val out = (amountCheck(edited, c) as? AmountCheck.Valid)?.minor ?: return edited
+        val amountIn = (amountInCheck(edited, c) as? AmountCheck.Valid)?.minor ?: return edited
+        val rate = try {
+            if (from == Currency.TWD) TwdConversion.rateOf(out, amountIn, to) else TwdConversion.rateOf(amountIn, out, from)
+        } catch (e: DomainException) {
+            return edited
+        }
+        return edited.copy(rateText = rate?.toString() ?: "0")
+    }
+
+    /**
+     * The amount in of a transfer between TWD and a foreign account: TWD / rate for the foreign target, amount x rate
+     * for TWD, rounded half up to the target currency. A form that is no such transfer, or whose amount or rate is not valid,
+     * stays as it is. A result that does not fit in a 64-bit integer leaves the field empty with its upper limit message.
+     */
+    private fun recalculateAmountIn(form: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
+        val c = currenciesOf(form, currencyOf)
+        val from = c.from
+        val to = c.to
+        if (!c.crossTransfer || from == null || to == null) return form
+        val out = (amountCheck(form, c) as? AmountCheck.Valid)?.minor ?: return form
+        val rate = (checkRateText(form.rateText) as? RateCheck.Valid)?.rate ?: return form
+        return try {
+            val minor = if (from == Currency.TWD) TwdConversion.fromTwd(out, to, rate) else TwdConversion.toTwd(out, from, rate)
+            form.copy(amountInText = MoneyFormat.plain(minor, to), amountInOverflow = false)
+        } catch (e: DomainException) {
+            form.copy(amountInText = "", amountInOverflow = true)
+        }
+    }
+}
+
 /** Screen logic of the add and edit form of income, expense, and transfer records. */
 class TransactionFormModel(
     private val transactions: TransactionService,
@@ -97,25 +315,19 @@ class TransactionFormModel(
         return categories.list(categoryType).selectableCategories(keep)
     }
 
-    fun switchType(form: TransactionForm, type: TransactionType) =
-        form.copy(type = type, accountId = null, toAccountId = null, categoryId = null)
+    /** The currencies that this model reads from the account service (a database read: call it off the main thread). */
+    private val currencyOf: CurrencyOf = { id -> id?.let(accounts::get)?.currency }
 
-    fun selectFromAccount(form: TransactionForm, id: String?) =
-        form.copy(accountId = id, toAccountId = form.toAccountId.takeIf { it != id })
+    fun switchType(form: TransactionForm, type: TransactionType) = RecordFormRules.switchType(form, type)
 
-    fun validate(form: TransactionForm): TransactionFormErrors {
-        val transfer = form.type == TransactionType.TRANSFER
-        return TransactionFormErrors(
-            amount = amountTextError(form.amountText, emptyMessage = "請輸入金額"),
-            account = if (form.accountId == null) (if (transfer) "請選擇轉出帳戶" else "請選擇帳戶") else null,
-            toAccount = if (transfer && (form.toAccountId == null || form.toAccountId == form.accountId)) "請選擇轉入帳戶" else null,
-            category = if (!transfer && form.categoryId == null) "請選擇分類" else null,
-            note = if (form.note.length > TransactionService.MAX_NOTE_LENGTH) "備註不可超過 100 字。" else null,
-        )
-    }
+    fun selectFromAccount(form: TransactionForm, id: String?) = RecordFormRules.selectFromAccount(form, id, currencyOf)
+
+    fun selectToAccount(form: TransactionForm, id: String?) = RecordFormRules.selectToAccount(form, id, currencyOf)
+
+    fun validate(form: TransactionForm): TransactionFormErrors = RecordFormRules.validate(form, currencyOf)
 
     fun load(id: String): TransactionForm? = transactions.get(id)?.let {
-        TransactionForm(it.type, it.date, it.amount.toString(), it.accountId, it.toAccountId, it.categoryId, it.note)
+        RecordFormRules.formOf(it, currencyOf(it.accountId) ?: Currency.TWD, currencyOf(it.toAccountId))
     }
 
     /**
@@ -137,15 +349,7 @@ class TransactionFormModel(
         if (category != null && !category.enabled && form.categoryId != original?.categoryId) {
             return SaveOutcome.Stay("儲存失敗，分類(${category.name})已停用，請重新選擇。", setOf(FormField.Category))
         }
-        val draft = TransactionDraft(
-            type = form.type,
-            date = form.date,
-            amount = parseAmountText(form.amountText)!!,
-            accountId = form.accountId,
-            toAccountId = form.toAccountId,
-            categoryId = form.categoryId,
-            note = form.note,
-        )
+        val draft = RecordFormRules.draftOf(form, currencyOf)
         if (!minimumConfirmed) {
             val lines = minimumBalanceLines(draft, original, editingId)
             if (lines.isNotEmpty()) return SaveOutcome.ConfirmMinimum(lines)
@@ -169,8 +373,8 @@ class TransactionFormModel(
         return balances.minimumBalanceBreaches(original, replacement).map {
             MinimumBalanceLine(
                 accountName = it.account.name,
-                balanceText = "儲存後餘額 ${TwdFormat.twd(it.balanceAfter)}",
-                minimumText = "存款下限 ${TwdFormat.twd(requireNotNull(it.account.minimumBalance))}",
+                balanceText = "儲存後餘額 ${MoneyFormat.format(it.balanceAfter, it.account.currency)}",
+                minimumText = "存款下限 ${MoneyFormat.format(requireNotNull(it.account.minimumBalance), it.account.currency)}",
             )
         }
     }
@@ -234,6 +438,10 @@ data class RecordFormState(
     val saveError: String?,
     /** The target account was cleared because the source was changed to it: its message shows until a target is chosen. */
     val toAccountCleared: Boolean,
+    /** 取得匯率 runs: its button shows loading, and the date, the account fields, and 儲存 are off. */
+    val fetchingRate: Boolean = false,
+    /** The failure of the last 取得匯率, drawn as the box above the form until the next edit, fetch, or save. */
+    val fetchError: String? = null,
 )
 
 /**
@@ -281,6 +489,34 @@ data class RecordFormView(
     val canSave: Boolean,
     val minimumDialog: MinimumDialogView?,
     val deleteDialog: DeleteDialogView?,
+    /** The code of the currency of the (source) account, drawn beside 金額; null before an account is chosen. */
+    val amountCurrencyCode: String? = null,
+    /** 新台幣價值 shows for an expense or income of a foreign account. */
+    val showsTwdValue: Boolean = false,
+    val twdValueLabel: String = "新台幣價值",
+    /** `NT$ 965`, or `-` while the amount or the rate is empty or not valid. */
+    val twdValueText: String = RecordFormRules.NO_VALUE,
+    /** The rate field shows with 取得匯率 (an expense or income of a foreign account, or a TWD-foreign transfer). */
+    val showsRate: Boolean = false,
+    val rateLabel: String = "匯率 *",
+    val ratePlaceholder: String = "請輸入匯率",
+    /** `1 USD = ? 新台幣`, drawn beside the rate field. */
+    val rateUnitText: String? = null,
+    val rateError: String? = null,
+    val fetchRateLabel: String = "取得匯率",
+    /** 取得匯率 takes a tap: the rate field shows, the date is set, and nothing else runs. */
+    val fetchRateEnabled: Boolean = false,
+    val fetchingRate: Boolean = false,
+    /** 轉入金額 shows for a transfer between a TWD account and a foreign account. */
+    val showsAmountIn: Boolean = false,
+    val amountInLabel: String = "轉入金額 *",
+    val amountInPlaceholder: String = "請輸入轉入金額",
+    val amountInCurrencyCode: String? = null,
+    val amountInError: String? = null,
+    /** The date field takes input: it is off while 取得匯率 runs. */
+    val dateEnabled: Boolean = true,
+    /** The account fields take input: they are off while 取得匯率 runs. */
+    val accountFieldsEnabled: Boolean = true,
 ) {
     val form: TransactionForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -294,7 +530,8 @@ data class RecordFormView(
 }
 
 sealed class RecordRead {
-    data class Found(val record: Transaction) : RecordRead()
+    /** [currency] is the currency of the account of the record, and [toCurrency] that of the target account of a transfer. */
+    data class Found(val record: Transaction, val currency: Currency = Currency.TWD, val toCurrency: Currency? = null) : RecordRead()
 
     /** The record does not exist any more. */
     data object Gone : RecordRead()
@@ -312,6 +549,9 @@ sealed class RecordOptionsRead {
     data object Failed : RecordOptionsRead()
 }
 
+/** What one tap on 取得匯率 asks: the foreign currency of the rate field, the record date at the tap, and today. */
+data class RateFetchRequest(val currency: Currency, val date: CalendarDate, val today: CalendarDate)
+
 /** The values of one save, taken when the user taps 儲存 or 仍要儲存 ([minimumConfirmed]). */
 data class RecordSaveRequest(val form: TransactionForm, val editId: String?, val minimumConfirmed: Boolean)
 
@@ -328,6 +568,9 @@ class RecordFormModel(
     balances: BalanceService,
     private val today: () -> CalendarDate,
     private val editId: String? = null,
+    /** The rate source of 取得匯率: the currency, the record date, and today. It does its own waiting (at most 15 seconds). */
+    private val fetchRate: suspend (Currency, CalendarDate, CalendarDate) -> RateFetchResult =
+        { _, _, _ -> RateFetchResult.ServiceFailure },
 ) {
     private val base = TransactionFormModel(transactions, accounts, categories, balances)
     private val transactions = transactions
@@ -336,6 +579,11 @@ class RecordFormModel(
     private var initialForm = TransactionForm.empty(today())
     private var snapshot: RecordOptionsRead.Loaded? = null
     private val categoriesService = categories
+
+    /** The currency of each account that the form knows: those of the edited record and of the option lists. */
+    private val knownCurrencies = mutableMapOf<String, Currency>()
+    private val currencyOf: CurrencyOf = { id -> id?.let(knownCurrencies::get) }
+    private val currencies: FormCurrencies get() = RecordFormRules.currenciesOf(state.form, currencyOf)
 
     var state: RecordFormState = RecordFormState(
         recordLoad = if (editId == null) LoadState.READY else LoadState.LOADING,
@@ -353,7 +601,8 @@ class RecordFormModel(
     /** The immutable value that the screen draws. Take a new one after every change of the model. */
     fun view(): RecordFormView {
         val transfer = state.form.type == TransactionType.TRANSFER
-        val errors = base.validate(state.form)
+        val errors = RecordFormRules.validate(state.form, currencyOf)
+        val c = currencies
         return RecordFormView(
             state = state,
             title = titleFor(editId),
@@ -363,7 +612,7 @@ class RecordFormModel(
             typeEnabled = typeEnabled,
             typeDisabledTitle = "建立後不可更改類型".takeIf { editId != null },
             dateLabel = "日期 *",
-            amountLabel = "金額 *",
+            amountLabel = if (c.crossTransfer) "轉出金額 *" else "金額 *",
             amountPlaceholder = "請輸入金額",
             accountLabel = if (transfer) "轉出帳戶 *" else "帳戶 *",
             accountPlaceholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
@@ -389,7 +638,8 @@ class RecordFormModel(
             addCategoryLinkLabel = "前往新增分類",
             // As in stage 1, an amount message shows only once something is typed.
             amountError = if (state.form.amountText.isEmpty()) null else errors.amount,
-            toAccountError = TO_ACCOUNT_REQUIRED.takeIf { transfer && state.form.toAccountId == null && state.toAccountCleared },
+            toAccountError = RecordFormRules.TO_ACCOUNT_REQUIRED.takeIf { transfer && state.form.toAccountId == null && state.toAccountCleared }
+                ?: RecordFormRules.UNSUPPORTED_TRANSFER.takeIf { c.unsupportedTransfer },
             noteError = errors.note,
             noteCounter = "${state.form.note.length} / ${TransactionService.MAX_NOTE_LENGTH}",
             showsDelete = editId != null,
@@ -400,6 +650,20 @@ class RecordFormModel(
             deleteDialog = state.deleteDialog?.let {
                 DeleteDialogView(DELETE_TITLE, DELETE_BODY, DELETE_CANCEL_LABEL, DELETE_CONFIRM_LABEL, it.deleting, it.error)
             },
+            amountCurrencyCode = c.from?.name,
+            showsTwdValue = !transfer && c.rateCurrency != null,
+            twdValueText = RecordFormRules.twdValueText(state.form, c),
+            showsRate = c.rateCurrency != null,
+            rateUnitText = c.rateCurrency?.let { "1 ${it.name} = ? 新台幣" },
+            // A message shows only once something is typed, as for the amount.
+            rateError = if (state.form.rateText.isEmpty()) null else errors.rate,
+            fetchRateEnabled = canFetchRate,
+            fetchingRate = state.fetchingRate,
+            showsAmountIn = c.crossTransfer,
+            amountInCurrencyCode = c.to?.name.takeIf { c.crossTransfer },
+            amountInError = if (state.form.amountInText.isEmpty() && !state.form.amountInOverflow) null else errors.amountIn,
+            dateEnabled = !state.fetchingRate,
+            accountFieldsEnabled = !state.fetchingRate,
         )
     }
 
@@ -423,7 +687,13 @@ class RecordFormModel(
     fun readRecord(): RecordRead {
         val id = editId ?: return RecordRead.Failed
         return try {
-            transactions.get(id)?.let { RecordRead.Found(it) } ?: RecordRead.Gone
+            transactions.get(id)?.let {
+                RecordRead.Found(
+                    it,
+                    currency = accounts.get(it.accountId)?.currency ?: Currency.TWD,
+                    toCurrency = it.toAccountId?.let(accounts::get)?.currency,
+                )
+            } ?: RecordRead.Gone
         } catch (e: Exception) {
             rethrowCancellation(e)
             RecordRead.Failed
@@ -439,9 +709,9 @@ class RecordFormModel(
         }
         is RecordRead.Found -> {
             val record = read.record
-            val form = TransactionForm(
-                record.type, record.date, record.amount.toString(), record.accountId, record.toAccountId, record.categoryId, record.note,
-            )
+            val form = RecordFormRules.formOf(record, read.currency, read.toCurrency)
+            knownCurrencies[record.accountId] = read.currency
+            record.toAccountId?.let { id -> read.toCurrency?.let { knownCurrencies[id] = it } }
             original = record
             initialForm = form
             state = state.copy(recordLoad = LoadState.READY, form = form)
@@ -465,6 +735,7 @@ class RecordFormModel(
         when (read) {
             is RecordOptionsRead.Loaded -> {
                 snapshot = read
+                read.accounts.forEach { knownCurrencies[it.id] = it.currency }
                 state = state.copy(options = LoadState.READY)
             }
             RecordOptionsRead.Failed -> state = state.copy(options = LoadState.FAILED)
@@ -487,7 +758,7 @@ class RecordFormModel(
     private val banner: RecordBanner?
         get() = when {
             state.recordLoad == LoadState.FAILED || state.options == LoadState.FAILED -> RecordBanner(QUERY_FAILED_MESSAGE, RETRY_LABEL)
-            else -> state.saveError?.let { RecordBanner(it, null) }
+            else -> (state.saveError ?: state.fetchError)?.let { RecordBanner(it, null) }
         }
 
     // Fields and their options
@@ -557,31 +828,46 @@ class RecordFormModel(
     private val dialogOpen: Boolean get() = state.discardDialogOpen || state.minimumLines != null || state.deleteDialog != null
 
     private fun change(toAccountCleared: Boolean = false, block: (TransactionForm) -> TransactionForm) {
-        if (editable) state = state.copy(form = block(state.form), saveError = null, toAccountCleared = toAccountCleared)
+        if (editable) {
+            state = state.copy(form = block(state.form), saveError = null, fetchError = null, toAccountCleared = toAccountCleared)
+        }
     }
 
-    /** Switching the type clears the account, category, source, and target. Not possible in an edit. */
+    /** The date and the account fields take no input while 取得匯率 runs. */
+    private val fieldsLocked: Boolean get() = state.fetchingRate
+
+    /** Switching the type clears the account, category, source, target, and the rate. Not possible in an edit. */
     fun setType(type: TransactionType) {
         if (!typeEnabled || type == state.form.type) return
-        change { base.switchType(it, type) }
+        change { RecordFormRules.switchType(it, type) }
     }
 
-    fun setDate(date: CalendarDate) = change(state.toAccountCleared) { it.copy(date = date) }
+    /** The rate stays when the date changes: the user taps 取得匯率 again if needed. */
+    fun setDate(date: CalendarDate) {
+        if (!fieldsLocked) change(state.toAccountCleared) { it.copy(date = date) }
+    }
 
-    fun setAmount(text: String) = change(state.toAccountCleared) { it.copy(amountText = text) }
+    /** The amount (the amount out of a transfer): the TWD value and the amount in follow. */
+    fun setAmount(text: String) = change(state.toAccountCleared) { RecordFormRules.withAmount(it, text, currencyOf) }
+
+    /** The rate: the TWD value and the amount in follow. */
+    fun setRate(text: String) = change(state.toAccountCleared) { RecordFormRules.withRate(it, text, currencyOf) }
+
+    /** The amount in of a transfer: the rate is calculated again when both amounts are valid. */
+    fun setAmountIn(text: String) = change(state.toAccountCleared) { RecordFormRules.withAmountIn(it, text, currencyOf) }
 
     fun setNote(text: String) = change(state.toAccountCleared) { it.copy(note = text) }
 
     /** Choosing the source account clears an equal target; the target then shows its required message. */
     fun selectAccount(id: String) {
-        if (accountOptions.none { it.id == id }) return
+        if (fieldsLocked || accountOptions.none { it.id == id }) return
         val clearsTarget = state.form.type == TransactionType.TRANSFER && state.form.toAccountId == id
-        change(toAccountCleared = clearsTarget || state.toAccountCleared) { base.selectFromAccount(it, id) }
+        change(toAccountCleared = clearsTarget || state.toAccountCleared) { RecordFormRules.selectFromAccount(it, id, currencyOf) }
     }
 
     fun selectToAccount(id: String) {
-        if (toAccountOptions.none { it.id == id }) return
-        change { it.copy(toAccountId = id) }
+        if (fieldsLocked || toAccountOptions.none { it.id == id }) return
+        change { RecordFormRules.selectToAccount(it, id, currencyOf) }
     }
 
     fun selectCategory(id: String) {
@@ -594,7 +880,62 @@ class RecordFormModel(
      * chosen. It stays on under the mask and under a dialog, as the frames draw it; [beginSave] checks both itself.
      */
     private val canSave: Boolean
-        get() = optionsReady && noAccountsHint == null && noCategoriesHint == null && base.validate(state.form).canSave
+        get() = optionsReady && noAccountsHint == null && noCategoriesHint == null && !state.fetchingRate &&
+            RecordFormRules.validate(state.form, currencyOf).canSave
+
+    // 取得匯率
+
+    /** The foreign currency of the rate field, or null when the form shows none. */
+    private val rateCurrency: Currency? get() = currencies.rateCurrency
+
+    /**
+     * 取得匯率 takes a tap when the rate field shows and nothing else runs. The date of this form is always a valid
+     * calendar date, so the "date empty or not valid" rule of the specification cannot occur here.
+     */
+    private val canFetchRate: Boolean get() = rateCurrency != null && editable && !state.fetchingRate
+
+    /**
+     * The click on 取得匯率: the button shows loading, the date, the account fields, and 儲存 are off until [finishFetchRate].
+     * Null when nothing starts: no rate field, a fetch runs, a save or a dialog is open.
+     */
+    fun beginFetchRate(): RateFetchRequest? {
+        val currency = rateCurrency
+        if (currency == null || !canFetchRate) return null
+        state = state.copy(fetchingRate = true, fetchError = null)
+        return RateFetchRequest(currency, state.form.date, today())
+    }
+
+    /** Asks the rate source. It changes no state; a cancellation passes on, and any other failure is a service failure. */
+    suspend fun performFetchRate(request: RateFetchRequest): RateFetchResult = try {
+        fetchRate(request.currency, request.date, request.today)
+    } catch (e: Exception) {
+        rethrowCancellation(e)
+        RateFetchResult.ServiceFailure
+    }
+
+    /**
+     * Applies the result by the rows of 情境「點擊取得匯率」: the controls come back. A rate replaces the field and the TWD value
+     * or the amount in follows; a failure keeps the rate field as it is and shows its message above the form. A rate that
+     * is above what the field accepts shows in the field with the message of the field, and 儲存 stays off.
+     * A result for a form that no longer asks for the currency of the request (the type was switched) changes nothing.
+     */
+    fun finishFetchRate(request: RateFetchRequest, result: RateFetchResult) {
+        if (!state.fetchingRate) return
+        var next = state.copy(fetchingRate = false)
+        if (rateCurrency == request.currency) {
+            next = when (result) {
+                is RateFetchResult.Success -> next.copy(
+                    form = RecordFormRules.withRate(next.form, result.rate.toString(), currencyOf),
+                    saveError = null,
+                )
+                RateFetchResult.NoNetwork -> next.copy(fetchError = FETCH_NO_NETWORK_MESSAGE)
+                RateFetchResult.ServiceFailure -> next.copy(fetchError = FETCH_SERVICE_FAILURE_MESSAGE)
+                RateFetchResult.NoRateForDate ->
+                    next.copy(fetchError = "查無 ${request.currency.name} 於 ${formatDate(request.date)} 的匯率，請手動輸入匯率。")
+            }
+        }
+        state = next
+    }
 
     // Cancel, back arrow and system back
 
@@ -626,7 +967,7 @@ class RecordFormModel(
      */
     fun beginSave(): RecordSaveRequest? {
         if (state.saving || dialogOpen || !canSave || !gate.tryStart()) return null
-        state = state.copy(saving = true, saveError = null)
+        state = state.copy(saving = true, saveError = null, fetchError = null)
         return RecordSaveRequest(state.form, editId, minimumConfirmed = false)
     }
 
@@ -765,11 +1106,13 @@ class RecordFormModel(
         /** The text of the recurring mark, drawn after the `repeat` icon. */
         const val RECURRING_MARK_LABEL = "週期"
 
+        const val FETCH_NO_NETWORK_MESSAGE = "取得匯率失敗，請檢查網路連線後重試，或手動輸入匯率。"
+        const val FETCH_SERVICE_FAILURE_MESSAGE = "取得匯率失敗，請稍後重試，或手動輸入匯率。"
+
         const val RETRY_LABEL = "重試"
         const val SAVE_FAILED_MESSAGE = "儲存失敗，請重新操作。"
         private const val DELETE_FAILED_MESSAGE = "刪除失敗，請重新操作。"
         private const val RECORD_GONE_ON_EDIT = "編輯失敗，此紀錄已不存在。"
-        private const val TO_ACCOUNT_REQUIRED = "請選擇轉入帳戶"
         private const val NO_ACCOUNTS_HINT = "尚無可用帳戶，請先新增帳戶。"
         private const val NO_CATEGORIES_HINT = "尚無可用分類，請先新增分類。"
 
