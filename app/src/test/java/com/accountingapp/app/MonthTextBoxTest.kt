@@ -108,6 +108,69 @@ class MonthTextBoxTest {
     }
 
     @Test
+    fun aLineHeightOfWholePixelsIsNotRoundedUpFurther() {
+        // 17 sp and 19 sp at 3 px per dp are 51 px and 57 px, at 2 px per dp 34 px and 38 px: no fraction, so no rounding up.
+        for ((px, summary, title) in listOf(Triple(3f, 51, 57), Triple(2f, 34, 38))) {
+            val density = Density(px, 1f)
+            assertEquals(summary, density.monthTextLineHeightPx(MonthTextRole.Summary), "summary at $px")
+            assertEquals(title, density.monthTextLineHeightPx(MonthTextRole.CardTitle), "title at $px")
+        }
+    }
+
+    /** A box of [role] at [density] px per dp and [fontScale]: [oneLine] px for one line, [twoLines] px for two lines. */
+    private data class RoleBox(val density: Float, val fontScale: Float, val role: MonthTextRole, val oneLine: Int, val twoLines: Int)
+
+    @Test
+    fun theBoxOfARoleAtAWholePixelDensityIsTheExactLineBoxAndLineHeight() {
+        // Arrange: at 3 px per dp the line box of a summary is 51 px and of a title 57 px, at 2 px per dp 34 px and 38 px. At font
+        // scale 1.0 the line height is the same number of pixels; at 0.85 it is lower (43.35 px -> 44 px, 48.45 px -> 49 px,
+        // 28.9 px -> 29 px, 32.3 px -> 33 px), so one line is the line box of the frame and two lines are two line heights.
+        val cases = listOf(
+            RoleBox(3f, 1f, MonthTextRole.Summary, 51, 102),
+            RoleBox(3f, 1f, MonthTextRole.CardTitle, 57, 114),
+            RoleBox(2f, 1f, MonthTextRole.Summary, 34, 68),
+            RoleBox(2f, 1f, MonthTextRole.CardTitle, 38, 76),
+            RoleBox(3f, 0.85f, MonthTextRole.Summary, 51, 88),
+            RoleBox(3f, 0.85f, MonthTextRole.CardTitle, 57, 98),
+            RoleBox(2f, 0.85f, MonthTextRole.Summary, 34, 58),
+            RoleBox(2f, 0.85f, MonthTextRole.CardTitle, 38, 66),
+        )
+        for (case in cases) {
+            val density = Density(case.density, case.fontScale)
+
+            // Act
+            val oneLine = density.monthTextRoleBoxHeightPx(case.role, lineCount = 1, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE)
+            val twoLines = density.monthTextRoleBoxHeightPx(case.role, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE)
+
+            // Assert
+            assertEquals(case.oneLine, oneLine, "one line of $case")
+            assertEquals(case.twoLines, twoLines, "two lines of $case")
+        }
+    }
+
+    @Test
+    fun theBoxOfARoleAtAFractionalDensityTakesTheRoundedUpLineHeightAndTheNearestLineBox() {
+        // Arrange: at 2.6 px per dp, 17 dp and 19 dp are 44.2 px and 49.4 px. The line box rounds to the nearest pixel (44 px,
+        // 49 px) and the line height rounds up (45 px, 50 px), so one line is the line height and two lines are two line heights.
+        val density = Density(2.6f, 1f)
+
+        // Act and assert
+        assertEquals(45, density.monthTextRoleBoxHeightPx(MonthTextRole.Summary, lineCount = 1, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+        assertEquals(90, density.monthTextRoleBoxHeightPx(MonthTextRole.Summary, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+        assertEquals(50, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 1, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+        assertEquals(100, density.monthTextRoleBoxHeightPx(MonthTextRole.CardTitle, lineCount = 2, minHeightPx = 0, maxHeightPx = Int.MAX_VALUE))
+    }
+
+    @Test
+    fun theTopOfATextWithAnOddDifferenceToItsBoxDropsTheHalfPixelTowardsZero() {
+        // A difference of 5 px gives 2 px above the text (not 3), -13 px gives -6 px (not -7), -1 px and 1 px give 0 px.
+        assertEquals(2, monthTextTopPx(boxHeightPx = 50, textHeightPx = 45))
+        assertEquals(-6, monthTextTopPx(boxHeightPx = 50, textHeightPx = 63))
+        assertEquals(0, monthTextTopPx(boxHeightPx = 50, textHeightPx = 51))
+        assertEquals(0, monthTextTopPx(boxHeightPx = 51, textHeightPx = 50))
+    }
+
+    @Test
     fun theLineHeightInPixelsGrowsWithTheFontScaleButTheLineBoxOfTheFrameDoesNot() {
         // Arrange: font scale 1.3 at 2.625 px per dp (the font scale of the platform is not linear, so the pixels are read from it).
         val density = Density(2.625f, 1.3f)
