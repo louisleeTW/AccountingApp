@@ -3,6 +3,7 @@ package com.accountingapp.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import com.accountingapp.presentation.StoreDisableDialog
 import com.accountingapp.presentation.StoreFormModel
 import com.accountingapp.presentation.StoreFormState
 import com.accountingapp.presentation.StoreFormTexts
+import com.accountingapp.presentation.StoreListLayout
 import com.accountingapp.presentation.StoreListModel
 import com.accountingapp.presentation.StoreListState
 import com.accountingapp.presentation.StoreListTexts
@@ -80,26 +82,89 @@ import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * What the store screens draw: the state of the page and of the open dialog, each an immutable value that a model hands out. A
  * screen puts every new value here after each call of a model, so each edit changes a Compose state that the body reads and
  * the dialog draws again (a state that is the same value draws nothing new). [choosing] is the option that the user picked and
  * whose position is still requested.
+ *
+ * The steps "call the model, then show its state" are functions of this class, so a test runs the same steps as the screen. A
+ * message of a model goes to [show] once (the page and the dialog each have a relay); [show] is the snackbar of the page.
  */
-internal class StoreScreenState(initial: StoreListState) {
+internal class StoreScreenState(initial: StoreListState, private val show: (String, Boolean) -> Unit = { _, _ -> }) {
+    private val listMessages = MessageRelay(show)
+    private val formMessages = MessageRelay(show)
+
     var list by mutableStateOf(initial)
         private set
     var form by mutableStateOf<StoreFormState?>(null)
         private set
     var choosing by mutableStateOf<StoreSort?>(null)
 
+    /** A page state: the dialog goes when the page says it is closed, and the page message shows once. */
     fun showList(state: StoreListState) {
         list = state
+        if (!state.formOpen) form = null
+        listMessages.offer(state.message)
     }
 
+    /** A dialog state (null: no dialog): the dialog message shows once. */
     fun showForm(state: StoreFormState?) {
         form = state
+        formMessages.offer(state?.message)
+    }
+
+    /** A tap on add or edit gave [opened] (null: no dialog opens). A new dialog counts its messages from 1 again. */
+    fun openDialog(opened: StoreFormModel?, model: StoreListModel) {
+        if (opened != null) {
+            formMessages.reset()
+            form = opened.state
+        }
+        showList(model.state)
+    }
+
+    /** One edit of the open dialog: the model changes, then its new state goes to the screen. */
+    fun editForm(model: StoreFormModel, edit: StoreFormModel.() -> Unit) {
+        model.edit()
+        showForm(model.state)
+    }
+
+    /** The tap on 使用目前位置: false when nothing starts, else the dialog shows the wait. */
+    fun beginLocate(model: StoreFormModel): Boolean {
+        if (!model.beginLocate()) return false
+        showForm(model.state)
+        return true
+    }
+
+    /** The request of the position that [beginLocate] started; the result runs in [context] and its state shows after it. */
+    suspend fun locate(model: StoreFormModel, context: CoroutineContext = EmptyCoroutineContext) {
+        showForm(withContext(context) { model.locate() })
+    }
+
+    /**
+     * The tap on 儲存: the dialog shows the save, [write] saves (off the main thread), then the dialog or the page shows the
+     * result. Nothing is written when the dialog may not save.
+     */
+    suspend fun saveForm(model: StoreListModel, write: suspend () -> StoreListState) {
+        val open = model.form ?: return
+        if (!model.beginSaveForm()) return
+        showForm(open.state)
+        val after = write()
+        if (after.formOpen) showForm(open.state)
+        showList(after)
+    }
+
+    /**
+     * An error that no model caught. The dropdown goes back to the sort of the list. Without a model (the database did not
+     * open) the page has no read to wait for: the loading ends, and the page shows no rows. The query failure shows.
+     */
+    fun failed(hasModel: Boolean) {
+        choosing = null
+        if (!hasModel) showList(ENTERING.copy(loading = false))
+        show(QUERY_FAILED_MESSAGE, true)
     }
 }
 
@@ -127,7 +192,7 @@ internal class MessageRelay(private val show: (String, Boolean) -> Unit) {
 }
 
 /** The page before its model exists: the loading state of the entry. */
-private val ENTERING = StoreListState(
+internal val ENTERING = StoreListState(
     sort = StoreSort.DEFAULT,
     loading = true,
     sortEnabled = true,
@@ -154,36 +219,36 @@ fun StoreListScreen(
     val source = rememberDeviceLocationSource()
     val scope = rememberCoroutineScope()
     var model by remember { mutableStateOf<StoreListModel?>(null) }
-    val screen = remember { StoreScreenState(ENTERING) }
     val latestOnMessage by rememberUpdatedState(onMessage)
-    val relay = remember { MessageRelay { text, isError -> latestOnMessage(text, isError) } }
-    val formRelay = remember { MessageRelay { text, isError -> latestOnMessage(text, isError) } }
+    val screen = remember { StoreScreenState(ENTERING) { text, isError -> latestOnMessage(text, isError) } }
     var working by remember { mutableStateOf(false) }
-
-    fun showList(state: StoreListState) {
-        screen.showList(state)
-        if (!state.formOpen) screen.showForm(null)
-        relay.offer(state.message)
-    }
-
-    fun showForm(state: StoreFormState) {
-        screen.showForm(state)
-        formRelay.offer(state.message)
-    }
 
     /** An error that no model caught (the database cannot open): the query failure shows. */
     fun failed() {
         working = false
-        screen.choosing = null
-        onMessage(QUERY_FAILED_MESSAGE, true)
+        screen.failed(hasModel = model != null)
+    }
+
+    /** Runs [block] off the caller; an error that no model caught shows the failure, and [after] runs at the end. */
+    fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                failed()
+            } finally {
+                after()
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
         try {
             val m = app.db { StoreListModel(it.stores, source, app.storeListMemory) }
             model = m
-            showList(m.open())
-            showList(app.db { m.load() })
+            screen.showList(m.open())
+            screen.showList(app.db { m.load() })
         } catch (e: Exception) {
             rethrowCancellation(e)
             failed()
@@ -195,152 +260,92 @@ fun StoreListScreen(
         val m = model ?: return
         if (working || !m.acceptsTaps) return
         working = true
-        scope.launch {
-            try {
-                run(m)
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            } finally {
-                working = false
-            }
-        }
+        launchGuarded(after = { working = false }) { run(m) }
     }
 
     fun pickSort(sort: StoreSort) {
         val m = model ?: return
         if (!m.beginSort(sort)) return
         screen.choosing = sort
-        showList(m.state)
-        scope.launch {
-            try {
-                // The position is requested here; the permission question needs the main thread of its own and the reads need an I/O thread.
-                showList(withContext(Dispatchers.IO) { m.completeSort() })
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            } finally {
-                screen.choosing = null
-            }
+        screen.showList(m.state)
+        // The position is requested here; the permission question needs the main thread of its own and the reads need an I/O thread.
+        launchGuarded(after = { screen.choosing = null }) {
+            screen.showList(withContext(Dispatchers.IO) { m.completeSort() })
         }
     }
 
     fun enable(id: String) {
         val m = model ?: return
         if (!m.beginEnable()) return
-        showList(m.state)
-        scope.launch {
-            try {
-                showList(app.db { m.enable(id) })
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            }
-        }
+        screen.showList(m.state)
+        launchGuarded { screen.showList(app.db { m.enable(id) }) }
     }
 
-    fun openAdd() = tap { m ->
-        val form = app.db { m.tapAdd() }
-        if (form != null) {
-            formRelay.reset()
-            screen.showForm(form.state)
-        }
-        showList(m.state)
-    }
+    fun openAdd() = tap { m -> screen.openDialog(app.db { m.tapAdd() }, m) }
 
-    fun openEdit(id: String) = tap { m ->
-        val form = app.db { m.tapEdit(id) }
-        if (form != null) {
-            formRelay.reset()
-            screen.showForm(form.state)
-        }
-        showList(m.state)
-    }
+    fun openEdit(id: String) = tap { m -> screen.openDialog(app.db { m.tapEdit(id) }, m) }
 
     fun openDisable(id: String) = tap { m ->
         app.db { m.tapDisable(id) }
-        showList(m.state)
+        screen.showList(m.state)
     }
 
     fun confirmDisable() {
         val m = model ?: return
         if (!m.beginDisable()) return
-        showList(m.state)
-        scope.launch {
-            try {
-                showList(app.db { m.confirmDisable() })
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            }
-        }
+        screen.showList(m.state)
+        launchGuarded { screen.showList(app.db { m.confirmDisable() }) }
     }
 
     fun locate(form: StoreFormModel) {
-        if (!form.beginLocate()) return
-        showForm(form.state)
-        scope.launch {
-            try {
-                showForm(withContext(Dispatchers.IO) { form.locate() })
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            }
+        launchGuarded {
+            if (screen.beginLocate(form)) screen.locate(form, Dispatchers.IO)
         }
     }
 
     fun saveForm() {
         val m = model ?: return
-        val form = m.form ?: return
-        if (!m.beginSaveForm()) return
-        showForm(form.state)
-        scope.launch {
-            try {
-                val after = app.db { m.saveForm() }
-                if (after.formOpen) showForm(form.state)
-                showList(after)
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            }
-        }
+        launchGuarded { screen.saveForm(m) { app.db { m.saveForm() } } }
     }
 
     fun cancelForm() {
         val m = model ?: return
-        if (m.cancelForm()) showList(m.state)
+        if (m.cancelForm()) screen.showList(m.state)
     }
 
     val state = screen.list
     Column(Modifier.fillMaxSize()) {
-        PageTopBar("商店清單", onBack)
+        PageTopBar(StoreListTexts.TITLE, onBack)
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(TEAL_FINANCE_LIST_PAGE_PADDING),
             verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP),
         ) {
-            // The row is 60 high (frame 90:34): the sort field is 220 wide, the add button 130.
+            // The row is 60 high (frame 90:34): the add button is 130 wide, the sort field up to 220 (`StoreListLayout`, the narrower phone gets the narrower field).
             DrawnControlSizes {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
-                    Arrangement.spacedBy(8.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.width(220.dp)) {
-                        FormDropdownField(
-                            label = StoreListTexts.SORT_LABEL,
-                            options = StoreSort.entries.map { it to it.label },
-                            selected = shownSort(state, screen.choosing),
-                            enabled = state.sortEnabled,
-                            onPick = ::pickSort,
-                        )
-                    }
-                    Button(
-                        onClick = ::openAdd,
-                        modifier = Modifier.width(130.dp),
-                        contentPadding = PaddingValues(horizontal = 24.dp),
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val widths = StoreListLayout.actionRow(maxWidth.value.toInt())
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
+                        Arrangement.spacedBy(StoreListLayout.ACTION_GAP_DP.dp),
+                        Alignment.CenterVertically,
                     ) {
-                        Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
-                        Text(StoreListTexts.ADD, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        Box(Modifier.width(widths.sortFieldDp.dp)) {
+                            FormDropdownField(
+                                label = StoreListTexts.SORT_LABEL,
+                                options = StoreSort.entries.map { it to it.label },
+                                selected = shownSort(state, screen.choosing),
+                                enabled = state.sortEnabled,
+                                onPick = ::pickSort,
+                            )
+                        }
+                        Button(
+                            onClick = ::openAdd,
+                            modifier = Modifier.width(widths.addButtonDp.dp),
+                            contentPadding = PaddingValues(horizontal = 24.dp),
+                        ) {
+                            Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
+                            Text(StoreListTexts.ADD, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
@@ -362,10 +367,10 @@ fun StoreListScreen(
     if (state.formOpen && formModel != null && formState != null) {
         StoreFormDialog(
             state = formState,
-            onName = { formModel.setName(it); screen.showForm(formModel.state) },
-            onNote = { formModel.setNote(it); screen.showForm(formModel.state) },
+            onName = { screen.editForm(formModel) { setName(it) } },
+            onNote = { screen.editForm(formModel) { setNote(it) } },
             onLocate = { locate(formModel) },
-            onClearLocation = { if (formModel.clearLocation()) screen.showForm(formModel.state) },
+            onClearLocation = { screen.editForm(formModel) { clearLocation() } },
             onCancel = ::cancelForm,
             onSave = ::saveForm,
         )
@@ -373,7 +378,7 @@ fun StoreListScreen(
     state.disableDialog?.let { dialog ->
         StoreDisableDialogView(
             dialog = dialog,
-            onCancel = { model?.let { showList(it.cancelDisable()) } },
+            onCancel = { model?.let { screen.showList(it.cancelDisable()) } },
             onConfirm = ::confirmDisable,
         )
     }
@@ -453,10 +458,10 @@ private fun StoreCard(row: StoreRow, onAction: (StoreAction) -> Unit) {
                     Alignment.CenterVertically,
                 ) {
                     StatusTag(row.stateText, row.enabled)
-                    SummaryText("位置 ${row.locationText}")
-                    row.distanceText?.let { SummaryText("距離 $it") }
+                    SummaryText(row.summaryLocation)
+                    row.summaryDistance?.let { SummaryText(it) }
                 }
-                SummaryText("備註 ${row.noteText}", Modifier.lineBox(STORE_NOTE_LINE), maxLines = 1)
+                SummaryText(row.summaryNote, Modifier.lineBox(STORE_NOTE_LINE), maxLines = 1)
             }
             // 40 x 40 buttons side by side (frame 90:54); the touch target of each is still 48.
             DrawnControlSizes {
@@ -541,7 +546,7 @@ private fun StoreFormDialog(
         FormTextField(
             value = state.name,
             onValueChange = onName,
-            label = "${StoreFormTexts.NAME_LABEL} *",
+            label = StoreFormTexts.NAME_LABEL_REQUIRED,
             placeholder = StoreFormTexts.NAME_PLACEHOLDER,
             error = state.nameError,
             accentLabelWhenFocused = true,

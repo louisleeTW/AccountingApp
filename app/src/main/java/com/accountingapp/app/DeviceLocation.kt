@@ -13,12 +13,14 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.location.LocationSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -85,35 +87,60 @@ class DeviceLocationSource(
     }
 
     @Suppress("MissingPermission")
-    private suspend fun currentFix(manager: LocationManager, provider: String): Location? {
+    private suspend fun currentFix(manager: LocationManager, provider: String): Location? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) currentFixSince30(manager, provider) else legacyFix(manager, provider)
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun currentFixSince30(manager: LocationManager, provider: String): Location? {
         val handler = Handler(Looper.getMainLooper())
         val executor = Executor { handler.post(it) }
         return suspendCancellableCoroutine { continuation ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val signal = CancellationSignal()
-                continuation.invokeOnCancellation { signal.cancel() }
-                manager.getCurrentLocation(provider, signal, executor) { location -> if (continuation.isActive) continuation.resume(location) }
-            } else {
-                @Suppress("DEPRECATION")
-                val listener = object : LocationListener {
-                    override fun onLocationChanged(location: Location) {
-                        if (continuation.isActive) continuation.resume(location)
-                    }
-
-                    override fun onProviderDisabled(provider: String) {
-                        if (continuation.isActive) continuation.resume(null)
-                    }
-
-                    override fun onProviderEnabled(provider: String) = Unit
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-                }
-                continuation.invokeOnCancellation { manager.removeUpdates(listener) }
-                @Suppress("DEPRECATION")
-                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
-            }
+            val signal = CancellationSignal()
+            continuation.invokeOnCancellation { signal.cancel() }
+            manager.getCurrentLocation(provider, signal, executor) { location -> if (continuation.isActive) continuation.resume(location) }
         }
+    }
+
+    /** Before Android 11 there is no one-time request with a result: a listener is registered and removed when the wait ends. */
+    @Suppress("MissingPermission", "DEPRECATION")
+    private suspend fun legacyFix(manager: LocationManager, provider: String): Location? {
+        var registered: LocationListener? = null
+        return awaitOneDelivery<Location>(
+            register = { deliver ->
+                val listener = OneShotListener(deliver)
+                registered = listener
+                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+            },
+            unregister = { registered?.let { manager.removeUpdates(it) } },
+        )
+    }
+}
+
+/** The listener of the one-time request: a position, or a provider that is switched off (no position), ends the wait. */
+@Suppress("DEPRECATION")
+private class OneShotListener(private val deliver: (Location?) -> Unit) : LocationListener {
+    override fun onLocationChanged(location: Location) = deliver(location)
+
+    override fun onProviderDisabled(provider: String) = deliver(null)
+
+    override fun onProviderEnabled(provider: String) = Unit
+
+    @Deprecated("Deprecated in Java")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+}
+
+/**
+ * Waits for the first delivery of a one-time request. [register] starts the request and gets the function that hands the
+ * result over (null: no result). [unregister] runs when the wait ends for any reason (result, no result, cancel), so the
+ * request never stays registered with the system. A second delivery changes nothing.
+ */
+internal suspend fun <T : Any> awaitOneDelivery(register: (deliver: (T?) -> Unit) -> Unit, unregister: () -> Unit): T? {
+    val result = CompletableDeferred<T?>()
+    register { result.complete(it) }
+    try {
+        return result.await()
+    } finally {
+        unregister()
     }
 }
 

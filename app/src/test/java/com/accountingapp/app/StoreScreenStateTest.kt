@@ -57,6 +57,22 @@ class StoreScreenStateTest {
         assertEquals(StoreSort.DEFAULT, shownSort(failed, choosing = null))
     }
 
+    @Test
+    fun theDropdownKeepsTheSortOfTheListWhenNoPositionIsRequested() {
+        val settled = listState(sort = StoreSort.DISTANCE, loading = false, sortEnabled = true)
+        val entering = listState(sort = StoreSort.DEFAULT, loading = true, sortEnabled = true)
+
+        assertEquals(StoreSort.DISTANCE, shownSort(settled, choosing = StoreSort.DEFAULT))
+        assertEquals(StoreSort.DEFAULT, shownSort(entering, choosing = StoreSort.DISTANCE))
+    }
+
+    @Test
+    fun theDropdownKeepsTheSortOfTheListWhenTheRequestFailedEvenIfThePickIsStillSet() {
+        val failed = listState(sort = StoreSort.DEFAULT, loading = false, sortEnabled = true)
+
+        assertEquals(StoreSort.DEFAULT, shownSort(failed, choosing = StoreSort.DISTANCE))
+    }
+
     // --- a message shows once ---
 
     @Test
@@ -80,6 +96,19 @@ class StoreScreenStateTest {
         relay.offer(UserMessage("查詢失敗，請重新操作。", isError = true, serial = 2))
 
         assertEquals(listOf("查詢失敗，請重新操作。", "查詢失敗，請重新操作。"), shown)
+    }
+
+    @Test
+    fun aNewDialogShowsItsFirstMessageEvenWhenItEqualsTheLastMessageOfTheDialogBefore() {
+        val shown = mutableListOf<String>()
+        val relay = MessageRelay { text, _ -> shown += text }
+        val message = UserMessage("新增失敗，請重新操作。", isError = true, serial = 1)
+
+        relay.offer(message)
+        relay.reset()
+        relay.offer(message)
+
+        assertEquals(listOf("新增失敗，請重新操作。", "新增失敗，請重新操作。"), shown)
     }
 
     @Test
@@ -140,11 +169,9 @@ class StoreScreenStateTest {
         val recorder = Recorder()
 
         withComposition(draw = { recorder.drawn += screen.form?.name.orEmpty() }) { nextFrame ->
-            form.setName("A")
-            screen.showForm(form.state)
+            screen.editForm(form) { setName("A") }
             nextFrame()
-            form.setName("AB")
-            screen.showForm(form.state)
+            screen.editForm(form) { setName("AB") }
             nextFrame()
         }
 
@@ -161,19 +188,15 @@ class StoreScreenStateTest {
         withComposition(
             draw = { screen.form?.let { recorder.drawn += "${it.note}|${it.locationText}|${it.canSave}" } },
         ) { nextFrame ->
-            form.setNote("n")
-            screen.showForm(form.state)
+            screen.editForm(form) { setNote("n") }
             nextFrame()
-            form.setName("A")
-            screen.showForm(form.state)
+            screen.editForm(form) { setName("A") }
             nextFrame()
-            assertTrue(form.beginLocate())
-            screen.showForm(form.state)
+            assertTrue(screen.beginLocate(form))
             nextFrame()
-            screen.showForm(form.locate())
+            screen.locate(form)
             nextFrame()
-            assertTrue(form.clearLocation())
-            screen.showForm(form.state)
+            screen.editForm(form) { clearLocation() }
             nextFrame()
         }
 
@@ -192,11 +215,9 @@ class StoreScreenStateTest {
         val recorder = Recorder()
 
         withComposition(draw = { recorder.drawn += screen.form?.nameError ?: "-" }) { nextFrame ->
-            form.setName("星巴克")
-            screen.showForm(form.state)
+            screen.editForm(form) { setName("星巴克") }
             nextFrame()
-            form.setName("星巴克2")
-            screen.showForm(form.state)
+            screen.editForm(form) { setName("星巴克2") }
             nextFrame()
         }
 
@@ -246,5 +267,164 @@ class StoreScreenStateTest {
         screen.showForm(null)
 
         assertNull(screen.form)
+    }
+
+    // --- the steps of the screen that put a model state on the screen (the screen calls these functions) ---
+
+    private fun openedPage(): Pair<StoreListModel, StoreScreenState> = openedPage { _, _ -> }
+
+    private fun openedPage(show: (String, Boolean) -> Unit): Pair<StoreListModel, StoreScreenState> {
+        val model = StoreListModel(stores, source, StoreListMemory())
+        val screen = StoreScreenState(model.open(), show)
+        screen.showList(model.load())
+        return model to screen
+    }
+
+    @Test
+    fun theDialogOpensWithItsStateAndThePageKnowsThatTheFormIsOpen() {
+        val (model, screen) = openedPage()
+
+        val form = model.tapAdd()
+        screen.openDialog(form, model)
+
+        assertEquals("新增商店", screen.form?.title)
+        assertTrue(screen.list.formOpen)
+    }
+
+    @Test
+    fun aNewDialogShowsItsFirstMessageEvenWhenTheDialogBeforeEndedWithTheSameMessage() {
+        val shown = mutableListOf<String>()
+        val (model, screen) = openedPage { text, _ -> shown += text }
+        val failure = UserMessage("新增失敗，請重新操作。", isError = true, serial = 1)
+        screen.openDialog(model.tapAdd(), model)
+        screen.showForm(screen.form!!.copy(message = failure))
+        assertTrue(model.cancelForm())
+        screen.showList(model.state)
+
+        screen.openDialog(model.tapAdd(), model)
+        screen.showForm(screen.form!!.copy(message = failure))
+
+        assertEquals(listOf("新增失敗，請重新操作。", "新增失敗，請重新操作。"), shown)
+    }
+
+    @Test
+    fun noDialogOpensWhenTheModelGaveNone() {
+        val (model, screen) = openedPage()
+
+        screen.openDialog(null, model)
+
+        assertNull(screen.form)
+    }
+
+    @Test
+    fun theLocateStepShowsTheStateOfTheWaitAndThenTheResult() {
+        val (model, screen) = openedPage()
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+
+        assertTrue(screen.beginLocate(form))
+        val waiting = screen.form
+        runBlocking { screen.locate(form) }
+
+        assertEquals(true, waiting?.locating)
+        assertEquals("已設定", screen.form?.locationText)
+        assertEquals(false, screen.form?.locating)
+    }
+
+    @Test
+    fun aSecondLocateStepWhileOneRunsStartsNothing() {
+        val (model, screen) = openedPage()
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+        assertTrue(screen.beginLocate(form))
+
+        assertEquals(false, screen.beginLocate(form))
+    }
+
+    @Test
+    fun aDeniedPositionShowsItsMessageOnceThroughTheScreen() {
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val denied = object : LocationSource {
+            override suspend fun permissionGranted() = false
+            override suspend fun positionOrNull(): GeoPoint? = null
+        }
+        val model = StoreListModel(stores, denied, StoreListMemory())
+        val screen = StoreScreenState(model.open()) { text, isError -> shown += text to isError }
+        screen.showList(model.load())
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+
+        assertTrue(screen.beginLocate(form))
+        runBlocking { screen.locate(form) }
+
+        assertEquals(1, shown.size)
+        assertEquals(true, shown.single().second)
+    }
+
+    @Test
+    fun theSaveStepClosesTheDialogAndShowsTheSuccessMessageOnce() {
+        val shown = mutableListOf<String>()
+        val (model, screen) = openedPage { text, _ -> shown += text }
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+        screen.editForm(form) { setName("A店") }
+
+        runBlocking { screen.saveForm(model) { model.saveForm() } }
+
+        assertNull(screen.form)
+        assertEquals(false, screen.list.formOpen)
+        assertEquals(listOf("新增成功，商店(A店)已新增。"), shown)
+        assertEquals(listOf("A店"), screen.list.rows.map { it.name })
+    }
+
+    @Test
+    fun theSaveStepOfAFormThatCannotBeSavedWritesNothing() {
+        val (model, screen) = openedPage()
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+        var wrote = false
+
+        runBlocking { screen.saveForm(model) { wrote = true; model.saveForm() } }
+
+        assertEquals(false, wrote)
+        assertEquals(true, screen.list.formOpen)
+    }
+
+    @Test
+    fun aFailedSaveKeepsTheDialogOpenWithTheErrorUnderTheName() {
+        stores.add(com.accountingapp.domain.store.StoreDraft(name = "星巴克", location = null, note = ""))
+        val (model, screen) = openedPage()
+        val form = model.tapAdd()!!
+        screen.openDialog(form, model)
+        screen.editForm(form) { setName("星巴克") }
+
+        runBlocking { screen.saveForm(model) { model.saveForm() } }
+
+        assertEquals("此名稱已存在。", screen.form?.nameError)
+        assertEquals(true, screen.list.formOpen)
+    }
+
+    @Test
+    fun aQueryThatFailedBeforeAnyModelExistedEndsTheLoadingAndShowsTheFailureMessage() {
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val screen = StoreScreenState(ENTERING) { text, isError -> shown += text to isError }
+
+        screen.failed(hasModel = false)
+
+        assertEquals(false, screen.list.loading)
+        assertEquals(emptyList(), screen.list.rows)
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), shown)
+    }
+
+    @Test
+    fun aFailureWithAModelKeepsTheStateThatTheModelHoldsAndGivesTheDropdownBack() {
+        val (model, screen) = openedPage()
+        screen.showList(model.state.copy(loading = true))
+        screen.choosing = StoreSort.DISTANCE
+
+        screen.failed(hasModel = true)
+
+        assertEquals(true, screen.list.loading)
+        assertNull(screen.choosing)
     }
 }

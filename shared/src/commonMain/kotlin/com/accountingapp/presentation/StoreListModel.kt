@@ -14,6 +14,7 @@ import kotlin.concurrent.Volatile
 
 /** The fixed texts of the store list page (商店-商店清單.md 篩選 and 資料表格). */
 object StoreListTexts {
+    const val TITLE = "商店清單"
     const val SORT_LABEL = "排序"
     const val ADD = "新增商店"
     const val BACK = "返回"
@@ -57,7 +58,16 @@ data class StoreRow(
     val enabled: Boolean,
     val stateText: String,
     val actions: List<StoreAction>,
-)
+) {
+    /** The location line of the card (frame 90:46). */
+    val summaryLocation: String get() = "位置 $locationText"
+
+    /** The distance line of the card; null in the default order. */
+    val summaryDistance: String? get() = distanceText?.let { "距離 $it" }
+
+    /** The note line of the card. */
+    val summaryNote: String get() = "備註 $noteText"
+}
 
 /** The disable dialog (size S). While [saving], a mask with a spinner covers it and its buttons take no tap. */
 data class StoreDisableDialog(val storeId: String, val storeName: String, val saving: Boolean) {

@@ -17,4 +17,11 @@ class AccountingApplicationTest {
 
         assertSame(application.container.recurringListMemory, application.container.recurringListMemory)
     }
+
+    @Test
+    fun theStoreListMemoryIsTheSameObjectOnEveryRead() {
+        val application = AccountingApplication()
+
+        assertSame(application.container.storeListMemory, application.container.storeListMemory)
+    }
 }

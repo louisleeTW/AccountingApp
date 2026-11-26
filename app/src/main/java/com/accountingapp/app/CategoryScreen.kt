@@ -50,9 +50,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_EMPTY_CARD_PADDING_VERT
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_EMPTY_TEXT_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_NAME_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL
-import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
@@ -60,7 +57,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT
 import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceCategoryCardHeight
-import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
@@ -323,20 +319,7 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val tagColor = if (row.enabled) MaterialTheme.extraColors.success else muted
-                Text(
-                    categoryStatusLabel(row.enabled),
-                    Modifier
-                        .border(
-                            1.dp,
-                            if (row.enabled) MaterialTheme.extraColors.success else MaterialTheme.colorScheme.outlineVariant,
-                            MaterialTheme.shapes.extraSmall,
-                        )
-                        .padding(horizontal = TEAL_FINANCE_CATEGORY_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_CATEGORY_TAG_PADDING_VERTICAL)
-                        .lineBox(TEAL_FINANCE_CATEGORY_TAG_LINE),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = tagColor,
-                )
+                StatusTag(categoryStatusLabel(row.enabled), row.enabled)
             }
             // 40 x 40 buttons side by side, 16 below the card top (frame 29:25); the touch target of each is still 48.
             DrawnControlSizes {

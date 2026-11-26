@@ -19,6 +19,9 @@ object StoreFormTexts {
     const val ADD_TITLE = "新增商店"
     const val EDIT_TITLE = "編輯商店"
     const val NAME_LABEL = "名稱"
+
+    /** The label of the name field: the name is required. */
+    const val NAME_LABEL_REQUIRED = "$NAME_LABEL *"
     const val NAME_PLACEHOLDER = "請輸入商店名稱"
     const val LOCATION_LABEL = "位置"
     const val LOCATION_SET = "已設定"
