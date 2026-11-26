@@ -232,7 +232,7 @@ class AccountListWarningTest {
     fun summaryOfAFixedDepositHasTypeDateAndRate() {
         accounts.create("一年期定存", AccountType.FIXED_DEPOSIT, 100_000, CalendarDate(2027, 3, 15), InterestRate.parse("1.55"))
 
-        assertEquals("定存 · 2027/03/15 · 利率 1.55%", row("一年期定存").summaryText)
+        assertEquals("定存 · 2027/03/15、1.55%", row("一年期定存").summaryText)
     }
 
     @Test
@@ -241,7 +241,7 @@ class AccountListWarningTest {
         accounts.create("無利率", AccountType.FIXED_DEPOSIT, 1, CalendarDate(2027, 1, 2))
         accounts.create("皆無", AccountType.FIXED_DEPOSIT, 1)
 
-        assertEquals("定存 · 利率 2%", row("無日期").summaryText)
+        assertEquals("定存 · 2%", row("無日期").summaryText)
         assertEquals("定存 · 2027/01/02", row("無利率").summaryText)
         assertEquals("定存", row("皆無").summaryText)
     }

@@ -37,7 +37,7 @@ data class AccountRow(
     /** Maturity date and rate of a fixed deposit, or `-`. */
     val detailText: String,
     val archived: Boolean,
-    /** Type, maturity date and rate in one line, for the card: `定存 · 2027/03/15 · 利率 1.55%`. */
+    /** Type, maturity date and rate in one line, for the card: `定存 · 2027/03/15、1.55%`. */
     val summaryText: String = typeLabel,
     /** The balance is below the minimum balance. Archived accounts show it too. */
     val belowMinimum: Boolean = false,
@@ -99,8 +99,8 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 archived = it.archived,
                 summaryText = listOfNotNull(
                     typeLabel,
-                    it.maturityDate?.let(::formatDate),
-                    it.interestRate?.let { rate -> "利率 $rate%" },
+                    listOfNotNull(it.maturityDate?.let(::formatDate), it.interestRate?.let { rate -> "$rate%" })
+                        .joinToString("、").ifEmpty { null },
                 ).joinToString(" · "),
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
                 twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
