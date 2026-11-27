@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -607,6 +608,17 @@ internal fun recurringFormRows(
     add(RecurringFormRow.Note)
 }
 
+/**
+ * Draws [content] for each of [rows]. The state of what [content] draws (the focus and the keyboard of the rate field) follows the
+ * row, not its position: when the failure box of 取得匯率 goes away at the first edit of the rate, the rows after it keep their
+ * own state. The key is fixed here, so a test of this function tests the key that the form gets. It is inline so that [content]
+ * keeps the scope of the column that it is drawn in.
+ */
+@Composable
+internal inline fun RecurringFormRowsKeyed(rows: List<RecurringFormRow>, content: @Composable (RecurringFormRow) -> Unit) {
+    rows.forEach { row -> key(row) { content(row) } }
+}
+
 internal fun recurringFormRows(view: RecurringFormView): List<RecurringFormRow> =
     recurringFormRows(view.showsToAccount, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError)
 
@@ -775,7 +787,7 @@ private fun RecurringFormFields(
     val fieldShape = MaterialTheme.shapes.small
 
     Column(modifier, Arrangement.spacedBy(16.dp)) {
-        recurringFormRows(view).forEach { row ->
+        RecurringFormRowsKeyed(recurringFormRows(view)) { row ->
             when (row) {
                 RecurringFormRow.OptionsError -> view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
                 // The failure of 取得匯率 shows above the form (frames 109:80, 109:159, 109:238).
