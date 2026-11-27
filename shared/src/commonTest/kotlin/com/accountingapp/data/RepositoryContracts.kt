@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
@@ -68,6 +69,29 @@ abstract class AccountRepositoryContract {
         repository.save(cash.copy(minimumBalance = null))
 
         assertNull(repository.get("account-2")!!.minimumBalance)
+    }
+
+    @Test
+    fun anInitialRateAboveTheLimitThatWasStoredReadsBackAsItIsWithNoError() {
+        val repository = newRepository()
+        // The services refuse a rate above 9,999.999999; a stored value is read as it is (decision requirement 7).
+        val aboveLimit = cash.copy(
+            id = "account-usd", currency = Currency.USD, initialRate = ExchangeRate.ofMicros(10_000_000_000L),
+        )
+        val atLimit = cash.copy(
+            id = "account-jpy", currency = Currency.JPY, initialRate = ExchangeRate.ofMicros(9_999_999_999L),
+        )
+
+        repository.save(aboveLimit)
+        repository.save(atLimit)
+
+        assertEquals(10_000_000_000L, repository.get("account-usd")!!.initialRate!!.micros)
+        assertEquals(aboveLimit, repository.get("account-usd"))
+        assertEquals(9_999_999_999L, repository.get("account-jpy")!!.initialRate!!.micros)
+        assertEquals(
+            listOf(10_000_000_000L, 9_999_999_999L),
+            repository.getAll().map { it.initialRate!!.micros },
+        )
     }
 
     @Test
@@ -261,6 +285,25 @@ abstract class TransactionRepositoryContract {
         assertEquals(crossCurrencyTransfer, repository.get("transaction-2"))
         assertEquals(9_950L, repository.get("transaction-2")!!.amountIn)
         assertEquals(1_764_000_000_456L, repository.get("transaction-2")!!.savedAt)
+    }
+
+    @Test
+    fun aRateAboveTheLimitThatWasStoredReadsBackAsItIsWithNoError() {
+        val repository = newRepository()
+        // The services refuse a rate above 9,999.999999; a stored value is read as it is (decision requirement 7).
+        val aboveLimit = expense.copy(rate = ExchangeRate.ofMicros(10_000_000_000L), savedAt = 11)
+        val atLimit = transfer.copy(amount = 3_215, rate = ExchangeRate.ofMicros(9_999_999_999L), amountIn = 9_950, savedAt = 12)
+
+        repository.save(aboveLimit)
+        repository.save(atLimit)
+
+        assertEquals(10_000_000_000L, repository.get("transaction-1")!!.rate!!.micros)
+        assertEquals(aboveLimit, repository.get("transaction-1"))
+        assertEquals(9_999_999_999L, repository.get("transaction-2")!!.rate!!.micros)
+        assertEquals(
+            listOf(10_000_000_000L, 9_999_999_999L),
+            repository.getAll().map { it.rate!!.micros },
+        )
     }
 
     @Test

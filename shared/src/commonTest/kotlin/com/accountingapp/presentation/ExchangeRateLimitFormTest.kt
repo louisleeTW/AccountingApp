@@ -1,5 +1,6 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
@@ -7,13 +8,20 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.TwdConversion
 import com.accountingapp.domain.rate.RateFetchResult
+import com.accountingapp.domain.recurring.RecurringFixture
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRuleDraft
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -278,6 +286,64 @@ class ExchangeRateLimitRecordFormTest {
         assertNull(m.view().rateError)
         assertTrue(m.view().canSave)
     }
+
+    // ---- case INVAL-006: the steps with the exact values of the case (a USD expense of USD 10.00, a transfer of NT$ 3215) ----
+
+    @Test
+    fun step1AFetchedRateOf10000OnAUsdExpenseShowsTheLimitMessageAndNoRecordIsStored() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+
+        f.fetch(m)
+
+        val view = m.view()
+        // The field shows every rate with two decimals at least, so the fetched 10000 shows as 10000.00.
+        assertEquals("10000.00", view.form.rateText)
+        assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
+        assertEquals("-", view.twdValueText)
+        assertFalse(view.canSave)
+        assertNull(m.beginSave())
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        // The fetch ended and set no fetch failure message.
+        assertFalse(view.fetchingRate)
+        assertNull(view.state.fetchError)
+        assertNull(view.banner)
+    }
+
+    @Test
+    fun step2AFetchedRateOf10000OnATransferFromTwdToUsdShowsTheLimitMessageAndTheAmountInIsEmpty() {
+        val m = f.transferForm(f.twd("活存"), f.usd("美元"))
+        m.setAmount("3215")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+
+        f.fetch(m)
+
+        val view = m.view()
+        assertEquals("10000.00", view.form.rateText)
+        assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
+        assertEquals("", view.form.amountInText)
+        assertFalse(view.canSave)
+        assertNull(m.beginSave())
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertFalse(view.fetchingRate)
+        assertNull(view.state.fetchError)
+        assertNull(view.banner)
+    }
+
+    @Test
+    fun step4AFetchedRateOf9999point999999OnAUsdExpenseIsAcceptedInTheRecordForm() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+
+        f.fetch(m)
+
+        val view = m.view()
+        assertEquals("9999.999999", view.form.rateText)
+        assertNull(view.rateError)
+        assertTrue(view.canSave)
+    }
 }
 
 class ExchangeRateLimitRuleFormTest {
@@ -382,6 +448,38 @@ class ExchangeRateLimitRuleFormTest {
         assertIs<RecurringSaveOutcome.Saved>(f.save(m))
         assertEquals(9_999_999_999L, f.storedRule().rate!!.micros)
     }
+
+    // ---- case INVAL-006, steps 3 and 4: the rule form of a USD expense of USD 10.00 ----
+
+    @Test
+    fun step3AFetchedRateOf10000OnAUsdExpenseRuleShowsTheLimitMessageAndNoRuleIsStored() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+
+        f.fetch(m)
+
+        assertEquals("10000.00", m.state.form.rateText)
+        assertEquals(RateLimitTexts.RECORD_MESSAGE, m.error(RecurringField.Rate))
+        assertFalse(m.canSave)
+        assertNull(m.beginSave())
+        assertEquals(emptyList(), f.fx.recurring.list())
+        // The fetch ended and set no fetch failure message.
+        assertFalse(m.state.fetchingRate)
+        assertNull(m.state.fetchError)
+        assertNull(m.view().fetchError)
+    }
+
+    @Test
+    fun step4AFetchedRateOf9999point999999OnAUsdExpenseRuleIsAcceptedInTheRuleForm() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+
+        f.fetch(m)
+
+        assertEquals("9999.999999", m.state.form.rateText)
+        assertNull(m.error(RecurringField.Rate))
+        assertTrue(m.canSave)
+    }
 }
 
 /** The result that the user must see: an account with the largest balance at the largest rate does not fail a page. */
@@ -389,7 +487,8 @@ class ExchangeRateLimitPagesTest {
     private val accountRepo = InMemoryAccountRepository()
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
-    private val list = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
+    private val balances = BalanceService(accountRepo, transactionRepo)
+    private val list = AccountListModel(accounts, balances)
     private val home = HomeModel(list)
 
     private fun foreign(name: String, currency: Currency, balance: Long): Account = accounts.create(
@@ -420,5 +519,191 @@ class ExchangeRateLimitPagesTest {
         assertEquals(DomainError.TwdValueOutOfRange, error.error)
         // Rates did not exist before stage 3, so a stored rate above the limit has no migration: it is read as it is.
         assertEquals(9_000_000_000_000_000_000L, accountRepo.get(usd.id)!!.initialRate!!.micros)
+    }
+
+    // ---- case NORMAL-005: Big USD, Big JPY, and both, each with one income record at the rate 9,999.999999 ----
+
+    private val categoryRepo = InMemoryCategoryRepository()
+    private val salary = CategoryService(categoryRepo).add(CategoryType.INCOME, "薪資")
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
+    private val limit = ExchangeRate.parse("9999.999999")
+
+    /**
+     * `Big USD`: one income of USD 0.01 at the limit that raises the balance to 999,999,999.99, with the initial rate 1.
+     * The case names the initial balance 999,999,998.98, but 999,999,998.98 + 0.01 is 999,999,998.99; the expected balance
+     * of the case (999,999,999.99) needs the initial balance 999,999,999.98, so the test uses that.
+     */
+    private fun bigUsd(): Account {
+        val account = accounts.create(
+            "Big USD", AccountType.CURRENT, 99_999_999_998, currency = Currency.USD, initialRate = ExchangeRate.parse("1"),
+        )
+        transactions.add(TransactionDraft(TransactionType.INCOME, CalendarDate(2026, 11, 20), 1, account.id, categoryId = salary.id, rate = limit))
+        return account
+    }
+
+    /** `Big JPY`: initial balance 999,999,998 at the initial rate 1, plus one income of JPY 1 at the limit. */
+    private fun bigJpy(): Account {
+        val account = accounts.create(
+            "Big JPY", AccountType.CURRENT, 999_999_998, currency = Currency.JPY, initialRate = ExchangeRate.parse("1"),
+        )
+        transactions.add(TransactionDraft(TransactionType.INCOME, CalendarDate(2026, 11, 20), 1, account.id, categoryId = salary.id, rate = limit))
+        return account
+    }
+
+    @Test
+    fun step1BigUsdAloneHasTheExactBalanceTwdValueAndTotalsAndAllLoadsSucceed() {
+        val usd = bigUsd()
+
+        val shown = balances.accountBalanceOf(usd.id)
+        assertEquals(99_999_999_999L, shown.balance)
+        assertEquals(9_999_999_998_900L, shown.twdValue)
+        // The three loads give a success result (a TwdValueOutOfRange would be thrown as a DomainException).
+        val state = list.load(showArchived = false)
+        val overview = balances.overview()
+        val total = balances.totalAssets()
+        assertEquals("USD 999,999,999.99", state.rows.single().balanceText)
+        assertEquals("約 NT$ 9,999,999,998,900", state.rows.single().twdValueText)
+        assertEquals(9_999_999_998_900L, total)
+        assertEquals(9_999_999_998_900L, overview.totalAssets)
+        assertEquals("NT$ 9,999,999,998,900", state.totalText)
+        assertEquals("NT$ 9,999,999,998,900", home.load().totalText)
+    }
+
+    @Test
+    fun step2BigJpyAloneHasTheExactBalanceTwdValueAndTotalsAndAllLoadsSucceed() {
+        val jpy = bigJpy()
+
+        val shown = balances.accountBalanceOf(jpy.id)
+        assertEquals(999_999_999L, shown.balance)
+        assertEquals(9_999_999_989_000L, shown.twdValue)
+        val state = list.load(showArchived = false)
+        val overview = balances.overview()
+        val total = balances.totalAssets()
+        assertEquals("JPY 999,999,999", state.rows.single().balanceText)
+        assertEquals("約 NT$ 9,999,999,989,000", state.rows.single().twdValueText)
+        assertEquals(9_999_999_989_000L, total)
+        assertEquals(9_999_999_989_000L, overview.totalAssets)
+        assertEquals("NT$ 9,999,999,989,000", state.totalText)
+        assertEquals("NT$ 9,999,999,989,000", home.load().totalText)
+    }
+
+    @Test
+    fun step3BothAccountsTogetherTotalExactlyAndAllLoadsSucceed() {
+        val usd = bigUsd()
+        val jpy = bigJpy()
+
+        assertEquals(99_999_999_999L, balances.accountBalanceOf(usd.id).balance)
+        assertEquals(999_999_999L, balances.accountBalanceOf(jpy.id).balance)
+        val state = list.load(showArchived = false)
+        val overview = balances.overview()
+        val total = balances.totalAssets()
+        assertEquals(19_999_999_987_900L, total)
+        assertEquals(19_999_999_987_900L, overview.totalAssets)
+        assertEquals("NT$ 19,999,999,987,900", state.totalText)
+        assertEquals("NT$ 19,999,999,987,900", home.load().totalText)
+        assertEquals(listOf("Big JPY", "Big USD"), state.rows.map { it.name }.sorted())
+    }
+}
+
+/**
+ * Case DATA-001: the services refuse a rate above the limit for a new or changed account, record, and rule, and store
+ * nothing; the limit itself is accepted and reads back. A caller without a form passes a rate that was built without
+ * the text rule, so each test builds `10000` (10,000,000,000 millionths) and `9000000000000` with `ExchangeRate.ofMicros`.
+ */
+class ExchangeRateLimitServicesTest {
+    private val f = RecurringFixture()
+    private val list = AccountListModel(f.accounts, f.balances)
+    private val home = HomeModel(list)
+    private val day = CalendarDate(2027, 2, 20)
+    private val tooLarge = DomainError.ExchangeRateTooLarge
+
+    private val rate32 = ExchangeRate.parse("32")
+    private val limit = ExchangeRate.parse("9999.999999")
+    private val tenThousand = ExchangeRate.ofMicros(10_000_000_000L)
+    private val reproduction = ExchangeRate.ofMicros(9_000_000_000_000_000_000L)
+
+    // The data of the preconditions.
+    private val accUsd = f.accounts.create("Acc USD", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = rate32)
+    private val accTwd = f.accounts.create("Acc TWD", AccountType.CURRENT, 100_000)
+    private val storedRecord = f.transactions.add(expense(accUsd, 1_000, rate32))
+    private val storedRule = f.recurring.create(usdRule(accUsd, rate32), f.today).rule
+
+    private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
+
+    private fun expense(account: Account, amount: Long, rate: ExchangeRate) =
+        TransactionDraft(TransactionType.EXPENSE, day, amount, account.id, categoryId = f.food.id, rate = rate)
+
+    private fun usdRule(account: Account, rate: ExchangeRate) = RecurringRuleDraft(
+        TransactionType.EXPENSE, 1_000, account.id, null, f.food.id, RecurringPeriod.DAILY, CalendarDate(2027, 3, 1), "", rate = rate,
+    )
+
+    @Test
+    fun step1AnAccountIsRefusedWithARateAboveTheLimitOnCreateAndOnChangeAndNothingIsStored() {
+        assertEquals(tooLarge, errorOf {
+            f.accounts.create("New USD", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = tenThousand)
+        })
+        assertEquals(tooLarge, errorOf {
+            f.accounts.update(accUsd.id, accUsd.name, accUsd.initialBalance, initialRate = tenThousand)
+        })
+
+        assertEquals(emptyList(), f.accounts.list(includeArchived = true).filter { it.name == "New USD" })
+        assertEquals(32_000_000L, f.accounts.get(accUsd.id)!!.initialRate!!.micros)
+    }
+
+    @Test
+    fun step2ARecordIsRefusedWithARateAboveTheLimitOnExpenseTransferAndEditAndNothingIsStored() {
+        val transfer = TransactionDraft(
+            TransactionType.TRANSFER, day, 100_000, accTwd.id, toAccountId = accUsd.id, rate = tenThousand,
+            amountIn = TwdConversion.fromTwd(100_000, Currency.USD, tenThousand),
+        )
+
+        assertEquals(tooLarge, errorOf { f.transactions.add(expense(accUsd, 1_000, tenThousand)) })
+        assertEquals(tooLarge, errorOf { f.transactions.add(transfer) })
+        assertEquals(tooLarge, errorOf { f.transactions.edit(storedRecord.id, expense(accUsd, 1_000, tenThousand)) })
+
+        assertEquals(listOf(storedRecord.id), f.transactionRepo.getAll().map { it.id })
+        assertEquals(32_000_000L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros)
+    }
+
+    @Test
+    fun step3TheReproductionRateOf9000000000000IsRefusedNothingIsStoredAndThePagesStillLoad() {
+        assertEquals(tooLarge, errorOf { f.transactions.add(expense(accUsd, 99_999_999_999, reproduction)) })
+
+        assertEquals(listOf(storedRecord.id), f.transactionRepo.getAll().map { it.id })
+        // The account list, totalAssets, and the overview load with a success result (no TwdValueOutOfRange):
+        // Acc USD USD 990.00 x 32 = 31,680, Acc TWD 100,000, and the two accounts of the fixture 10,000 and 2,000.
+        val state = list.load(showArchived = false)
+        assertEquals(143_680L, f.balances.totalAssets())
+        assertEquals(143_680L, f.balances.overview().totalAssets)
+        assertEquals("NT$ 143,680", state.totalText)
+        assertEquals("NT$ 143,680", home.load().totalText)
+    }
+
+    @Test
+    fun step4ARuleIsRefusedWithARateAboveTheLimitOnCreateAndOnChangeAndNothingIsStored() {
+        assertEquals(tooLarge, errorOf { f.recurring.create(usdRule(accUsd, tenThousand), f.today) })
+        assertEquals(tooLarge, errorOf { f.recurring.update(storedRule.id, usdRule(accUsd, tenThousand), f.today) })
+
+        assertEquals(listOf(storedRule.id), f.recurring.list().map { it.id })
+        assertEquals(32_000_000L, f.recurring.get(storedRule.id)!!.rate!!.micros)
+    }
+
+    @Test
+    fun step5TheLimitIsAcceptedByEveryCallAndEveryStoredItemReadsBackWithIt() {
+        val account = f.accounts.create(
+            "Limit USD", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = ExchangeRate.parse("9999.999999"),
+        )
+        val record = f.transactions.add(expense(account, 1_000, ExchangeRate.parse("9999.999999")))
+        val rule = f.recurring.create(usdRule(account, ExchangeRate.parse("9999.999999")), f.today).rule
+        f.transactions.edit(storedRecord.id, expense(accUsd, 1_000, ExchangeRate.parse("9999.999999")))
+        f.recurring.update(storedRule.id, usdRule(accUsd, ExchangeRate.parse("9999.999999")), f.today)
+
+        assertEquals(9_999_999_999L, f.accounts.get(account.id)!!.initialRate!!.micros)
+        assertEquals(9_999_999_999L, f.transactionRepo.get(record.id)!!.rate!!.micros)
+        assertEquals(9_999_999_999L, f.recurring.get(rule.id)!!.rate!!.micros)
+        assertEquals(9_999_999_999L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros)
+        assertEquals(9_999_999_999L, f.recurring.get(storedRule.id)!!.rate!!.micros)
+        assertEquals("9999.999999", f.recurring.get(storedRule.id)!!.rate.toString())
+        assertEquals(limit, f.transactionRepo.get(record.id)!!.rate)
     }
 }

@@ -5,6 +5,7 @@ import com.accountingapp.domain.DomainException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 
 class ExchangeRateTest {
     private fun errorOf(text: String): DomainError = assertFailsWith<DomainException> { ExchangeRate.parse(text) }.error
@@ -78,5 +79,46 @@ class ExchangeRateTest {
         assertEquals("10000.00", ExchangeRate.ofMicros(ExchangeRate.MAX_MICROS + 1).toString())
         assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(0) }.error)
         assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(-1) }.error)
+    }
+
+    // ---- case INVAL-005: the four steps with the exact texts and values of the case ----
+
+    @Test
+    fun step1TheTextsUpToTheLimitGiveTheirMillionths() {
+        assertEquals(9_999_999_999L, ExchangeRate.parse("9999.999999").micros)
+        assertEquals(9_999_999_998L, ExchangeRate.parse("9999.999998").micros)
+        assertEquals(1_000_000L, ExchangeRate.parse("1").micros)
+        assertEquals(32_500_000L, ExchangeRate.parse("32.5").micros)
+        assertEquals(1L, ExchangeRate.parse("0.000001").micros)
+    }
+
+    @Test
+    fun step2EachTextAboveTheLimitIsRefusedAsAboveTheLimit() {
+        listOf("10000", "10000.000000", "10000.000001", "9999999", "9000000000000")
+            .forEach { assertEquals(DomainError.ExchangeRateTooLarge, errorOf(it), it) }
+    }
+
+    @Test
+    fun step3MoreThanSixDecimalsGivesTheRefusalOfTooManyDecimalsAndNeverTheLimitRefusal() {
+        listOf("9999.9999991", "1.1234567", "0.0000001").forEach {
+            assertEquals(DomainError.InitialRateTooManyDecimals, errorOf(it), it)
+            assertNotEquals(DomainError.ExchangeRateTooLarge, errorOf(it), it)
+        }
+    }
+
+    @Test
+    fun step4ZeroNegativeAndEmptyKeepTheirRefusalsAndNeverTheLimitRefusal() {
+        listOf("0", "-1", "").forEach {
+            assertEquals(DomainError.InitialRateNotPositive, errorOf(it), "[$it]")
+            assertNotEquals(DomainError.ExchangeRateTooLarge, errorOf(it), "[$it]")
+        }
+    }
+
+    // ---- case DATA-002, step 1 ----
+
+    @Test
+    fun ofMicrosKeepsTheMillionthsOfTheLimitAndOfTheValueAboveItAndRefusesNeither() {
+        assertEquals(10_000_000_000L, ExchangeRate.ofMicros(10_000_000_000L).micros)
+        assertEquals(9_999_999_999L, ExchangeRate.ofMicros(9_999_999_999L).micros)
     }
 }

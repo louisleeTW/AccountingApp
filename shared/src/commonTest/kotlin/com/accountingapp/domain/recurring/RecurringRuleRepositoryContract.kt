@@ -1,5 +1,6 @@
 package com.accountingapp.domain.recurring
 
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -54,6 +55,25 @@ abstract class RecurringRuleRepositoryContract {
 
         assertEquals(rule("recurring-1", 1), repository.get("recurring-1"))
         assertEquals(transfer, repository.get("recurring-2"))
+    }
+
+    @Test
+    fun aRateAboveTheLimitThatWasStoredReadsBackAsItIsWithNoError() {
+        val (repository, _) = newRepository()
+        // The services refuse a rate above 9,999.999999; a stored value is read as it is (decision requirement 7).
+        val aboveLimit = rule("recurring-1", 1).copy(rate = ExchangeRate.ofMicros(10_000_000_000L))
+        val atLimit = rule("recurring-2", 2).copy(rate = ExchangeRate.ofMicros(9_999_999_999L))
+
+        repository.save(aboveLimit)
+        repository.save(atLimit)
+
+        assertEquals(10_000_000_000L, repository.get("recurring-1")!!.rate!!.micros)
+        assertEquals(aboveLimit, repository.get("recurring-1"))
+        assertEquals(9_999_999_999L, repository.get("recurring-2")!!.rate!!.micros)
+        assertEquals(
+            listOf(10_000_000_000L, 9_999_999_999L),
+            repository.getAll().map { it.rate!!.micros },
+        )
     }
 
     @Test
