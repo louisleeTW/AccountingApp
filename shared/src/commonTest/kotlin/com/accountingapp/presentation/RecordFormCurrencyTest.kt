@@ -253,12 +253,12 @@ class RecordFormCurrencyTest {
 
             assertEquals("請輸入匯率。", errors(m).rate)
             assertNull(m.view().rateError)
-            listOf("0", "0.0000001", "-1", "abc", "32.1234567", "9000000000001").forEach {
+            listOf("0", "0.0000001", "-1", "abc", "32.1234567", "9999.9999991").forEach {
                 m.setRate(it)
                 assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.view().rateError, "text $it")
                 assertFalse(m.view().canSave)
             }
-            listOf("0.000001", "32.123456", "32", "9,000,000,000,000").forEach {
+            listOf("0.000001", "32.123456", "32", "9,999.999999").forEach {
                 m.setRate(it)
                 assertNull(m.view().rateError, "text $it")
             }
@@ -345,13 +345,14 @@ class RecordFormCurrencyTest {
     }
 
     @Test
-    fun aTwdValueThatDoesNotFitIn64BitsShowsADashAndBlocksSaveWithoutAnException() {
+    fun theLargestAmountAtTheLargestRateShowsItsExactTwdValueAndAllowsSave() {
         val m = f.expenseForm(f.usd("美元"))
         m.setAmount("999,999,999.99")
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
 
-        assertEquals("-", m.view().twdValueText)
-        assertFalse(m.view().canSave)
+        // 999,999,999.99 x 9,999.999999 = 9,999,999,998,900.00000001: it fits in 64 bits, where the product of the cents and the millionths does not.
+        assertEquals("NT$ 9,999,999,998,900", m.view().twdValueText)
+        assertTrue(m.view().canSave)
         assertNull(m.view().amountError)
         assertNull(m.view().rateError)
     }
@@ -672,7 +673,7 @@ class RecordFormCurrencyTest {
 
         val view = m.view()
         assertEquals("9223372036854.775807", view.form.rateText)
-        assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", view.rateError)
+        assertEquals("匯率不可大於 9,999.999999。", view.rateError)
         assertEquals("-", view.twdValueText)
         assertFalse(view.canSave)
         assertNull(view.banner)
@@ -683,9 +684,9 @@ class RecordFormCurrencyTest {
         val m = f.expenseForm(f.usd("美元"))
         m.setAmount("1.00")
 
-        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_000_000_000_000_000_000L)) }
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
         f.fetch(m)
-        assertEquals("9000000000000.00", m.view().form.rateText)
+        assertEquals("9999.999999", m.view().form.rateText)
         assertNull(m.view().rateError)
 
         f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(1)) }

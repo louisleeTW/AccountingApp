@@ -193,7 +193,9 @@ class AccountListCurrencyTest {
 
     @Test
     fun aTwdValueOutOfRangeFailsTheLoadWithADefinedErrorInsteadOfAWrappedValue() {
-        foreign("美元", Currency.USD, 99_999_999_999, "9000000000000")
+        // The services refuse a rate above 9,999.999999; a stored one is read as it is.
+        val usd = foreign("美元", Currency.USD, 99_999_999_999, "1")
+        accountRepo.save(usd.copy(initialRate = ExchangeRate.ofMicros(9_000_000_000_000_000_000L)))
 
         val error = assertFailsWith<DomainException> { model.load(showArchived = false) }
 

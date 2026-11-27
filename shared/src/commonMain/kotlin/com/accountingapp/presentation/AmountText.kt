@@ -1,6 +1,7 @@
 package com.accountingapp.presentation
 
 import com.accountingapp.domain.Amounts
+import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.AmountParse
@@ -95,6 +96,7 @@ private fun checkWithoutAccount(cleaned: String, subject: String): AmountCheck {
 
 internal const val RATE_REQUIRED_MESSAGE = "請輸入匯率。"
 internal const val RATE_INVALID_MESSAGE = "匯率須為大於 0 的數字，最多 6 位小數。"
+internal const val RATE_TOO_LARGE_MESSAGE = "匯率不可大於 9,999.999999。"
 
 /** The result of checking the text of the rate field. */
 internal sealed interface RateCheck {
@@ -103,12 +105,15 @@ internal sealed interface RateCheck {
     data class Invalid(val message: String) : RateCheck
 }
 
-/** An empty text is [RATE_REQUIRED_MESSAGE]; a text that is no number above 0, has more than 6 decimals, or is above the biggest rate is [RATE_INVALID_MESSAGE]. */
+/**
+ * An empty text is [RATE_REQUIRED_MESSAGE]; a text that is above 9,999.999999 (and has at most 6 decimals) is
+ * [RATE_TOO_LARGE_MESSAGE]; a text that is no number above 0 or has more than 6 decimals is [RATE_INVALID_MESSAGE].
+ */
 internal fun checkRateText(text: String): RateCheck {
     if (text.isBlank()) return RateCheck.Invalid(RATE_REQUIRED_MESSAGE)
     return try {
         RateCheck.Valid(ExchangeRate.parse(text))
     } catch (e: DomainException) {
-        RateCheck.Invalid(RATE_INVALID_MESSAGE)
+        RateCheck.Invalid(if (e.error == DomainError.ExchangeRateTooLarge) RATE_TOO_LARGE_MESSAGE else RATE_INVALID_MESSAGE)
     }
 }

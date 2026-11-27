@@ -27,14 +27,26 @@ class ExchangeRateTest {
         assertEquals(DomainError.InitialRateNotPositive, errorOf("abc"))
         assertEquals(DomainError.InitialRateNotPositive, errorOf(""))
         assertEquals(DomainError.InitialRateNotPositive, errorOf("."))
-        assertEquals(DomainError.InitialRateNotPositive, errorOf("99999999999999999999"))
     }
 
     @Test
-    fun rateWholePartIsLimitedSoTheMillionthsFitInALong() {
-        assertEquals(9_000_000_000_000_000_000L, ExchangeRate.parse("9000000000000").micros)
-        assertEquals(DomainError.InitialRateNotPositive, errorOf("9000000000001"))
-        assertEquals(DomainError.InitialRateNotPositive, errorOf("9223372036855"))
+    fun theLimitOfARateIs9999point999999AndItselfIsValid() {
+        assertEquals(9_999_999_999L, ExchangeRate.MAX_MICROS)
+        assertEquals(9_999_999_999L, ExchangeRate.parse("9999.999999").micros)
+        assertEquals(9_999_999_999L, ExchangeRate.parse("9,999.999999").micros)
+        assertEquals(10_000_000_000L - 1_000_000L, ExchangeRate.parse("9999").micros)
+    }
+
+    @Test
+    fun aRateAboveTheLimitIsRefusedWithItsOwnError() {
+        listOf("10000", "10,000.000000", "10000.000001", "9,999,999", "9000000000000", "9223372036855", "99999999999999999999")
+            .forEach { assertEquals(DomainError.ExchangeRateTooLarge, errorOf(it), it) }
+    }
+
+    @Test
+    fun moreThanSixDecimalsIsStillTheErrorOfTooManyDecimalsAtTheLimit() {
+        assertEquals(DomainError.InitialRateTooManyDecimals, errorOf("9999.9999991"))
+        assertEquals(DomainError.InitialRateTooManyDecimals, errorOf("10000.0000001"))
     }
 
     @Test
@@ -61,6 +73,9 @@ class ExchangeRateTest {
     @Test
     fun aStoredValueOfZeroOrLessIsNotARate() {
         assertEquals(31_000_000L, ExchangeRate.ofMicros(31_000_000L).micros)
+        // A stored value is read as it is, also above the limit of the text rule.
+        assertEquals(ExchangeRate.MAX_MICROS + 1, ExchangeRate.ofMicros(ExchangeRate.MAX_MICROS + 1).micros)
+        assertEquals("10000.00", ExchangeRate.ofMicros(ExchangeRate.MAX_MICROS + 1).toString())
         assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(0) }.error)
         assertEquals(DomainError.InitialRateNotPositive, assertFailsWith<DomainException> { ExchangeRate.ofMicros(-1) }.error)
     }

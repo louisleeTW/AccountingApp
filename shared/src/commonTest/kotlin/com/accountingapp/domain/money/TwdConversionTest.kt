@@ -11,6 +11,12 @@ import kotlin.test.assertNull
 class TwdConversionTest {
     private fun rate(text: String) = ExchangeRate.parse(text)
 
+    /**
+     * A stored rate of [whole] units, above the limit of the text rule (9,999.999999). The arithmetic must stay exact and
+     * never wrap for such a value, because a database can hold one that was not made by the text rule.
+     */
+    private fun storedRate(whole: Long) = ExchangeRate.ofMicros(whole * 1_000_000L)
+
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 
     @Test
@@ -41,7 +47,7 @@ class TwdConversionTest {
 
     @Test
     fun aZeroAmountHasAZeroValue() {
-        assertEquals(0L, TwdConversion.toTwd(0, Currency.USD, rate("9000000000000")))
+        assertEquals(0L, TwdConversion.toTwd(0, Currency.USD, storedRate(9_000_000_000_000)))
     }
 
     @Test
@@ -52,10 +58,10 @@ class TwdConversionTest {
     @Test
     fun theProductThatWrapsA64BitIntegerStillGivesTheExactValue() {
         // JPY 999,999,999 x 9,000,000.000000: the product in millionths is 9e21, far above the 64-bit limit.
-        assertEquals(8_999_999_991_000_000L, TwdConversion.toTwd(999_999_999, Currency.JPY, rate("9000000")))
+        assertEquals(8_999_999_991_000_000L, TwdConversion.toTwd(999_999_999, Currency.JPY, storedRate(9_000_000)))
         // USD 999,999,999.99 x 90,000,000: the product in cents and millionths is 9e24.
-        assertEquals(89_999_999_999_100_000L, TwdConversion.toTwd(99_999_999_999, Currency.USD, rate("90000000")))
-        assertEquals(-89_999_999_999_100_000L, TwdConversion.toTwd(-99_999_999_999, Currency.USD, rate("90000000")))
+        assertEquals(89_999_999_999_100_000L, TwdConversion.toTwd(99_999_999_999, Currency.USD, storedRate(90_000_000)))
+        assertEquals(-89_999_999_999_100_000L, TwdConversion.toTwd(-99_999_999_999, Currency.USD, storedRate(90_000_000)))
     }
 
     @Test
@@ -63,22 +69,22 @@ class TwdConversionTest {
         // 99,999,999,999 cents x 9e18 millionths is about 9e29; the exact value is far above the 64-bit limit.
         assertEquals(
             DomainError.TwdValueOutOfRange,
-            errorOf { TwdConversion.toTwd(99_999_999_999, Currency.USD, rate("9000000000000")) },
+            errorOf { TwdConversion.toTwd(99_999_999_999, Currency.USD, storedRate(9_000_000_000_000)) },
         )
         assertEquals(
             DomainError.TwdValueOutOfRange,
-            errorOf { TwdConversion.toTwd(-99_999_999_999, Currency.USD, rate("9000000000000")) },
+            errorOf { TwdConversion.toTwd(-99_999_999_999, Currency.USD, storedRate(9_000_000_000_000)) },
         )
         assertEquals(
             DomainError.TwdValueOutOfRange,
-            errorOf { TwdConversion.toTwd(999_999_999, Currency.JPY, rate("9000000000000")) },
+            errorOf { TwdConversion.toTwd(999_999_999, Currency.JPY, storedRate(9_000_000_000_000)) },
         )
     }
 
     @Test
     fun aValueOfExactlyTwoToThePowerSixtyFourIsRefusedWhereTheWrappedProductIsZero() {
         // 2^29 x 2^35 = 2^64. The 64-bit product in millionths is a multiple of 2^64, so a wrapping product gives 0.
-        val error = errorOf { TwdConversion.toTwd(536_870_912, Currency.JPY, rate("34359738368")) }
+        val error = errorOf { TwdConversion.toTwd(536_870_912, Currency.JPY, storedRate(34_359_738_368)) }
 
         assertEquals(DomainError.TwdValueOutOfRange, error)
     }

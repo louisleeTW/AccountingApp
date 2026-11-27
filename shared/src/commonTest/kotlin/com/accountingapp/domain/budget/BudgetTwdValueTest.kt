@@ -328,9 +328,12 @@ class BudgetTwdValueTest {
     fun aUsedAmountThatDoesNotFitIn64BitsIsAnErrorAndNeverAWrappedNumber() {
         val usd = usdAccount("美元")
         val food = categories.add(CategoryType.EXPENSE, "餐飲")
-        // USD 999,999,999.99 at 9,000,000,000 is 8.99999999991e18 TWD: it fits once and wraps twice.
-        expense(CalendarDate(2026, 11, 5), 99_999_999_999, usd, food, rateText = "9000000000")
-        expense(CalendarDate(2026, 11, 6), 99_999_999_999, usd, food, rateText = "9000000000")
+        // USD 999,999,999.99 at 9,000,000,000 is 8.99999999991e18 TWD: it fits once and wraps twice. The services refuse
+        // a rate above 9,999.999999, so the records get the stored rate straight in the repository, as a database can hold it.
+        listOf(CalendarDate(2026, 11, 5), CalendarDate(2026, 11, 6)).forEach {
+            val saved = expense(it, 99_999_999_999, usd, food, rateText = "1")
+            transactionRepo.save(saved.copy(rate = ExchangeRate.ofMicros(9_000_000_000_000_000L)))
+        }
 
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { budgets.accountRows(november) })
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { budgets.categoryRows(november) })

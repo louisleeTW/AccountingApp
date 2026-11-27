@@ -302,12 +302,14 @@ class RecurringFormCurrencyTest {
     }
 
     @Test
-    fun aRateAboveTheLargestAcceptedRateGivesTheRateMessage() {
+    fun aRateAboveTheLargestAcceptedRateGivesTheRateTooLargeMessage() {
         val m = f.expenseOn(f.usd)
 
-        m.setRate("9000000000001")
+        m.setRate("10000")
+        assertEquals("匯率不可大於 9,999.999999。", m.error(RecurringField.Rate))
+        m.setRate("9999.9999991")
         assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.error(RecurringField.Rate))
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
         assertNull(m.error(RecurringField.Rate))
     }
 
@@ -431,25 +433,24 @@ class RecurringFormCurrencyTest {
     }
 
     @Test
-    fun anAmountInThatDoesNotFitIn64BitsIsEmptyWithTheUpperLimitMessageAndSaveIsOff() {
+    fun anAmountInThatIsAboveTheLimitOfTheTargetShowsTheUpperLimitMessageAndSaveIsOff() {
         val m = f.transferForm(f.usd, f.fx.bank, amount = "999999999.99")
 
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
 
-        assertEquals("", m.state.form.amountInText)
-        assertTrue(m.state.form.amountInOverflow)
+        // USD 999,999,999.99 at the largest rate is NT$ 9,999,999,998,900: it fits in 64 bits, and it is above the limit of the amount.
+        assertEquals("9999999998900", m.state.form.amountInText)
+        assertFalse(m.state.form.amountInOverflow)
         assertEquals("轉入金額不可超過 999,999,999。", m.error(RecurringField.AmountIn))
         assertFalse(m.canSave)
         assertNull(m.beginSave())
-        m.setType(TransactionType.EXPENSE)
-        assertFalse(m.state.form.amountInOverflow)
     }
 
     @Test
-    fun anOverflowOfTheAmountInIsHeldAsAMessageThatTheFieldShowsWithNoEditOfTheAmountIn() {
+    fun anAmountInAboveTheLimitIsHeldAsAMessageThatTheFieldShowsWithNoEditOfTheAmountIn() {
         val m = f.transferForm(f.usd, f.fx.bank, amount = "999999999.99")
 
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
 
         assertTrue(RecurringField.AmountIn !in m.check.missing)
         assertEquals("轉入金額不可超過 999,999,999。", m.check.messages[RecurringField.AmountIn])
@@ -812,7 +813,7 @@ class RecurringFormCurrencyTest {
         f.fetch(m)
 
         assertEquals(huge.toString(), m.state.form.rateText)
-        assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.error(RecurringField.Rate))
+        assertEquals("匯率不可大於 9,999.999999。", m.error(RecurringField.Rate))
         assertFalse(m.canSave)
         assertNull(m.beginSave())
     }
@@ -828,7 +829,7 @@ class RecurringFormCurrencyTest {
 
         assertEquals(huge.toString(), m.state.form.rateText)
         assertEquals("100.00", m.state.form.amountInText)
-        assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.error(RecurringField.Rate))
+        assertEquals("匯率不可大於 9,999.999999。", m.error(RecurringField.Rate))
         assertFalse(m.canSave)
     }
 
@@ -841,9 +842,9 @@ class RecurringFormCurrencyTest {
         assertEquals("0.000001", m.state.form.rateText)
         assertNull(m.error(RecurringField.Rate))
 
-        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_000_000_000_000_000_000L)) }
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
         f.fetch(m)
-        assertEquals("9000000000000.00", m.state.form.rateText)
+        assertEquals("9999.999999", m.state.form.rateText)
         assertNull(m.error(RecurringField.Rate))
     }
 
@@ -947,16 +948,15 @@ class RecurringFormCurrencyTest {
     }
 
     @Test
-    fun aTwdValueThatDoesNotFitIn64BitsBlocksSaveWithoutAMessageOrAnException() {
+    fun theLargestAmountAtTheLargestRateHasNoMessageAndAllowsSave() {
         val m = f.expenseOn(f.usd, amount = "999999999.99")
 
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
 
         assertNull(m.error(RecurringField.Amount))
         assertNull(m.error(RecurringField.Rate))
-        assertTrue(m.check.valueOutOfRange)
-        assertFalse(m.canSave)
-        assertNull(m.beginSave())
+        assertFalse(m.check.valueOutOfRange)
+        assertTrue(m.canSave)
     }
 
     @Test

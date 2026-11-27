@@ -173,10 +173,10 @@ private fun initialRateError(text: String): AddAccountError? = try {
     ExchangeRate.parse(text)
     null
 } catch (e: DomainException) {
-    if (e.error == DomainError.InitialRateTooManyDecimals) {
-        AddAccountError.InitialRateTooManyDecimals
-    } else {
-        AddAccountError.InitialRateNotPositive
+    when (e.error) {
+        DomainError.InitialRateTooManyDecimals -> AddAccountError.InitialRateTooManyDecimals
+        DomainError.ExchangeRateTooLarge -> AddAccountError.InitialRateTooLarge
+        else -> AddAccountError.InitialRateNotPositive
     }
 }
 

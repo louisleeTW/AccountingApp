@@ -82,6 +82,15 @@ class MonthlyStage3Test {
         ),
     )
 
+    /**
+     * An expense whose stored rate is 9,000,000,000 (above 9,999.999999): the services refuse such a rate, so the record gets
+     * it straight in the repository, as a database can hold it.
+     */
+    private fun storedExpenseAtAHugeRate(month: YearMonth, day: Int, amount: Long, account: Account, category: Category) {
+        val saved = expense(month, day, amount, account, category, rateText = "1")
+        transactionRepo.save(saved.copy(rate = ExchangeRate.ofMicros(9_000_000_000_000_000L)))
+    }
+
     private fun income(month: YearMonth, day: Int, amount: Long, account: Account, rateText: String? = null) = transactions.add(
         TransactionDraft(
             TransactionType.INCOME, CalendarDate(month.year, month.month, day), amount, account.id, categoryId = salary.id, rate = rateText?.let(::rate),
@@ -225,16 +234,16 @@ class MonthlyStage3Test {
 
     @Test
     fun aTotalThatDoesNotFitIn64BitsIsAnErrorAndNeverAWrappedNumber() {
-        expense(november, 5, 99_999_999_999, usd, food, rateText = "9000000000")
-        expense(november, 6, 99_999_999_999, usd, food, rateText = "9000000000")
+        storedExpenseAtAHugeRate(november, 5, 99_999_999_999, usd, food)
+        storedExpenseAtAHugeRate(november, 6, 99_999_999_999, usd, food)
 
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { monthly.load(november) })
     }
 
     @Test
     fun theTotalRowOfTwoCategoriesThatDoNotFitTogetherIsAnError() {
-        expense(november, 5, 99_999_999_999, usd, food, rateText = "9000000000")
-        expense(november, 6, 99_999_999_999, usd, shopping, rateText = "9000000000")
+        storedExpenseAtAHugeRate(november, 5, 99_999_999_999, usd, food)
+        storedExpenseAtAHugeRate(november, 6, 99_999_999_999, usd, shopping)
 
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { monthly.load(november) })
     }

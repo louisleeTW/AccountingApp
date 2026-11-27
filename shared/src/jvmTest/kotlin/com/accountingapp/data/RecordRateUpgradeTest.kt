@@ -162,7 +162,7 @@ class RecordRateUpgradeTest {
         val saved = first.transactions.add(
             TransactionDraft(
                 TransactionType.EXPENSE, CalendarDate(2026, 11, 10), 99_999_999_999, usd.id, categoryId = food.id,
-                rate = ExchangeRate.parse("90000000"),
+                rate = ExchangeRate.parse("9999.999999"),
             ),
         )
         firstDriver.close()
@@ -171,7 +171,8 @@ class RecordRateUpgradeTest {
 
         val read: Transaction = restarted.transactions.get(saved.id)!!
         assertEquals(99_999_999_999L, read.amount)
-        assertEquals(90_000_000_000_000L, read.rate!!.micros)
-        assertEquals(89_999_999_999_100_000L, restarted.balances.twdValueOf(read))
+        assertEquals(9_999_999_999L, read.rate!!.micros)
+        // USD 999,999,999.99 x 9,999.999999 = 9,999,999,998,900.00000001
+        assertEquals(9_999_999_998_900L, restarted.balances.twdValueOf(read))
     }
 }

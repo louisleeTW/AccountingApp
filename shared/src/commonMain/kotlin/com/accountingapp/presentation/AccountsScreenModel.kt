@@ -29,6 +29,7 @@ enum class AddAccountError(val message: String, val field: AddAccountField) {
     MinimumBalanceOutOfRangeDecimal("存款下限需介於 0 與 999,999,999.99 之間。", AddAccountField.MinimumBalance),
     InitialRateNotPositive("初始匯率需大於 0。", AddAccountField.InitialRate),
     InitialRateTooManyDecimals("初始匯率至多六位小數。", AddAccountField.InitialRate),
+    InitialRateTooLarge("初始匯率不可大於 9,999.999999。", AddAccountField.InitialRate),
 }
 
 sealed class AddAccountResult {

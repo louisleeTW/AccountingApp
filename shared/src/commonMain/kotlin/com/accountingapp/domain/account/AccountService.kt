@@ -114,6 +114,6 @@ class AccountService(
 
     private fun checkedRate(rate: ExchangeRate?, currency: Currency): ExchangeRate? {
         if (!currency.isForeign) return null
-        return rate ?: fail(DomainError.InitialRateRequired)
+        return (rate ?: fail(DomainError.InitialRateRequired)).requireWithinLimit()
     }
 }

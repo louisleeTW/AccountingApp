@@ -160,7 +160,7 @@ class TransactionService(
         if (account.currency == Currency.TWD) {
             if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
         } else {
-            val rate = draft.rate ?: fail(DomainError.RecordRateRequired)
+            val rate = (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
             TwdConversion.toTwd(draft.amount, account.currency, rate)
         }
     }
@@ -176,7 +176,7 @@ class TransactionService(
             return
         }
         if (from.currency != Currency.TWD && to.currency != Currency.TWD) fail(DomainError.UnsupportedTransfer)
-        val rate = draft.rate ?: fail(DomainError.RecordRateRequired)
+        val rate = (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
         val amountIn = draft.amountIn ?: fail(DomainError.AmountInRequired)
         if (amountIn !in 1..AmountLimits.maxInput(to.currency)) fail(DomainError.AmountInOutOfRange)
         checkAmountInAgrees(draft.amount, amountIn, rate, from, to)

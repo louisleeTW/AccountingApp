@@ -14,6 +14,9 @@ sealed class DomainError {
     data object InitialRateNotPositive : DomainError()
     data object InitialRateTooManyDecimals : DomainError()
 
+    /** An exchange rate is above 9,999.999999. */
+    data object ExchangeRateTooLarge : DomainError()
+
     /** A foreign expense or income, or a transfer between a TWD and a foreign account, has no rate. */
     data object RecordRateRequired : DomainError()
 

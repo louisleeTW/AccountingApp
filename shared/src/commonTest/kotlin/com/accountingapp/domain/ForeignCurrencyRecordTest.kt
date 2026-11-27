@@ -54,6 +54,12 @@ class ForeignCurrencyRecordTest {
         name, AccountType.CURRENT, balance, minimumBalance = minimum, currency = currency, initialRate = parseRate(initialRate),
     )
 
+    /** A foreign account whose stored initial rate is [micros], as it can be in a database; the services refuse a rate above 9,999.999999. */
+    private fun storedAccount(name: String, currency: Currency, balance: Long, micros: Long): Account {
+        val account = foreignAccount(name, currency, balance, "1.00")
+        return account.copy(initialRate = ExchangeRate.ofMicros(micros)).also(accountRepo::save)
+    }
+
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 
     private fun expense(account: Account, amount: Long, rateText: String?, date: CalendarDate = day) = TransactionDraft(
@@ -412,23 +418,24 @@ class ForeignCurrencyRecordTest {
     }
 
     @Test
-    fun theLargestAmountAtTheLargestRateIsRefusedAsOutOfRangeAndSavesNothing() {
+    fun theLargestAmountAtARateAboveTheLimitIsRefusedAndSavesNothing() {
         val usd = foreignAccount("美元", Currency.USD, 0, "1.00")
-        val largestRate = "9000000000000"
+        val aboveLimit = ExchangeRate.ofMicros(9_000_000_000_000_000_000L)
 
-        val error = errorOf { transactions.add(expense(usd, 99_999_999_999, largestRate)) }
+        val error = errorOf { transactions.add(TransactionDraft(TransactionType.EXPENSE, day, 99_999_999_999, usd.id, categoryId = food.id, rate = aboveLimit)) }
 
-        assertEquals(DomainError.TwdValueOutOfRange, error)
+        assertEquals(DomainError.ExchangeRateTooLarge, error)
         assertEquals(emptyList(), transactionRepo.getAll())
     }
 
     @Test
-    fun theLargestAmountAtARateWhoseProductWrapsA64BitIntegerSavesWithTheExactValue() {
+    fun theLargestAmountAtTheLargestRateWhoseProductWrapsA64BitIntegerSavesWithTheExactValue() {
         val usd = foreignAccount("美元", Currency.USD, 0, "1.00")
 
-        val saved = transactions.add(expense(usd, 99_999_999_999, "90000000"))
+        val saved = transactions.add(expense(usd, 99_999_999_999, "9999.999999"))
 
-        assertEquals(89_999_999_999_100_000L, balances.twdValueOf(saved))
+        // 99,999,999,999 cents x 9,999,999,999 millionths is about 1e21: it wraps a 64-bit product.
+        assertEquals(9_999_999_998_900L, balances.twdValueOf(saved))
     }
 
     // ---- Transfers ----
@@ -642,7 +649,7 @@ class ForeignCurrencyRecordTest {
         transactions.add(transferWithRecalculatedRate(bank, usd, 999_999_999, amountIn = 99_999_999_999))
         transactions.add(transferWithRecalculatedRate(bank, jpy, 999_999_999, amountIn = 999_999_999))
         transactions.add(transferWithRecalculatedRate(usd, bank, 99_999_999_999, amountIn = 999_999_999))
-        transactions.add(transferWithRecalculatedRate(bank, usd, 100, amountIn = 1))
+        transactions.add(transferWithRecalculatedRate(bank, usd, 99, amountIn = 1))
 
         assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, usd, 100, rateText = "1", amountIn = 100_000_000_000)) })
         assertEquals(DomainError.AmountInOutOfRange, errorOf { transactions.add(transfer(bank, jpy, 100, rateText = "1", amountIn = 1_000_000_000)) })
@@ -853,7 +860,7 @@ class ForeignCurrencyRecordTest {
 
     @Test
     fun aTwdValueOutOfRangeOfOneAccountIsAnErrorOfTheOverview() {
-        foreignAccount("美元", Currency.USD, 99_999_999_999, "9000000000000")
+        storedAccount("美元", Currency.USD, 99_999_999_999, 9_000_000_000_000_000_000L)
 
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { balances.overview() })
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { balances.totalAssets() })
@@ -862,8 +869,8 @@ class ForeignCurrencyRecordTest {
     @Test
     fun aTotalThatIsAboveTheLimitIsAnErrorAndNeverAWrappedNegativeSum() {
         // Each account is worth 99,999,999,999 cents x 6,000,000,000 = 5,999,999,999,940,000,000; two of them wrap a 64-bit sum.
-        foreignAccount("美元一", Currency.USD, 99_999_999_999, "6000000000")
-        foreignAccount("美元二", Currency.USD, 99_999_999_999, "6000000000")
+        storedAccount("美元一", Currency.USD, 99_999_999_999, 6_000_000_000_000_000L)
+        storedAccount("美元二", Currency.USD, 99_999_999_999, 6_000_000_000_000_000L)
 
         assertEquals(DomainError.TwdValueOutOfRange, errorOf { balances.totalAssets() })
     }

@@ -237,13 +237,14 @@ class RecordFormTransferTest {
     }
 
     @Test
-    fun anAmountInThatDoesNotFitIn64BitsIsEmptyWithTheUpperLimitMessageAndSaveIsOff() {
+    fun anAmountInThatIsAboveTheLimitOfTheTargetShowsTheUpperLimitMessageAndSaveIsOff() {
         val m = f.transferForm(f.usd("美元"), f.twd("活存"))
         m.setAmount("999,999,999.99")
-        m.setRate("9000000000000")
+        m.setRate("9999.999999")
 
         val view = m.view()
-        assertEquals("", view.form.amountInText)
+        // USD 999,999,999.99 at the largest rate is NT$ 9,999,999,998,900: it fits in 64 bits, and it is above the limit of the amount.
+        assertEquals("9999999998900", view.form.amountInText)
         assertEquals("轉入金額不可超過 999,999,999。", view.amountInError)
         assertFalse(view.canSave)
         m.setRate("32.15")
@@ -649,7 +650,7 @@ class RecordFormTransferTest {
         f.fetch(m)
 
         assertEquals("9223372036854.775807", m.view().form.rateText)
-        assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.view().rateError)
+        assertEquals("匯率不可大於 9,999.999999。", m.view().rateError)
         assertEquals("100.00", m.view().form.amountInText)
         assertFalse(m.view().canSave)
     }

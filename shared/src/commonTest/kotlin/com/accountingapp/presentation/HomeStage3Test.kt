@@ -224,7 +224,9 @@ class HomeStage3Test {
 
     @Test
     fun aTwdValueThatDoesNotFitIn64BitsFailsTheLoadLikeAnyOtherQueryFailure() {
-        usdAccount("美元", 99_999_999_999, initialRate = "9000000000000")
+        // The services refuse a rate above 9,999.999999; a stored one is read as it is.
+        val usd = usdAccount("美元", 99_999_999_999, initialRate = "1")
+        accountRepo.save(usd.copy(initialRate = ExchangeRate.ofMicros(9_000_000_000_000_000_000L)))
         val page = HomePageModel()
         page.beginLoad()
 
