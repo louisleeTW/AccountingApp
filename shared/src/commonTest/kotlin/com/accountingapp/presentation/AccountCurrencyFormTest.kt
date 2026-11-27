@@ -397,6 +397,49 @@ class AccountCurrencyFormTest {
         assertEquals("31.00", saved.initialRate.toString())
     }
 
+    @Test
+    fun editOfAUsdFixedDepositStoresTheInterestRateAndTheOtherFieldsOfTheForm() {
+        val created = service.create(
+            "Edit USD", AccountType.FIXED_DEPOSIT, 10_000,
+            currency = Currency.USD, initialRate = ExchangeRate.parse("31.00"),
+        )
+        val loaded = assertIs<AccountEditLoad.Form>(model.loadForEdit(created.id)).form
+        assertEquals("", loaded.interestRateText)
+
+        val outcome = model.update(
+            created.id,
+            loaded.copy(
+                balanceText = "120.50", initialRateText = "31.50", maturityDate = CalendarDate(2028, 1, 31),
+                interestRateText = "2.25", minimumBalanceText = "50.25",
+            ),
+        )
+
+        assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(Edit USD)已更新。"), outcome)
+        val saved = service.get(created.id)!!
+        assertEquals("2.25", saved.interestRate.toString())
+        assertEquals(CalendarDate(2028, 1, 31), saved.maturityDate)
+        assertEquals(12_050L, saved.initialBalance)
+        assertEquals(5_025L, saved.minimumBalance)
+        assertEquals(ExchangeRate.parse("31.50"), saved.initialRate)
+        assertEquals(Currency.USD, saved.currency)
+        val reloaded = assertIs<AccountEditLoad.Form>(model.loadForEdit(created.id)).form
+        assertEquals("2.25", reloaded.interestRateText)
+    }
+
+    @Test
+    fun editOfAFixedDepositKeepsTheStoredInterestRateWhenTheFormIsSavedWithoutChangingIt() {
+        val created = service.create(
+            "定存", AccountType.FIXED_DEPOSIT, 10_000,
+            maturityDate = CalendarDate(2027, 12, 31), interestRate = InterestRate.parse("2.25"),
+        )
+        val loaded = assertIs<AccountEditLoad.Form>(model.loadForEdit(created.id)).form
+        assertEquals("2.25", loaded.interestRateText)
+
+        model.update(created.id, loaded.copy(name = "定存二"))
+
+        assertEquals("2.25", service.get(created.id)!!.interestRate.toString())
+    }
+
     // ---- every account type takes a foreign currency ----
 
     @Test

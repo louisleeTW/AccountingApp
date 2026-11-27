@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -136,6 +137,43 @@ class AccountServiceTest {
         assertEquals(AccountType.FIXED_DEPOSIT, updated.type)
         assertEquals(6_000, updated.initialBalance)
         assertEquals(CalendarDate(2027, 5, 1), service.get(account.id)?.maturityDate)
+    }
+
+    @Test
+    fun updateStoresTheInterestRateOfAUsdFixedDepositAndReadsItBack() {
+        val account = service.create(
+            "Edit USD", AccountType.FIXED_DEPOSIT, 10_000,
+            currency = Currency.USD, initialRate = ExchangeRate.parse("31.00"),
+        )
+
+        service.update(
+            id = account.id,
+            name = "Edit USD",
+            initialBalance = 12_050,
+            maturityDate = CalendarDate(2028, 1, 31),
+            interestRate = InterestRate.parse("2.25"),
+            minimumBalance = 5_025,
+            initialRate = ExchangeRate.parse("31.50"),
+        )
+
+        val stored = service.get(account.id)!!
+        assertEquals("2.25", stored.interestRate.toString())
+        assertEquals(CalendarDate(2028, 1, 31), stored.maturityDate)
+        assertEquals(12_050L, stored.initialBalance)
+        assertEquals(5_025L, stored.minimumBalance)
+        assertEquals(ExchangeRate.parse("31.50"), stored.initialRate)
+        assertEquals(Currency.USD, stored.currency)
+    }
+
+    @Test
+    fun updateReplacesAnEarlierInterestRateWithTheNewOne() {
+        val account = service.create(
+            "定存", AccountType.FIXED_DEPOSIT, 5_000, interestRate = InterestRate.parse("1.5"),
+        )
+
+        service.update(account.id, "定存", 5_000, interestRate = InterestRate.parse("2.25"))
+
+        assertEquals("2.25", service.get(account.id)!!.interestRate.toString())
     }
 
     @Test
