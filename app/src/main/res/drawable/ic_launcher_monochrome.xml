@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon monochrome layer: Figma `App Icon A monochrome` (115:52). Only the mark is drawn; the light fill behind
+     it in the frame is not part of the layer. Android tints the mark, so its color has no effect on the device.
+     The frame is 432 x 432 px (108 dp at 4x); the group scales the frame coordinates by 0.25. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.25"
+        android:scaleY="0.25">
+        <!-- Ledger lines -->
+        <path
+            android:fillColor="#FF17201E"
+            android:pathData="M158,252H282A8,8 0,0 1,282 268H158A8,8 0,0 1,158 252Z" />
+        <path
+            android:fillColor="#FF17201E"
+            android:pathData="M158,280H282A8,8 0,0 1,282 296H158A8,8 0,0 1,158 280Z" />
+        <path
+            android:fillColor="#FF17201E"
+            android:pathData="M158,308H234A8,8 0,0 1,234 324H158A8,8 0,0 1,158 308Z" />
+        <!-- Coin ring -->
+        <path
+            android:strokeColor="#FF17201E"
+            android:strokeWidth="10"
+            android:pathData="M154,166A62,62 0,1 1,278 166A62,62 0,1 1,154 166Z" />
+        <!-- Spark -->
+        <path
+            android:fillColor="#FF17201E"
+            android:pathData="M263,112A9,9 0,1 1,281 112A9,9 0,1 1,263 112Z" />
+        <!-- Dollar sign -->
+        <path
+            android:strokeColor="#FF17201E"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M229,151C229,143 223,139 216,139C209,139 203,143 203,151C203,160 211,163 216,166C222,169 229,172 229,181C229,189 223,193 216,193C209,193 203,189 203,181" />
+        <path
+            android:strokeColor="#FF17201E"
+            android:strokeWidth="9"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M216,132V200" />
+    </group>
+</vector>
