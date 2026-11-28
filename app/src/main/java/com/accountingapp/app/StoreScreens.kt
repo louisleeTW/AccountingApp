@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
@@ -239,35 +240,18 @@ fun StoreListScreen(
             Modifier.weight(1f).fillMaxWidth().padding(TEAL_FINANCE_LIST_PAGE_PADDING),
             verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP),
         ) {
-            // The row is 60 high (frame 90:34): the add button is 130 wide, the sort field up to 220 (`StoreListLayout`, the narrower phone gets the narrower field).
-            DrawnControlSizes {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val widths = StoreListLayout.actionRow(maxWidth.value.toInt())
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
-                        Arrangement.spacedBy(StoreListLayout.ACTION_GAP_DP.dp),
-                        Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.width(widths.sortFieldDp.dp)) {
-                            FormDropdownField(
-                                label = StoreListTexts.SORT_LABEL,
-                                options = StoreSort.entries.map { it to it.label },
-                                selected = shownSort(state, screen.choosing),
-                                enabled = state.sortEnabled,
-                                onPick = actions::pickSort,
-                            )
-                        }
-                        Button(
-                            onClick = actions::openAdd,
-                            modifier = Modifier.width(widths.addButtonDp.dp),
-                            contentPadding = PaddingValues(horizontal = 24.dp),
-                        ) {
-                            Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
-                            Text(StoreListTexts.ADD, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
+            StoreListActionRow(
+                sortField = {
+                    FormDropdownField(
+                        label = StoreListTexts.SORT_LABEL,
+                        options = StoreSort.entries.map { it to it.label },
+                        selected = shownSort(state, screen.choosing),
+                        enabled = state.sortEnabled,
+                        onPick = actions::pickSort,
+                    )
+                },
+                onAdd = actions::openAdd,
+            )
             Box(Modifier.weight(1f).fillMaxWidth().clip(MaterialTheme.shapes.medium)) {
                 StoreTable(
                     state = state,
@@ -286,6 +270,36 @@ fun StoreListScreen(
     }
     state.disableDialog?.let { dialog ->
         StoreDisableDialogView(dialog = dialog, onCancel = actions::cancelDisable, onConfirm = actions::confirmDisable)
+    }
+}
+
+/**
+ * The action row of the 商店清單 page: the sort field and the button 新增商店. The row is 60 high (frame 90:34): the add button is
+ * 130 wide, the sort field up to 220 (`StoreListLayout`, the narrower phone gets the narrower field). 130 leaves exactly the four
+ * characters of the label at font scale 1.0, so with a larger system font the button grows to keep its label on one line, and the
+ * sort field gives up that width.
+ */
+@Composable
+internal fun StoreListActionRow(sortField: @Composable () -> Unit, onAdd: () -> Unit) {
+    DrawnControlSizes {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val widths = StoreListLayout.actionRow(maxWidth.value.toInt())
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
+                Arrangement.spacedBy(StoreListLayout.ACTION_GAP_DP.dp),
+                Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f, fill = false).widthIn(max = widths.sortFieldDp.dp)) { sortField() }
+                Button(
+                    onClick = onAdd,
+                    modifier = Modifier.widthIn(min = widths.addButtonDp.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp),
+                ) {
+                    Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(18.dp))
+                    Text(StoreListTexts.ADD, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
     }
 }
 
