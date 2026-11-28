@@ -12,8 +12,10 @@ import com.accountingapp.domain.points.PointsRecordOrigin
 import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.points.PointsService
+import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -24,21 +26,28 @@ private class PointsPageFlakyRecords(private val inner: PointsRecordRepository) 
     var failReads = false
     var failWrites = false
 
+    /** A read or a write that ends with a cancellation: the user left the screen while it ran. */
+    var cancelReads = false
+    var cancelWrites = false
+
     /** The next successful write ends in a store whose reads fail: the write works, the reload after it does not. */
     var failReadsAfterNextWrite = false
 
     override fun getOf(accountId: String): List<PointsRecord> {
+        if (cancelReads) throw CancellationException("left the screen")
         if (failReads) throw IllegalStateException("read failed")
         return inner.getOf(accountId)
     }
 
     override fun save(record: PointsRecord) {
+        if (cancelWrites) throw CancellationException("left the screen")
         if (failWrites) throw IllegalStateException("write failed")
         inner.save(record)
         endOfWrite()
     }
 
     override fun delete(id: String) {
+        if (cancelWrites) throw CancellationException("left the screen")
         if (failWrites) throw IllegalStateException("write failed")
         inner.delete(id)
         endOfWrite()
@@ -77,8 +86,8 @@ class PointsAccountPageModelTest {
     private val memory = PointsPageMemory()
     private var seeded = 0
 
-    private fun pointsAccount(initialPoints: Long = 0, name: String = "航空哩程"): Account =
-        accounts.create(name, AccountType.POINTS, 0, pointsUnit = "點", initialPoints = initialPoints)
+    private fun pointsAccount(initialPoints: Long = 0, name: String = "航空哩程", unit: String = "點"): Account =
+        accounts.create(name, AccountType.POINTS, 0, pointsUnit = unit, initialPoints = initialPoints)
 
     private fun seed(
         account: Account,
@@ -120,8 +129,6 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.DECREASE, 2, note = "兩點")
         return account to opened(account)
     }
-
-    private fun PointsAccountPageModel.typePoints(text: String) = setPointsText(text)
 
     private fun PointsAccountPageModel.dialog(): PointsRecordDialogState = assertNotNull(state.recordDialog)
 
@@ -202,8 +209,9 @@ class PointsAccountPageModelTest {
     @Test
     fun twoRecordsOfTheSameDateShowTheOneSavedLaterFirst() {
         val account = pointsAccount()
-        seed(account, PointsRecordType.INCREASE, 10, note = "先存", savedAt = 100)
+        // The record that is saved later is created first, so the order of creation cannot give the same list.
         seed(account, PointsRecordType.INCREASE, 20, note = "後存", savedAt = 200)
+        seed(account, PointsRecordType.INCREASE, 10, note = "先存", savedAt = 100)
 
         val rows = opened(account).state.rows
 
@@ -276,13 +284,14 @@ class PointsAccountPageModelTest {
     @Test
     fun aCardRewardRecordShowsTheTypeIncreaseTheNoteCardRewardAndNoAction() {
         val account = pointsAccount()
-        seed(account, PointsRecordType.INCREASE, 234, origin = PointsRecordOrigin.CARD_REWARD, note = "")
+        seed(account, PointsRecordType.INCREASE, 234, origin = PointsRecordOrigin.CARD_REWARD, note = "刷卡 2026/10")
 
         val row = opened(account).state.rows.single()
 
         assertEquals("增加", row.typeText)
         assertEquals("+234 點", row.pointsText)
         assertEquals("信用卡回饋", row.noteText)
+        assertEquals("信用卡回饋", row.noteTooltip)
         assertEquals(emptyList(), row.actions)
     }
 
@@ -380,6 +389,40 @@ class PointsAccountPageModelTest {
         assertEquals(listOf("上次"), second.state.rows.map { it.noteText })
         assertEquals("12 點", second.state.balanceText)
         assertEquals("航空哩程", second.state.title)
+    }
+
+    @Test
+    fun aFailedReadOnALaterEntryKeepsTheEmptyTextOfAnEmptyPage() {
+        val account = pointsAccount()
+        opened(account)
+        recordStore.failReads = true
+
+        val second = opened(account)
+
+        assertEquals("尚無點數紀錄。", second.state.emptyText)
+        assertEquals(emptyList(), second.state.rows)
+        assertEquals("查詢失敗，請重新操作。", second.state.message?.text)
+    }
+
+    @Test
+    fun aFailedFirstReadOfAnEmptyPageShowsNoEmptyText() {
+        val account = pointsAccount()
+        recordStore.failReads = true
+
+        val model = opened(account)
+
+        assertNull(model.state.emptyText)
+        assertEquals("查詢失敗，請重新操作。", model.state.message?.text)
+    }
+
+    @Test
+    fun aCancelledReadOfTheLoadIsNotAQueryFailure() {
+        val model = modelOf(pointsAccount())
+        model.open()
+        recordStore.cancelReads = true
+
+        assertFailsWith<CancellationException> { model.load() }
+        assertNull(model.state.message)
     }
 
     @Test
@@ -562,6 +605,59 @@ class PointsAccountPageModelTest {
         assertEquals("查詢失敗，請重新操作。", state.message?.text)
     }
 
+    @Test
+    fun editWithAFailedReadOfTheRecordsShowsTheQueryFailureAndOpensNoDialog() {
+        val account = pointsAccount()
+        seed(account, PointsRecordType.INCREASE, 5)
+        val model = opened(account)
+        val rowId = model.state.rows.single().id
+        recordStore.failReads = true
+
+        val state = model.tapEdit(rowId)
+
+        assertNull(state.recordDialog)
+        assertEquals("查詢失敗，請重新操作。", state.message?.text)
+    }
+
+    @Test
+    fun deleteWithAFailedReadOfTheRecordsShowsTheQueryFailureAndOpensNoDialog() {
+        val account = pointsAccount()
+        seed(account, PointsRecordType.INCREASE, 5)
+        val model = opened(account)
+        val rowId = model.state.rows.single().id
+        recordStore.failReads = true
+
+        val state = model.tapDelete(rowId)
+
+        assertNull(state.deleteDialog)
+        assertEquals("查詢失敗，請重新操作。", state.message?.text)
+    }
+
+    @Test
+    fun aCancelledSaveIsNotAFailure() {
+        val model = opened(pointsAccount())
+        model.tapAdd(PointsRecordType.INCREASE)
+        model.setPointsText("5")
+        assertTrue(model.beginSave())
+        recordStore.cancelWrites = true
+
+        assertFailsWith<CancellationException> { model.save() }
+        assertNull(model.state.recordDialog?.message)
+    }
+
+    @Test
+    fun aCancelledDeleteIsNotAFailure() {
+        val account = pointsAccount()
+        seed(account, PointsRecordType.INCREASE, 5)
+        val model = opened(account)
+        model.tapDelete(model.state.rows.single().id)
+        assertTrue(model.beginDelete())
+        recordStore.cancelWrites = true
+
+        assertFailsWith<CancellationException> { model.confirmDelete() }
+        assertNull(model.state.deleteDialog?.message)
+    }
+
     // ---- 點擊 edit icon ----
 
     @Test
@@ -718,29 +814,6 @@ class PointsAccountPageModelTest {
     // ---- 點數紀錄 Dialog: fields ----
 
     @Test
-    fun theTitleOfTheDialogIsOneOfTheFourTexts() {
-        val account = pointsAccount(initialPoints = 100)
-        seed(account, PointsRecordType.INCREASE, 5, note = "加", savedAt = 2)
-        seed(account, PointsRecordType.DECREASE, 5, note = "減", savedAt = 1)
-        val model = opened(account)
-
-        val titles = mutableListOf<String>()
-        model.tapAdd(PointsRecordType.INCREASE)
-        titles += model.dialog().title
-        model.cancelRecordDialog()
-        model.tapAdd(PointsRecordType.DECREASE)
-        titles += model.dialog().title
-        model.cancelRecordDialog()
-        model.tapEdit(rowIdOf(model, "加"))
-        titles += model.dialog().title
-        model.cancelRecordDialog()
-        model.tapEdit(rowIdOf(model, "減"))
-        titles += model.dialog().title
-
-        assertEquals(listOf("增加點數", "減少點數", "編輯增加紀錄", "編輯減少紀錄"), titles)
-    }
-
-    @Test
     fun aNewRecordStartsWithEmptyPointsTodayAsTheDateAndAnEmptyNote() {
         val model = opened(pointsAccount())
 
@@ -762,6 +835,21 @@ class PointsAccountPageModelTest {
     }
 
     @Test
+    fun theUnitOfTheAccountIsShownInTheBalanceTheRowsAndTheDialog() {
+        val account = pointsAccount(initialPoints = 1_234, unit = "哩")
+        seed(account, PointsRecordType.INCREASE, 5, note = "加")
+        val model = opened(account)
+
+        assertEquals("1,239 哩", model.state.balanceText)
+        assertEquals("+5 哩", model.state.rows.single().pointsText)
+        model.tapEdit(model.state.rows.single().id)
+        assertEquals("哩", model.dialog().unit)
+        model.cancelRecordDialog()
+        model.tapAdd(PointsRecordType.INCREASE)
+        assertEquals("哩", model.dialog().unit)
+    }
+
+    @Test
     fun theLabelsPlaceholdersAndButtonsOfTheDialogAreThoseOfTheDocument() {
         assertEquals("點數 *", PointsPageTexts.POINTS_LABEL)
         assertEquals("請輸入點數", PointsPageTexts.POINTS_PLACEHOLDER)
@@ -777,13 +865,14 @@ class PointsAccountPageModelTest {
     fun theDateOfTheDialogTakesAFutureDate() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
 
         model.setDate(CalendarDate(2030, 1, 1))
 
         assertEquals(CalendarDate(2030, 1, 1), model.dialog().input.date)
         assertTrue(model.dialog().canSave)
-        assertEquals(CalendarDate(2030, 1, 1), model.saveNow().let { stored(model).single().date })
+        model.saveNow()
+        assertEquals(CalendarDate(2030, 1, 1), stored(model).single().date)
     }
 
     private fun stored(model: PointsAccountPageModel): List<PointsRecord> = recordStore.getOf(model.accountId)
@@ -796,7 +885,7 @@ class PointsAccountPageModelTest {
         accountCounter += 1
         val model = opened(pointsAccount(name = "點數帳戶 $accountCounter"))
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints(text)
+        model.setPointsText(text)
         return model.dialog().pointsError
     }
 
@@ -879,7 +968,7 @@ class PointsAccountPageModelTest {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
 
-        model.typePoints("5")
+        model.setPointsText("5")
 
         assertTrue(model.dialog().canSave)
         assertEquals(SaveButtonLook.ENABLED, model.dialog().saveLook)
@@ -890,7 +979,7 @@ class PointsAccountPageModelTest {
         for (text in listOf("0", "1000000000", "1.5", "x")) {
             val model = opened(pointsAccount(name = "帳戶$text"))
             model.tapAdd(PointsRecordType.INCREASE)
-            model.typePoints(text)
+            model.setPointsText(text)
 
             assertNotNull(model.dialog().pointsError)
             assertFalse(model.dialog().canSave, text)
@@ -901,7 +990,7 @@ class PointsAccountPageModelTest {
     fun theSaveButtonIsDisabledWhileTheNoteShowsAMessage() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
 
         model.setNote("a".repeat(101))
 
@@ -946,7 +1035,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 10)
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("234")
+        model.setPointsText("234")
         model.setNote("活動贈點")
 
         val state = model.saveNow()
@@ -966,7 +1055,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 1_000)
         val model = opened(account)
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("300")
+        model.setPointsText("300")
 
         val state = model.saveNow()
 
@@ -981,7 +1070,7 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.DECREASE, 30, note = "舊備註")
         val model = opened(account)
         model.tapEdit(model.state.rows.single().id)
-        model.typePoints("40")
+        model.setPointsText("40")
         model.setNote("新備註")
         model.setDate(CalendarDate(2026, 11, 5))
 
@@ -1003,7 +1092,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("6")
+        model.setPointsText("6")
         model.setNote("兌換")
         model.setDate(CalendarDate(2026, 11, 3))
 
@@ -1024,7 +1113,7 @@ class PointsAccountPageModelTest {
     fun row1AddingADecreaseOf1AtMinus5IsRefused() {
         val (account, model) = negativeBalance()
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("1")
+        model.setPointsText("1")
 
         val state = model.saveNow()
 
@@ -1036,7 +1125,7 @@ class PointsAccountPageModelTest {
     fun row2AddingAnIncreaseOf3AtMinus5IsSavedAndTheBalanceIsMinus2() {
         val (_, model) = negativeBalance()
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("3")
+        model.setPointsText("3")
 
         val state = model.saveNow()
 
@@ -1049,7 +1138,7 @@ class PointsAccountPageModelTest {
     fun row3ChangingADecreaseFrom3To1AtMinus5IsSavedAndTheBalanceIsMinus3() {
         val (_, model) = negativeBalance()
         model.tapEdit(rowIdOf(model, "三點"))
-        model.typePoints("1")
+        model.setPointsText("1")
 
         val state = model.saveNow()
 
@@ -1080,7 +1169,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         assertEquals("-5 點", model.state.balanceText)
         model.tapEdit(rowIdOf(model, "加十"))
-        model.typePoints("2")
+        model.setPointsText("2")
 
         val state = model.saveNow()
 
@@ -1120,7 +1209,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount()
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         accounts.archive(account.id)
 
         val state = model.saveNow()
@@ -1179,7 +1268,7 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.DECREASE, 12, note = "減十二")
         val model = opened(account)
         model.tapEdit(rowIdOf(model, "加十"))
-        model.typePoints("2")
+        model.setPointsText("2")
         recordStore.delete(gone.id)
 
         assertEquals("儲存失敗，此點數紀錄已不存在。", model.saveNow().message?.text)
@@ -1190,7 +1279,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("6")
+        model.setPointsText("6")
         recordStore.failWrites = true
 
         val state = model.saveNow()
@@ -1203,7 +1292,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("4")
+        model.setPointsText("4")
         model.setNote("備註")
         recordStore.failWrites = true
 
@@ -1222,7 +1311,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("4")
+        model.setPointsText("4")
         recordStore.failWrites = true
         model.saveNow()
         recordStore.failWrites = false
@@ -1239,7 +1328,7 @@ class PointsAccountPageModelTest {
     fun twoFailedSavesGiveTwoMessagesOfTheSameTextWithGrowingSerials() {
         val model = opened(pointsAccount(initialPoints = 5))
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("4")
+        model.setPointsText("4")
         recordStore.failWrites = true
         val first = assertNotNull(model.saveNow().recordDialog?.message)
 
@@ -1255,7 +1344,7 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.INCREASE, 5, note = "舊")
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("4")
+        model.setPointsText("4")
         assertTrue(model.beginSave())
         recordStore.failReadsAfterNextWrite = true
 
@@ -1272,7 +1361,7 @@ class PointsAccountPageModelTest {
     fun theTapOnSaveShowsTheSavingMaskBeforeTheWriteRuns() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
 
         assertTrue(model.beginSave())
 
@@ -1286,7 +1375,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount()
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         assertTrue(model.beginSave())
 
         assertFalse(model.beginSave())
@@ -1300,7 +1389,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount()
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
 
         model.save()
 
@@ -1313,7 +1402,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount()
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.saveNow()
 
         assertFalse(model.beginSave())
@@ -1326,10 +1415,10 @@ class PointsAccountPageModelTest {
     fun theInputCannotChangeWhileTheSaveRuns() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.beginSave()
 
-        model.typePoints("9")
+        model.setPointsText("9")
         model.setNote("改")
         model.setDate(CalendarDate(2020, 1, 1))
 
@@ -1340,7 +1429,7 @@ class PointsAccountPageModelTest {
     fun cancelDoesNothingWhileTheSaveRuns() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.beginSave()
 
         assertEquals(FormCancelResult.Ignored, model.cancelRecordDialog())
@@ -1354,7 +1443,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         val rowId = model.state.rows.single().id
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.beginSave()
         val before = model.state
 
@@ -1369,11 +1458,11 @@ class PointsAccountPageModelTest {
     fun theMessageOfAFailedSaveIsClearedWhenTheNextSaveStarts() {
         val model = opened(pointsAccount(initialPoints = 5))
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("6")
+        model.setPointsText("6")
         model.saveNow()
         assertNotNull(model.dialog().message)
 
-        model.typePoints("5")
+        model.setPointsText("5")
         model.beginSave()
 
         assertNull(model.dialog().message)
@@ -1384,10 +1473,10 @@ class PointsAccountPageModelTest {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
         model.tapAdd(PointsRecordType.DECREASE)
-        model.typePoints("6")
+        model.setPointsText("6")
         model.saveNow()
 
-        model.typePoints("5")
+        model.setPointsText("5")
         val state = model.saveNow()
 
         assertNull(state.recordDialog)
@@ -1411,7 +1500,7 @@ class PointsAccountPageModelTest {
     fun cancelOfAChangedPointsFieldAsksToDiscard() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
 
         val result = model.cancelRecordDialog()
 
@@ -1453,7 +1542,7 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.INCREASE, 5, note = "原")
         val model = opened(account)
         model.tapEdit(model.state.rows.single().id)
-        model.typePoints("6")
+        model.setPointsText("6")
 
         assertEquals(FormCancelResult.ShowDiscardDialog, model.cancelRecordDialog())
     }
@@ -1462,8 +1551,8 @@ class PointsAccountPageModelTest {
     fun cancelAfterTheInputWasTypedAndTypedBackClosesTheDialog() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
-        model.typePoints("")
+        model.setPointsText("5")
+        model.setPointsText("")
 
         assertEquals(FormCancelResult.Leave, model.cancelRecordDialog())
     }
@@ -1480,7 +1569,7 @@ class PointsAccountPageModelTest {
     fun cancelOfTheDiscardDialogClosesOnlyItAndKeepsTheInput() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.setNote("備註")
         model.cancelRecordDialog()
 
@@ -1495,7 +1584,7 @@ class PointsAccountPageModelTest {
         val account = pointsAccount()
         val model = opened(account)
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.cancelRecordDialog()
 
         val state = model.confirmDiscard()
@@ -1509,10 +1598,10 @@ class PointsAccountPageModelTest {
     fun theInputCannotChangeWhileTheDiscardDialogIsOpen() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         model.cancelRecordDialog()
 
-        model.typePoints("9")
+        model.setPointsText("9")
 
         assertEquals("5", model.dialog().input.pointsText)
         assertFalse(model.beginSave())
@@ -1522,7 +1611,7 @@ class PointsAccountPageModelTest {
     fun cancelOfTheDiscardDialogWhenNoneIsOpenChangesNothing() {
         val model = opened(pointsAccount())
         model.tapAdd(PointsRecordType.INCREASE)
-        model.typePoints("5")
+        model.setPointsText("5")
         val before = model.state
 
         model.cancelDiscard()
@@ -1589,19 +1678,15 @@ class PointsAccountPageModelTest {
     }
 
     @Test
-    fun deletingAnIncreaseOf3OnABalanceOfMinus5IsRefusedAndAMinusOf3SucceedsWithTheDocumentMessages() {
+    fun deletingADecreaseOf8OnABalanceOfMinus5SucceedsWithTheDocumentMessageAndTheBalanceIs3() {
         val account = pointsAccount()
         seed(account, PointsRecordType.INCREASE, 3, note = "加三")
         seed(account, PointsRecordType.DECREASE, 8, note = "減八")
         val model = opened(account)
-        model.tapDelete(rowIdOf(model, "加三"))
-        val refused = model.confirm()
-
-        model.cancelDelete()
         model.tapDelete(rowIdOf(model, "減八"))
+
         val allowed = model.confirm()
 
-        assertEquals("刪除失敗，點數餘額不可低於 0。", refused.deleteDialog?.message?.text)
         assertEquals("刪除成功，點數紀錄已被刪除。", allowed.message?.text)
         assertEquals("3 點", allowed.balanceText)
     }

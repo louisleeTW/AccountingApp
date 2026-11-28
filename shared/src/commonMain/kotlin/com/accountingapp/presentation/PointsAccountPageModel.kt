@@ -1,15 +1,10 @@
 package com.accountingapp.presentation
 
-import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
-import com.accountingapp.domain.money.AmountParse
-import com.accountingapp.domain.money.AmountProblem
-import com.accountingapp.domain.money.Currency
-import com.accountingapp.domain.money.parseAmount
 import com.accountingapp.domain.points.PointsBalance
 import com.accountingapp.domain.points.PointsFormat
 import com.accountingapp.domain.points.PointsRecord
@@ -296,14 +291,7 @@ class PointsAccountPageModel(
     /** The tap on `edit`: the dialog opens filled with the record, or the page reloads with the error. */
     fun tapEdit(recordId: String): PointsPageState {
         if (!acceptsTaps) return state
-        val account = readAccount() ?: return state
-        if (account.archived) return rejectArchived("編輯", account)
-        val record = when (val found = lookUp(recordId)) {
-            RecordLookup.Failed -> return state
-            RecordLookup.Gone -> return rejectGone("編輯")
-            is RecordLookup.Found -> found.record
-        }
-        if (record.origin != PointsRecordOrigin.MANUAL) return state
+        val (account, record) = manualRecordOfTap(recordId, "編輯") ?: return state
         openRecordDialog(
             recordId = record.id,
             type = record.type,
@@ -316,14 +304,7 @@ class PointsAccountPageModel(
     /** The tap on `delete`: the delete dialog opens, or the page reloads with the error. */
     fun tapDelete(recordId: String): PointsPageState {
         if (!acceptsTaps) return state
-        val account = readAccount() ?: return state
-        if (account.archived) return rejectArchived("刪除", account)
-        val record = when (val found = lookUp(recordId)) {
-            RecordLookup.Failed -> return state
-            RecordLookup.Gone -> return rejectGone("刪除")
-            is RecordLookup.Found -> found.record
-        }
-        if (record.origin != PointsRecordOrigin.MANUAL) return state
+        val (_, record) = manualRecordOfTap(recordId, "刪除") ?: return state
         state = state.copy(deleteDialog = PointsDeleteDialog(record.id, saving = false, message = null), message = null)
         return state
     }
@@ -404,17 +385,27 @@ class PointsAccountPageModel(
             }
             reload(if (dialog.isAdd) PointsPageTexts.ADD_SUCCESS else PointsPageTexts.SAVE_SUCCESS, isError = false)
         } catch (e: DomainException) {
-            when (e.error) {
-                DomainError.AccountArchived -> reload(PointsPageTexts.archived("儲存", currentName()), isError = true)
-                DomainError.PointsRecordNotFound -> reload(PointsPageTexts.recordGone("儲存"), isError = true)
-                DomainError.PointsBalanceBelowZero -> keepDialog(dialog, PointsPageTexts.SAVE_BELOW_ZERO)
-                else -> keepDialog(dialog, PointsPageTexts.SAVE_FAILED)
+            failedWrite(e, "儲存", belowZero = { keepDialog(dialog, PointsPageTexts.SAVE_BELOW_ZERO) }) {
+                keepDialog(dialog, PointsPageTexts.SAVE_FAILED)
             }
         } catch (e: Exception) {
             rethrowCancellation(e)
             keepDialog(dialog, PointsPageTexts.SAVE_FAILED)
         }
         return state
+    }
+
+    /**
+     * The four refusals of a write of the document, for the save and for the delete: the account is archived and the record is
+     * gone (both reload the page with the message of the action [verb]), the balance would be below 0, any other failure.
+     */
+    private inline fun failedWrite(e: DomainException, verb: String, belowZero: () -> Unit, other: () -> Unit) {
+        when (e.error) {
+            DomainError.AccountArchived -> reload(PointsPageTexts.archived(verb, currentName()), isError = true)
+            DomainError.PointsRecordNotFound -> reload(PointsPageTexts.recordGone(verb), isError = true)
+            DomainError.PointsBalanceBelowZero -> belowZero()
+            else -> other()
+        }
     }
 
     private fun keepDialog(dialog: PointsRecordDialogState, text: String): PointsPageState {
@@ -453,11 +444,8 @@ class PointsAccountPageModel(
             points.delete(accountId, dialog.recordId)
             reload(PointsPageTexts.DELETE_SUCCESS, isError = false)
         } catch (e: DomainException) {
-            when (e.error) {
-                DomainError.AccountArchived -> reload(PointsPageTexts.archived("刪除", currentName()), isError = true)
-                DomainError.PointsRecordNotFound -> reload(PointsPageTexts.recordGone("刪除"), isError = true)
-                DomainError.PointsBalanceBelowZero -> keepDeleteDialog(dialog, PointsPageTexts.DELETE_BELOW_ZERO)
-                else -> keepDeleteDialog(dialog, PointsPageTexts.DELETE_FAILED)
+            failedWrite(e, "刪除", belowZero = { keepDeleteDialog(dialog, PointsPageTexts.DELETE_BELOW_ZERO) }) {
+                keepDeleteDialog(dialog, PointsPageTexts.DELETE_FAILED)
             }
         } catch (e: Exception) {
             rethrowCancellation(e)
@@ -487,6 +475,27 @@ class PointsAccountPageModel(
             return null
         }
         return account
+    }
+
+    /**
+     * The account and the manual record of a tap on `edit` or `delete`, checked in the order of the document: the account read,
+     * the account is archived, the record is gone. Null when the tap ended in a message or a reload, or on a card reward record.
+     */
+    private fun manualRecordOfTap(recordId: String, verb: String): Pair<Account, PointsRecord>? {
+        val account = readAccount() ?: return null
+        if (account.archived) {
+            rejectArchived(verb, account)
+            return null
+        }
+        val record = when (val found = lookUp(recordId)) {
+            RecordLookup.Failed -> return null
+            RecordLookup.Gone -> {
+                rejectGone(verb)
+                return null
+            }
+            is RecordLookup.Found -> found.record
+        }
+        return if (record.origin == PointsRecordOrigin.MANUAL) account to record else null
     }
 
     /** The record of the account. A failed read shows the query failure and gives [RecordLookup.Failed]. */
@@ -574,7 +583,12 @@ class PointsAccountPageModel(
     }
 
     private fun queryFailed(base: PointsPageState): PointsPageState =
-        base.copy(loading = false, message = post(QUERY_FAILED_MESSAGE, isError = true))
+        base.copy(
+            loading = false,
+            // The last successful read decides the empty text, as it decides the rows that stay.
+            emptyText = memory.contents[accountId]?.emptyText,
+            message = post(QUERY_FAILED_MESSAGE, isError = true),
+        )
 
     private fun contentOf(account: Account): PointsPageContent {
         val unit = account.pointsUnit.orEmpty()
@@ -643,10 +657,9 @@ private sealed class ParsedRecordPoints {
 
 /** From 1 to 999,999,999 whole points; commas are ignored; a decimal part or other text is not an integer. */
 private fun parseRecordPoints(text: String): ParsedRecordPoints =
-    when (val parsed = parseAmount(text, Currency.TWD, 1, Amounts.MAX_INPUT)) {
-        AmountParse.Blank -> ParsedRecordPoints.Blank
-        is AmountParse.Value -> ParsedRecordPoints.Value(parsed.minor)
-        is AmountParse.Invalid -> ParsedRecordPoints.Error(
-            if (parsed.problem == AmountProblem.OutOfRange) PointsPageTexts.POINTS_OUT_OF_RANGE else PointsPageTexts.POINTS_NOT_INTEGER,
-        )
+    when (val parsed = parseWholePoints(text, 1)) {
+        WholePointsParse.Blank -> ParsedRecordPoints.Blank
+        is WholePointsParse.Value -> ParsedRecordPoints.Value(parsed.points)
+        WholePointsParse.OutOfRange -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_OUT_OF_RANGE)
+        WholePointsParse.NotInteger -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_NOT_INTEGER)
     }
