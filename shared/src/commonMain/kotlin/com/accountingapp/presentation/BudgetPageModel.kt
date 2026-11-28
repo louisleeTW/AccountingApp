@@ -371,7 +371,7 @@ class BudgetPageModel(
     private fun item(row: BudgetRow) = BudgetRowItem(
         id = row.targetId,
         name = row.name,
-        budgetText = row.budget?.let(::grouped) ?: "不設限",
+        budgetText = row.budget?.let(::grouped) ?: BudgetTexts.UNLIMITED,
         usedText = grouped(row.used),
         remainingText = when {
             row.remaining == null -> "-"

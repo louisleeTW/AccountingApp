@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -17,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -40,6 +40,7 @@ import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
+import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -257,6 +258,49 @@ class BudgetStage4ScreenTest {
     }
 }
 
+/** The id of the fixed expense category [name] (手續費 or 對帳調整). */
+private fun CategoryService.fixedId(name: String): String = list(CategoryType.EXPENSE).first { it.fixed && it.name == name }.id
+
+/**
+ * The second calculation example of 預算管理.md written into the services: 現金 and 銀行 with the budgets 5,000 and 10,000, 餐飲 8,000, 手續費 100,
+ * 對帳調整 1,000, and the records of the example (used 55, 2,115, 2,115, 15, 40). [day] gives the date of a record from its day of the month.
+ * One list of amounts for the in-memory world and for the real database of the redraw test.
+ */
+private fun seedSecondExample(
+    accounts: AccountService,
+    cards: CardService,
+    categories: CategoryService,
+    budgets: BudgetService,
+    transactions: TransactionService,
+    month: YearMonth,
+    day: (Int) -> CalendarDate,
+    food: Category,
+) {
+    val cash = accounts.create("現金", AccountType.CASH, 0)
+    val bank = accounts.create("銀行", AccountType.CURRENT, 0)
+    val yushan = cards.create(CardDraft("玉山", bank.id))
+    val fee = categories.fixedId("手續費")
+    val adjustment = categories.fixedId("對帳調整")
+    budgets.setAmount(BudgetTarget.account(cash.id), month, 5_000)
+    budgets.setAmount(BudgetTarget.account(bank.id), month, 10_000)
+    budgets.setAmount(BudgetTarget.category(food.id), month, 8_000)
+    budgets.setAmount(BudgetTarget.category(fee), month, 100)
+    budgets.setAmount(BudgetTarget.category(adjustment), month, 1_000)
+    transactions.add(TransactionDraft(TransactionType.TRANSFER, day(5), 2_000, cash.id, toAccountId = bank.id, fee = 15))
+    transactions.add(TransactionDraft(TransactionType.EXPENSE, day(8), 1_800, bank.id, categoryId = food.id, cardId = yushan.id))
+    transactions.add(
+        TransactionDraft(
+            TransactionType.EXPENSE, day(12), 1_000, bank.id, categoryId = food.id, cardId = yushan.id,
+            consumptionCurrency = Currency.USD, rate = ExchangeRate.parse("31.5"), twdAmount = 315,
+        ),
+    )
+    transactions.add(TransactionDraft(TransactionType.EXPENSE, day(30), 40, cash.id, categoryId = adjustment))
+}
+
+private fun ComposeTestRule.count(text: String) = onAllNodes(hasText(text)).fetchSemanticsNodes().size
+
+private fun ComposeTestRule.fieldText(): String = onAllNodes(hasSetTextAction()).fetchSemanticsNodes().single().config[SemanticsProperties.EditableText].text
+
 /** In-memory services of the budget page, and the second calculation example of 預算管理.md (2026/11) written into them. */
 internal class BudgetWorld {
     private val accountStore = InMemoryAccountRepository()
@@ -277,33 +321,17 @@ internal class BudgetWorld {
         categories.ensureFixedCategories()
     }
 
-    fun fixedId(name: String): String = categories.list(CategoryType.EXPENSE).first { it.fixed && it.name == name }.id
+    fun fixedId(name: String): String = categories.fixedId(name)
 
     fun accountId(name: String): String = accountStore.getAll().first { it.name == name }.id
 
     fun model(today: CalendarDate = CalendarDate(2026, 11, 21)) = BudgetPageModel(budgets, today = { today })
 
-    /** 現金 and 銀行 with the budgets 5,000 and 10,000, 餐飲 8,000, 手續費 100, 對帳調整 1,000, and the records of the example (used 55, 2,115, 2,115, 15, 40). */
-    fun secondExample() {
-        val food = categories.add(CategoryType.EXPENSE, "餐飲")
-        val cash = accounts.create("現金", AccountType.CASH, 0)
-        val bank = accounts.create("銀行", AccountType.CURRENT, 0)
-        val yushan = cards.create(CardDraft("玉山", bank.id))
-        budgets.setAmount(BudgetTarget.account(cash.id), november, 5_000)
-        budgets.setAmount(BudgetTarget.account(bank.id), november, 10_000)
-        budgets.setAmount(BudgetTarget.category(food.id), november, 8_000)
-        budgets.setAmount(BudgetTarget.category(fixedId("手續費")), november, 100)
-        budgets.setAmount(BudgetTarget.category(fixedId("對帳調整")), november, 1_000)
-        transactions.add(TransactionDraft(TransactionType.TRANSFER, CalendarDate(2026, 11, 5), 2_000, cash.id, toAccountId = bank.id, fee = 15))
-        transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 8), 1_800, bank.id, categoryId = food.id, cardId = yushan.id))
-        transactions.add(
-            TransactionDraft(
-                TransactionType.EXPENSE, CalendarDate(2026, 11, 12), 1_000, bank.id, categoryId = food.id, cardId = yushan.id,
-                consumptionCurrency = Currency.USD, rate = ExchangeRate.parse("31.5"), twdAmount = 315,
-            ),
-        )
-        transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 30), 40, cash.id, categoryId = fixedId("對帳調整")))
-    }
+    /** The second example of 預算管理.md in 2026/11 (see [seedSecondExample]); the dates are the days 5, 8, 12, and 30. */
+    fun secondExample() = seedSecondExample(
+        accounts, cards, categories, budgets, transactions, november, { day -> CalendarDate(2026, 11, day) },
+        food = categories.add(CategoryType.EXPENSE, "餐飲"),
+    )
 }
 
 /** The page as the Compose runtime draws it, from the state of the real [BudgetPageModel] (frames 255:2, 255:178, 255:350, 255:554). */
@@ -336,6 +364,12 @@ class BudgetStage4ContentTest {
 
     /** Draws the content for [state] and [dialogState]: the callbacks do what the screen does with the model, without a thread. */
     private fun draw(dark: Boolean) {
+        // What the screen does after a save: the dialog state, the page state of the save, and the page state of the load that follows.
+        fun finishSave() {
+            dialogState = model.dialogState
+            state = model.state
+            state = model.load()
+        }
         compose.setContent {
             AccountingAppTheme(dark = dark) {
                 BudgetPageContent(
@@ -347,8 +381,8 @@ class BudgetStage4ContentTest {
                     onTapCategory = { taps += "category:$it"; model.tapCategory(it); dialogState = model.dialogState },
                     onEdit = { dialogState = model.editAmount(it) },
                     onCancel = { taps += "cancel"; model.cancelDialog(); dialogState = null },
-                    onSave = { dialog, text -> taps += "save"; model.beginSave(); dialogState = model.dialogState; model.saveAmount(dialog, text); dialogState = model.dialogState; state = model.state; state = model.load() },
-                    onUnlimited = { dialog -> taps += "unlimited"; model.beginSave(); dialogState = model.dialogState; model.saveUnlimited(dialog); dialogState = model.dialogState; state = model.state; state = model.load() },
+                    onSave = { dialog, text -> taps += "save"; model.beginSave(); dialogState = model.dialogState; model.saveAmount(dialog, text); finishSave() },
+                    onUnlimited = { dialog -> taps += "unlimited"; model.beginSave(); dialogState = model.dialogState; model.saveUnlimited(dialog); finishSave() },
                 )
             }
         }
@@ -365,8 +399,6 @@ class BudgetStage4ContentTest {
             .map { it.config[SemanticsProperties.Text].joinToString("") { part -> part.text } }
     }
 
-    private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
-
     private fun textColors(text: String): List<Color> {
         val nodes = compose.onAllNodes(hasText(text), useUnmergedTree = true)
         return (0 until nodes.fetchSemanticsNodes().size).map { index ->
@@ -378,27 +410,22 @@ class BudgetStage4ContentTest {
 
     private fun cardBounds(name: String) = compose.onAllNodes(hasClickAction() and hasText(name)).fetchSemanticsNodes().first().boundsInRoot
 
-    private fun field(): SemanticsNode = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().single()
-
-    private fun fieldText(): String = field().config[SemanticsProperties.EditableText].text
-
     // ---- frame 255:2 `stage-4 預算 手續費、刷卡與對帳調整計入` ----
 
+    // Reading order of the page: the cards of a table in the order of the document (預算管理-預算.md 分類預算: the fixed categories first), which differs from the order that the frame draws.
     private val firstFrameTexts = listOf(
         "預算", "2026/11", "帳戶預算",
         "現金", "預算", "已用金額", "剩餘金額", "5,000", "55", "4,945",
         "銀行", "預算", "已用金額", "剩餘金額", "10,000", "2,115", "7,885",
         "分類預算",
-        "餐飲", "預算", "已用金額", "剩餘金額", "8,000", "2,115", "5,885",
         "手續費", "預算", "已用金額", "剩餘金額", "100", "15", "85",
         "對帳調整", "預算", "已用金額", "剩餘金額", "1,000", "40", "960",
+        "餐飲", "預算", "已用金額", "剩餘金額", "8,000", "2,115", "5,885",
     )
 
     private fun assertFrameTexts(expected: List<String>) {
-        // Each card draws its name first and then the labels and the values in two rows: sort inside a card by label row, so the check holds the texts, not pixel rows.
-        val actual = pageTexts()
-        assertEquals(expected.sorted(), actual.sorted(), "the texts of the page")
-        assertEquals(expected.first(), actual.first(), "the bar title comes first")
+        // The lists of the frames are in reading order: a card draws its name, the three labels, and then the three values under them. A value under another label fails.
+        assertEquals(expected, pageTexts(), "the texts of the page in reading order")
     }
 
     @Test
@@ -423,7 +450,7 @@ class BudgetStage4ContentTest {
     fun noCardOfTheFirstFrameShowsNoLimitAndEachOfTheFiveCardsIs137High() {
         show { world.secondExample() }
 
-        assertEquals(0, count("不設限"))
+        assertEquals(0, compose.count("不設限"))
         listOf("現金", "銀行", "餐飲", "手續費", "對帳調整").forEach { assertEquals(137f, cardBounds(it).height, "card $it (frames 255:108 to 255:164)") }
     }
 
@@ -452,9 +479,9 @@ class BudgetStage4ContentTest {
         "現金", "預算", "已用金額", "剩餘金額", "5,000", "55", "4,945",
         "銀行", "預算", "已用金額", "剩餘金額", "10,000", "2,115", "7,885",
         "分類預算",
-        "餐飲", "預算", "已用金額", "剩餘金額", "8,000", "2,115", "5,885",
         "手續費", "預算", "已用金額", "剩餘金額", "不設限", "15", "-",
         "對帳調整", "預算", "已用金額", "剩餘金額", "不設限", "40", "-",
+        "餐飲", "預算", "已用金額", "剩餘金額", "8,000", "2,115", "5,885",
     )
 
     @Test
@@ -496,21 +523,21 @@ class BudgetStage4ContentTest {
         state = model.nextMonth()
         compose.waitForIdle()
 
-        assertEquals(2, count("載入中"), "one loading card for each table")
-        assertEquals(0, count("現金") + count("銀行") + count("餐飲") + count("手續費"), "no row while it loads")
-        assertEquals(1, count("帳戶預算"))
-        assertEquals(1, count("分類預算"))
-        assertEquals(1, count("2026/12"), "the switcher shows the month that loads")
+        assertEquals(2, compose.count("載入中"), "one loading card for each table")
+        assertEquals(0, compose.count("現金") + compose.count("銀行") + compose.count("餐飲") + compose.count("手續費"), "no row while it loads")
+        assertEquals(1, compose.count("帳戶預算"))
+        assertEquals(1, compose.count("分類預算"))
+        assertEquals(1, compose.count("2026/12"), "the switcher shows the month that loads")
     }
 
     @Test
     fun anEmptyAccountTableDrawsNoDataAndTheCategoryTableKeepsItsRows() {
         show()
 
-        assertEquals(1, count("查無資料"), "the accounts table only")
+        assertEquals(1, compose.count("查無資料"), "the accounts table only")
         assertEquals(1, compose.onAllNodes(hasClickAction() and hasText("手續費")).fetchSemanticsNodes().size, "the fixed category rows are there with no account")
         assertEquals(1, compose.onAllNodes(hasClickAction() and hasText("對帳調整")).fetchSemanticsNodes().size)
-        assertEquals(0, count("載入中"))
+        assertEquals(0, compose.count("載入中"))
     }
 
     @Test
@@ -519,8 +546,8 @@ class BudgetStage4ContentTest {
         model = world.model()
         draw(dark = false)
 
-        assertEquals(2, count("查無資料"))
-        assertEquals(0, count("載入中"))
+        assertEquals(2, compose.count("查無資料"))
+        assertEquals(0, compose.count("載入中"))
     }
 
     @Test
@@ -564,7 +591,7 @@ class BudgetStage4ContentTest {
         listOf("設定預算", "手續費（2026/11）", "預算金額", "此變更也會套用到之後沒有自己金額的月份", "不設限", "取消", "儲存").forEach {
             assertTrue(dialogTexts.any { text -> text == it }, "the dialog of frame 255:350 draws [$it]; texts: $dialogTexts")
         }
-        assertEquals("100", fieldText(), "the amount in effect (frame 255:350 draws 100)")
+        assertEquals("100", compose.fieldText(), "the amount in effect (frame 255:350 draws 100)")
     }
 
     @Test
@@ -574,7 +601,7 @@ class BudgetStage4ContentTest {
         openDialogOf("對帳調整")
 
         assertTrue(dialogTexts.any { it == "對帳調整（2026/11）" }, "the subject line of frame 255:554; texts: $dialogTexts")
-        assertEquals("1,000", fieldText(), "frame 255:554 draws the amount 1,000 with its separator")
+        assertEquals("1,000", compose.fieldText(), "frame 255:554 draws the amount 1,000 with its separator")
         assertEquals("1000", dialogState!!.text, "the text of the model stays digits")
     }
 
@@ -587,7 +614,7 @@ class BudgetStage4ContentTest {
         listOf("設定預算", "對帳調整（2026/11）", "預算金額", "此變更也會套用到之後沒有自己金額的月份", "不設限", "取消", "儲存").forEach {
             assertTrue(dialogTexts.any { text -> text == it }, "[$it] in the dark dialog")
         }
-        assertEquals("1,000", fieldText())
+        assertEquals("1,000", compose.fieldText())
     }
 
     @Test
@@ -596,7 +623,7 @@ class BudgetStage4ContentTest {
 
         openDialogOf("手續費")
 
-        assertEquals("-", fieldText(), "the empty value of a row with no budget is displayed as a dash")
+        assertEquals("-", compose.fieldText(), "the empty value of a row with no budget is displayed as a dash")
         assertEquals("", dialogState!!.text, "the dash is not text")
         assertEquals(1, compose.onAllNodes(hasText("儲存") and !isEnabled()).fetchSemanticsNodes().size, "儲存 is off")
     }
@@ -606,21 +633,21 @@ class BudgetStage4ContentTest {
         show { world.secondExample() }
         openDialogOf("手續費")
         val message = "預算金額須為 1 至 999,999,999 的整數。"
-        assertEquals(0, count(message), "no message at open")
+        assertEquals(0, compose.count(message), "no message at open")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("0")
         compose.waitForIdle()
-        assertEquals(1, count(message), "0 is out of range")
+        assertEquals(1, compose.count(message), "0 is out of range")
         assertEquals(1, compose.onAllNodes(hasText("儲存") and !isEnabled()).fetchSemanticsNodes().size, "儲存 is off with the message")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("1000000000")
         compose.waitForIdle()
-        assertEquals(1, count(message), "1,000,000,000 is out of range")
+        assertEquals(1, compose.count(message), "1,000,000,000 is out of range")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("250")
         compose.waitForIdle()
-        assertEquals(0, count(message), "a valid amount takes the message away")
-        assertEquals("250", fieldText())
+        assertEquals(0, compose.count(message), "a valid amount takes the message away")
+        assertEquals("250", compose.fieldText())
         assertEquals(0, compose.onAllNodes(hasText("儲存") and !isEnabled()).fetchSemanticsNodes().size, "儲存 is on")
     }
 
@@ -632,7 +659,7 @@ class BudgetStage4ContentTest {
         compose.onNode(hasSetTextAction()).performTextReplacement("1234567")
         compose.waitForIdle()
 
-        assertEquals("1,234,567", fieldText())
+        assertEquals("1,234,567", compose.fieldText())
         assertEquals("1234567", dialogState!!.text)
     }
 
@@ -640,13 +667,13 @@ class BudgetStage4ContentTest {
     fun whileTheSaveRunsTheDialogDrawsTheSavingMaskWithItsLabelAndUnlimitedAndCancelAreOffAndSaveTakesNoTap() {
         show { world.secondExample() }
         openDialogOf("手續費")
-        assertEquals(0, count("儲存中"), "no mask before the save")
+        assertEquals(0, compose.count("儲存中"), "no mask before the save")
 
         assertTrue(model.beginSave())
         dialogState = model.dialogState
         compose.waitForIdle()
 
-        assertEquals(1, count("儲存中"), "the saving mask shows its label")
+        assertEquals(1, compose.count("儲存中"), "the saving mask shows its label")
         listOf("不設限", "取消").forEach {
             assertEquals(0, compose.onAllNodes(hasText(it) and hasClickAction() and isEnabled()).fetchSemanticsNodes().size, "$it is off while saving")
         }
@@ -664,15 +691,15 @@ class BudgetStage4ContentTest {
         compose.waitForIdle()
 
         assertEquals(null, dialogState, "the dialog closes after the save")
-        assertEquals(1, count("250"), "the row of 手續費 shows the new budget")
-        assertEquals(1, count("235"), "and the remaining 250 - 15")
+        assertEquals(1, compose.count("250"), "the row of 手續費 shows the new budget")
+        assertEquals(1, compose.count("235"), "and the remaining 250 - 15")
 
         openDialogOf("手續費")
         compose.onAllNodes(hasClickAction() and hasText("不設限")).onLast().performClick()
         compose.waitForIdle()
 
         assertEquals(null, dialogState)
-        assertEquals(1, count("不設限"), "the row of 手續費 shows no limit")
+        assertEquals(1, compose.count("不設限"), "the row of 手續費 shows no limit")
 
         openDialogOf("手續費")
         compose.onAllNodes(hasClickAction() and hasText("取消")).onLast().performClick()
@@ -726,31 +753,12 @@ class BudgetScreenRedrawTest {
     private val month = "%d/%02d".format(today.year, today.month)
     private val messages = mutableListOf<Pair<String, Boolean>>()
 
-    /** The second example of 預算管理.md in the month of today: 現金 55 of 5,000, 銀行 2,115 of 10,000, 手續費 15 of 100, 對帳調整 40 of 1,000. */
-    private fun seedSecondExample() = runBlocking {
+    /** The second example of 預算管理.md in the month of today, every record on the first day of it. */
+    private fun seedTheExample() = runBlocking {
         app.db { s ->
-            val ym = YearMonth(today.year, today.month)
             val first = CalendarDate(today.year, today.month, 1)
-            val cash = s.accounts.create("現金", AccountType.CASH, 0)
-            val bank = s.accounts.create("銀行", AccountType.CURRENT, 0)
-            val yushan = s.cards.create(CardDraft("玉山", bank.id))
             val food = s.categories.list(CategoryType.EXPENSE).first { it.name == "餐飲" }
-            val fee = s.categories.list(CategoryType.EXPENSE).first { it.fixed && it.name == "手續費" }
-            val adjustment = s.categories.list(CategoryType.EXPENSE).first { it.fixed && it.name == "對帳調整" }
-            s.budgets.setAmount(BudgetTarget.account(cash.id), ym, 5_000)
-            s.budgets.setAmount(BudgetTarget.account(bank.id), ym, 10_000)
-            s.budgets.setAmount(BudgetTarget.category(food.id), ym, 8_000)
-            s.budgets.setAmount(BudgetTarget.category(fee.id), ym, 100)
-            s.budgets.setAmount(BudgetTarget.category(adjustment.id), ym, 1_000)
-            s.transactions.add(TransactionDraft(TransactionType.TRANSFER, first, 2_000, cash.id, toAccountId = bank.id, fee = 15))
-            s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, 1_800, bank.id, categoryId = food.id, cardId = yushan.id))
-            s.transactions.add(
-                TransactionDraft(
-                    TransactionType.EXPENSE, first, 1_000, bank.id, categoryId = food.id, cardId = yushan.id,
-                    consumptionCurrency = Currency.USD, rate = ExchangeRate.parse("31.5"), twdAmount = 315,
-                ),
-            )
-            s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, 40, cash.id, categoryId = adjustment.id))
+            seedSecondExample(s.accounts, s.cards, s.categories, s.budgets, s.transactions, YearMonth(today.year, today.month), { first }, food)
         }
     }
 
@@ -764,17 +772,17 @@ class BudgetScreenRedrawTest {
 
     private fun shows(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+    /** The texts of a merged card in composition order: the name, then each label with the value under it. */
+    private fun cardOf(name: String, budget: String, used: String, remaining: String) =
+        listOf(name, "預算", budget, "已用金額", used, "剩餘金額", remaining)
 
     private fun cardTexts(name: String): List<String> =
         compose.onAllNodes(hasClickAction() and hasText(name)).fetchSemanticsNodes().first().config[SemanticsProperties.Text].map { it.text }
 
-    private fun fieldText() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().single().config[SemanticsProperties.EditableText].text
-
     private fun saveEnabled() = compose.onAllNodes(hasClickAction() and hasText("儲存") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
 
     private fun openScreen() {
-        seedSecondExample()
+        seedTheExample()
         compose.setContent { AccountingAppTheme(dark = false) { BudgetScreen(app, 0) { text, error -> messages += text to error } } }
         waitUntil("the rows are drawn") { shows("現金") && !shows("載入中") }
     }
@@ -791,11 +799,11 @@ class BudgetScreenRedrawTest {
     fun theRowsOfTheScreenShowTheSecondExampleOfTheDocument() {
         openScreen()
 
-        assertEquals(listOf("手續費", "預算", "已用金額", "剩餘金額", "100", "15", "85").sorted(), cardTexts("手續費").sorted())
-        assertEquals(listOf("對帳調整", "預算", "已用金額", "剩餘金額", "1,000", "40", "960").sorted(), cardTexts("對帳調整").sorted())
-        assertEquals(listOf("現金", "預算", "已用金額", "剩餘金額", "5,000", "55", "4,945").sorted(), cardTexts("現金").sorted())
-        assertEquals(listOf("銀行", "預算", "已用金額", "剩餘金額", "10,000", "2,115", "7,885").sorted(), cardTexts("銀行").sorted())
-        assertEquals(1, count(month), "the switcher shows the month of today")
+        assertEquals(cardOf("手續費", "100", "15", "85"), cardTexts("手續費"))
+        assertEquals(cardOf("對帳調整", "1,000", "40", "960"), cardTexts("對帳調整"))
+        assertEquals(cardOf("現金", "5,000", "55", "4,945"), cardTexts("現金"))
+        assertEquals(cardOf("銀行", "10,000", "2,115", "7,885"), cardTexts("銀行"))
+        assertEquals(1, compose.count(month), "the switcher shows the month of today")
     }
 
     @Test
@@ -804,13 +812,13 @@ class BudgetScreenRedrawTest {
 
         tapCard("手續費")
         assertTrue(shows("手續費（$month）"), "the dialog names the row and the month")
-        assertEquals("100", fieldText())
+        assertEquals("100", compose.fieldText())
         compose.onAllNodes(hasClickAction() and hasText("取消")).onLast().performClick()
         waitForTheDialogToClose()
 
         tapCard("對帳調整")
         assertTrue(shows("對帳調整（$month）"))
-        assertEquals("1,000", fieldText())
+        assertEquals("1,000", compose.fieldText())
         compose.onAllNodes(hasClickAction() and hasText("取消")).onLast().performClick()
         waitForTheDialogToClose()
         assertEquals(emptyList(), messages, "a cancel shows no message")
@@ -825,25 +833,25 @@ class BudgetScreenRedrawTest {
 
         compose.onNode(hasSetTextAction()).performTextReplacement("0")
         compose.waitForIdle()
-        assertEquals("0", fieldText(), "the field draws the typed text")
-        assertEquals(1, count(message), "the message of the field draws")
+        assertEquals("0", compose.fieldText(), "the field draws the typed text")
+        assertEquals(1, compose.count(message), "the message of the field draws")
         assertFalse(saveEnabled(), "儲存 is off")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("")
         compose.waitForIdle()
-        assertEquals(0, count(message), "an empty field has no message")
+        assertEquals(0, compose.count(message), "an empty field has no message")
         assertFalse(saveEnabled(), "儲存 is off for an empty amount")
 
         compose.onNode(hasSetTextAction()).performTextReplacement("250")
         compose.waitForIdle()
-        assertEquals("250", fieldText())
-        assertEquals(0, count(message))
+        assertEquals("250", compose.fieldText())
+        assertEquals(0, compose.count(message))
         assertTrue(saveEnabled(), "儲存 is on again")
 
         compose.onAllNodes(hasClickAction() and hasText("儲存")).onLast().performClick()
         waitForTheDialogToClose()
 
-        assertEquals(listOf("手續費", "預算", "已用金額", "剩餘金額", "250", "15", "235").sorted(), cardTexts("手續費").sorted(), "the row draws the new budget and remaining amount")
+        assertEquals(cardOf("手續費", "250", "15", "235"), cardTexts("手續費"), "the row draws the new budget and remaining amount")
         assertEquals(listOf("設定成功，此對象(手續費)的預算已更新。" to false), messages)
     }
 
@@ -854,15 +862,15 @@ class BudgetScreenRedrawTest {
         compose.onAllNodes(hasClickAction() and hasText("不設限")).onLast().performClick()
         waitForTheDialogToClose()
 
-        assertEquals(listOf("手續費", "預算", "已用金額", "剩餘金額", "不設限", "15", "-").sorted(), cardTexts("手續費").sorted())
+        assertEquals(cardOf("手續費", "不設限", "15", "-"), cardTexts("手續費"))
 
         tapCard("手續費")
-        assertEquals("-", fieldText(), "the dialog of a row with no budget draws the dash")
+        assertEquals("-", compose.fieldText(), "the dialog of a row with no budget draws the dash")
         compose.onNode(hasSetTextAction()).performTextReplacement("300")
         compose.onAllNodes(hasClickAction() and hasText("儲存")).onLast().performClick()
         waitForTheDialogToClose()
 
-        assertEquals(listOf("手續費", "預算", "已用金額", "剩餘金額", "300", "15", "285").sorted(), cardTexts("手續費").sorted())
+        assertEquals(cardOf("手續費", "300", "15", "285"), cardTexts("手續費"))
         assertEquals(List(2) { "設定成功，此對象(手續費)的預算已更新。" to false }, messages, "the same text shows again on a second action")
     }
 }
