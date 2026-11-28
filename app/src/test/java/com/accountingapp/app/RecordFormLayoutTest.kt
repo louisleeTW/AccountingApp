@@ -1,7 +1,6 @@
 package com.accountingapp.app
 
 import com.accountingapp.domain.CalendarDate
-import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRuleDraft
 import com.accountingapp.domain.transaction.TransactionType
@@ -47,7 +46,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
     @Test
     fun withoutAnAccountOrACategoryTheHintsAndTheirLinksShowWhole() {
-        seed { s -> s.categories.list(CategoryType.EXPENSE).forEach { s.categories.disable(it.id) } }
+        seedWithoutEnabledExpenseCategories()
         openAddForm()
 
         check("no options", Allowed(wraps = messages), tight + setOf("前往新增帳戶", "前往新增分類"))

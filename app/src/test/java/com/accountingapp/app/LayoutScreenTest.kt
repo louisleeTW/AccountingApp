@@ -24,6 +24,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.data.AccountingServices
+import com.accountingapp.data.SqlDelightCategoryRepository
+import com.accountingapp.data.openAccountingDatabase
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountType
@@ -71,6 +73,17 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
 
     /** Writes the data of the test with the services of the app, before the app shows. */
     protected fun seed(block: (AccountingServices) -> Unit) = runBlocking { app.db(block) }
+
+    /**
+     * Leaves no enabled expense category, for the screens that show the hint 尚無可用分類. The app always has the fixed categories
+     * 手續費 and 對帳調整, and no service can disable them (stage 4), so a second handle of the same database file turns them
+     * into ordinary disabled categories after the app opened it; the screen then reads the same state as an app with no category.
+     */
+    protected fun seedWithoutEnabledExpenseCategories() {
+        seed { s -> s.categories.list(CategoryType.EXPENSE).filterNot { it.fixed }.forEach { s.categories.disable(it.id) } }
+        val categories = SqlDelightCategoryRepository(openAccountingDatabase(ApplicationProvider.getApplicationContext<Application>()))
+        categories.getAll().filter { it.fixed && it.type == CategoryType.EXPENSE }.forEach { categories.save(it.copy(enabled = false, fixed = false)) }
+    }
 
     /** Shows the app. The home page is the first page. */
     protected fun open() {
@@ -392,8 +405,9 @@ fun seedLongest(s: AccountingServices, today: CalendarDate): LongestSeeded {
     )
     s.accounts.archive(s.accounts.create(Longest.ACCOUNT_ARCHIVED, AccountType.CURRENT, Longest.MAX_TWD).id)
 
-    // The default categories go to the end of the lists (a disabled category is after the enabled ones).
-    (s.categories.list(CategoryType.EXPENSE) + s.categories.list(CategoryType.INCOME)).forEach { s.categories.disable(it.id) }
+    // The default categories go to the end of the lists (a disabled category is after the enabled ones). A fixed category (手續費,
+    // 信用卡回饋, 對帳調整) can never be disabled (stage 4), so it stays enabled and heads its list.
+    (s.categories.list(CategoryType.EXPENSE) + s.categories.list(CategoryType.INCOME)).filterNot { it.fixed }.forEach { s.categories.disable(it.id) }
     val expense = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE).id
     val expense2 = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE_2).id
     val income = s.categories.add(CategoryType.INCOME, Longest.INCOME).id
