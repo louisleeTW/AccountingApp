@@ -139,7 +139,7 @@ class EveryNDaysTest {
     }
 
     @Test
-    fun theChecksOfTheAmountAndTheAccountComeBeforeTheCheckOfN() {
+    fun theCheckOfTheAmountComesBeforeTheCheckOfN() {
         val draft = expenseEvery(1, date(2027, 3, 1)).copy(amount = 0)
 
         assertEquals(DomainError.AmountOutOfRange, errorOf { f.recurring.create(draft, f.today) })
@@ -208,6 +208,52 @@ class EveryNDaysTest {
             f.recordDates().filter { it > date(2027, 3, 5) },
         )
         assertEquals(date(2027, 3, 5), f.recurring.get(rule.id)!!.anchorDate)
+    }
+
+    @Test
+    fun aChangeOfNOnALaterDaySkipsTheDueDatesOfTheNewCycleThatLieBeforeTodayAndMakesNoBackDatedRecord() {
+        f.today = date(2027, 1, 4)
+        val rule = f.recurring.create(expenseEvery(30, date(2027, 1, 4)), f.today).rule
+        catchUp(date(2027, 3, 5))
+        assertEquals(date(2027, 3, 5), f.recurring.get(rule.id)!!.lastProcessedDue)
+
+        // The old cycle gives 2027/04/04 next, which is not before today; the new cycle gives 2027/03/15, which is.
+        f.recurring.update(rule.id, expenseEvery(10, date(2027, 1, 4)), date(2027, 3, 20))
+        catchUp(date(2027, 3, 20))
+
+        assertEquals(date(2027, 3, 15), f.recurring.get(rule.id)!!.lastProcessedDue)
+        assertEquals(listOf(date(2027, 1, 4), date(2027, 2, 3), date(2027, 3, 5)), f.recordDates())
+        catchUp(date(2027, 3, 25))
+        assertEquals(date(2027, 3, 25), f.recordDates().last())
+        assertEquals(4, f.recordDates().size)
+    }
+
+    @Test
+    fun aChangeOfTheCycleOnALaterDaySkipsTheDueDatesOfTheNewCycleThatLieBeforeToday() {
+        f.today = date(2027, 3, 10)
+        val rule = f.recurring.create(f.expense(RecurringPeriod.MONTHLY, date(2027, 3, 10)), f.today).rule
+        assertEquals(date(2027, 3, 10), f.recurring.get(rule.id)!!.lastProcessedDue)
+
+        // The new weekly cycle gives 2027/03/17 and 2027/03/24 after the last processed 2027/03/10 (Wednesday).
+        f.recurring.update(rule.id, f.expense(RecurringPeriod.WEEKLY, date(2027, 3, 10)), date(2027, 3, 20))
+        catchUp(date(2027, 3, 20))
+
+        assertEquals(date(2027, 3, 17), f.recurring.get(rule.id)!!.lastProcessedDue)
+        assertEquals(listOf(date(2027, 3, 10)), f.recordDates())
+        catchUp(date(2027, 3, 24))
+        assertEquals(listOf(date(2027, 3, 10), date(2027, 3, 24)), f.recordDates())
+    }
+
+    @Test
+    fun aDueDateOfTheNewCycleThatFallsOnTodayIsNotSkippedAtTheEdit() {
+        f.today = date(2027, 1, 4)
+        val rule = f.recurring.create(expenseEvery(30, date(2027, 1, 4)), f.today).rule
+        catchUp(date(2027, 3, 5))
+
+        f.recurring.update(rule.id, expenseEvery(10, date(2027, 1, 4)), date(2027, 3, 15))
+        catchUp(date(2027, 3, 15))
+
+        assertEquals(date(2027, 3, 15), f.recordDates().last())
     }
 
     @Test

@@ -465,8 +465,8 @@ class RecurringFormModel(
 
     /**
      * Shown under the account fields when no account can be chosen: none is active and not a points account (a transfer
-     * needs two). It does not
-     * apply while an edited rule still uses an archived account: that field shows the current account.
+     * needs two). It does not apply while an edited rule still uses an archived account: that field shows the current
+     * account.
      */
     val noAccountsHint: String?
         get() {
@@ -590,7 +590,7 @@ class RecurringFormModel(
 
     /**
      * The message that the page draws under [field], or null. A required field that is not filled draws none, except
-     * 金額, 匯率 and 轉入金額 after the user edited the field.
+     * 金額, 匯率, 轉入金額 and 間隔天數 after the user edited the field.
      */
     fun shownError(field: RecurringField): String? {
         val current = check

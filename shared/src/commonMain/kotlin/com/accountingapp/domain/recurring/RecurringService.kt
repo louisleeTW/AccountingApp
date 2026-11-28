@@ -96,7 +96,8 @@ class RecurringService(
     /**
      * Edits a rule; its state and type stay. Earlier unprocessed due dates are skipped first, under the old period.
      * A start date change counts only while the rule has generated nothing. A change of the period, or of N of the cycle
-     * 每 N 天, continues from the last processed due date (from the start date while none was processed).
+     * 每 N 天, continues from the last processed due date (from the start date while none was processed); the due dates
+     * of the new cycle that lie before [today] are skipped too, so the save makes no back-dated record.
      */
     fun update(id: String, draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult = writes.withLock {
         val stored = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
@@ -115,18 +116,21 @@ class RecurringService(
             draft.period != skipped.period || intervalDays != skipped.intervalDays -> skipped.lastProcessedDue ?: skipped.startDate
             else -> skipped.anchorDate
         }
-        val rule = skipped.copy(
-            amount = draft.amount,
-            accountId = requireNotNull(draft.accountId),
-            toAccountId = draft.toAccountId.takeIf { stored.type == TransactionType.TRANSFER },
-            categoryId = draft.categoryId.takeIf { stored.type != TransactionType.TRANSFER },
-            period = draft.period,
-            startDate = if (startChanged) draft.startDate else skipped.startDate,
-            note = draft.note,
-            anchorDate = anchor,
-            rate = draft.rate,
-            amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
-            intervalDays = intervalDays,
+        val rule = skipBefore(
+            skipped.copy(
+                amount = draft.amount,
+                accountId = requireNotNull(draft.accountId),
+                toAccountId = draft.toAccountId.takeIf { stored.type == TransactionType.TRANSFER },
+                categoryId = draft.categoryId.takeIf { stored.type != TransactionType.TRANSFER },
+                period = draft.period,
+                startDate = if (startChanged) draft.startDate else skipped.startDate,
+                note = draft.note,
+                anchorDate = anchor,
+                rate = draft.rate,
+                amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
+                intervalDays = intervalDays,
+            ),
+            today,
         )
         saveWithImmediateRecord(rule, today)
     }
