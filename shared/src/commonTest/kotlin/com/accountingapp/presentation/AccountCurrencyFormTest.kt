@@ -36,8 +36,12 @@ class AccountCurrencyFormTest {
 
     @Test
     fun theDropdownHasTheElevenCurrenciesWithTwdFirstAndDefaultTwd() {
+        // Every option shows the code and the Chinese name of the currency, so a user who does not know a code can pick it.
         assertEquals(
-            listOf("TWD（新台幣）", "USD", "JPY", "EUR", "CNY", "HKD", "KRW", "GBP", "AUD", "SGD", "THB"),
+            listOf(
+                "TWD（新台幣）", "USD（美元）", "JPY（日圓）", "EUR（歐元）", "CNY（人民幣）", "HKD（港幣）",
+                "KRW（韓元）", "GBP（英鎊）", "AUD（澳幣）", "SGD（新加坡幣）", "THB（泰銖）",
+            ),
             accountCurrencyOptions.map(::currencyOptionLabel),
         )
         assertEquals(Currency.TWD, AddAccountForm().currency)
