@@ -33,6 +33,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
 
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, stores = storeRepository, cards = cardRepository,
+        payments = cardPaymentRepository,
     )
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
     val accounts = AccountService(
@@ -42,7 +43,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
         cards = cardRepository,
     )
     val cards = CardService(cardRepository, accountRepository)
-    val cardPayments = CardPaymentService(cardPaymentRepository, cardRepository, accountRepository)
+    val cardPayments = CardPaymentService(cardPaymentRepository, cardRepository, accountRepository, records = transactionRepository)
     val cardUnpaid = CardUnpaidService(cardRepository, transactionRepository, cardPaymentRepository)
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
     val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository, cardPaymentRepository)

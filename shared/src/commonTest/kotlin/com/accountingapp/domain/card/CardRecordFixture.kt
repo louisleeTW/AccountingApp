@@ -39,9 +39,11 @@ class CardRecordWorld {
     val categories = CategoryService(categoryRepository)
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, clock = { 5_000L }, stores = storeRepository,
-        cards = cardRepository,
+        cards = cardRepository, payments = paymentRepository,
     )
-    val payments = CardPaymentService(paymentRepository, cardRepository, accountRepository, clock = { 5_000L })
+    val payments = CardPaymentService(
+        paymentRepository, cardRepository, accountRepository, clock = { 5_000L }, records = transactionRepository,
+    )
     val balances = BalanceService(accountRepository, transactionRepository, pointsRepository, paymentRepository)
     val unpaid = CardUnpaidService(cardRepository, transactionRepository, paymentRepository)
 

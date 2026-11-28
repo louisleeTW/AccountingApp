@@ -6,6 +6,8 @@ import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.TransactionRepository
 import kotlin.time.Clock
 
 /**
@@ -20,6 +22,8 @@ class CardPaymentService(
     private val accounts: AccountRepository,
     private val newId: () -> String = SequentialIds("payment") { repository.getAll().map { it.id } },
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** The records, whose add orders share one sequence with the payments. The services of the app always give it. */
+    private val records: TransactionRepository = InMemoryTransactionRepository(),
 ) {
     fun get(id: String): CardPayment? = repository.get(id)
 
@@ -68,7 +72,9 @@ class CardPaymentService(
         if (account.archived && accountId != original?.accountId) fail(DomainError.AccountArchived)
     }
 
-    private fun nextCreatedOrder(): Long = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
+    /** One number above every card payment and every record, so that the two kinds can be sorted by the order of adding. */
+    private fun nextCreatedOrder(): Long =
+        maxOf(repository.getAll().maxOfOrNull { it.createdOrder } ?: 0, records.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
 
     private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
 

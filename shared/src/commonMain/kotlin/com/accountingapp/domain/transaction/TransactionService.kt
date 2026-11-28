@@ -5,7 +5,9 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.card.CardPaymentRepository
 import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
@@ -33,6 +35,8 @@ class TransactionService(
     private val stores: StoreRepository,
     /** The cards that a record can be paid with. The services of the app always give it; the empty default is for tests of records without a card. */
     private val cards: CardRepository = InMemoryCardRepository(),
+    /** The card payments, whose add orders share one sequence with the records. The services of the app always give it. */
+    private val payments: CardPaymentRepository = InMemoryCardPaymentRepository(),
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 
@@ -103,7 +107,9 @@ class TransactionService(
         repository.delete(id)
     }
 
-    private fun nextCreatedOrder(): Long = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
+    /** One number above every record and every card payment, so that the two kinds can be sorted by the order of adding. */
+    private fun nextCreatedOrder(): Long =
+        maxOf(repository.getAll().maxOfOrNull { it.createdOrder } ?: 0, payments.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
 
     private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
 

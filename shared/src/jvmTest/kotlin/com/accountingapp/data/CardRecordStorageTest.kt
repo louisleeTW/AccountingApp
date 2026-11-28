@@ -116,6 +116,25 @@ class CardRecordStorageTest {
         opened.driver.close()
     }
 
+    @Test
+    fun theStoredRecordsAndPaymentsTakeTheirOrdersOfAddingFromOneSequenceAndTheOrdersSurviveARestart() {
+        val opened = openNew()
+        val services = opened.services
+        val draft = TransactionDraft(TransactionType.EXPENSE, day, 1_000, opened.bankId, categoryId = opened.foodId, cardId = opened.cardId)
+
+        val first = services.transactions.add(draft)
+        val second = services.cardPayments.add(opened.cardId, CardPaymentDraft(400, day, opened.bankId))
+        val third = services.transactions.add(draft)
+        val edited = services.cardPayments.edit(second.id, CardPaymentDraft(450, day, opened.bankId))
+        opened.driver.close()
+
+        val reopened = reopen()
+        assertEquals(listOf(1L, 2L, 3L), listOf(first.createdOrder, second.createdOrder, third.createdOrder))
+        assertEquals(2L, edited.createdOrder)
+        assertEquals(2L, reopened.cardPayments.get(second.id)?.createdOrder)
+        assertEquals(4L, reopened.transactions.add(draft).createdOrder)
+    }
+
     // ---- the acceptance examples on the stored database ----
 
     @Test

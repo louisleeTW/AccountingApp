@@ -18,6 +18,7 @@ import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
+import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -79,6 +80,21 @@ private class FlakyTransactionRepository(private val inner: TransactionRepositor
     }
 }
 
+/** A category store that counts its reads. */
+private class CountingCategoryRepository(private val inner: CategoryRepository = InMemoryCategoryRepository()) : CategoryRepository by inner {
+    var reads = 0
+
+    override fun get(id: String): Category? {
+        reads++
+        return inner.get(id)
+    }
+
+    override fun getAll(): List<Category> {
+        reads++
+        return inner.getAll()
+    }
+}
+
 private class FlakyPaymentRepository(private val inner: CardPaymentRepository) : CardPaymentRepository by inner {
     var failReads = false
 
@@ -105,16 +121,18 @@ private class PageWorld {
     val cardRepository = FlakyCardRepository()
     val transactionRepository = FlakyTransactionRepository(InMemoryTransactionRepository())
     val paymentRepository = FlakyPaymentRepository(InMemoryCardPaymentRepository())
-    private val categoryRepository = InMemoryCategoryRepository()
+    val categoryRepository = CountingCategoryRepository()
 
     val accounts = AccountService(accountRepository, InMemoryPointsRecordRepository(), cardRepository)
     val cards = CardService(cardRepository, accountRepository)
     val categories = CategoryService(categoryRepository)
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, clock = { 5_000L }, stores = InMemoryStoreRepository(),
-        cards = cardRepository,
+        cards = cardRepository, payments = paymentRepository,
     )
-    val payments = CardPaymentService(paymentRepository, cardRepository, accountRepository, clock = { 5_000L })
+    val payments = CardPaymentService(
+        paymentRepository, cardRepository, accountRepository, clock = { 5_000L }, records = transactionRepository,
+    )
     val unpaid = CardUnpaidService(cardRepository, transactionRepository, paymentRepository)
 
     val food: Category = categories.add(CategoryType.EXPENSE, "餐飲")
@@ -619,7 +637,7 @@ class CardPageModelTest {
     }
 
     @Test
-    fun aRecordAndAPaymentOfTheSameDateComeInDescendingOrderOfCreation() {
+    fun aRecordAndAPaymentOfTheSameDateComeInDescendingOrderOfAdding() {
         val card = world.card()
         val date = CalendarDate(2026, 11, 10)
         world.expense(card, 1_000, date)
@@ -629,21 +647,51 @@ class CardPageModelTest {
 
         val amounts = world.loaded(card).state.rows.map { it.amountText }
 
-        // The creation orders are 1, 2, 3 for the records and 1 for the payment. They are compared as stored: records 3 and 2
-        // come first; record 1 and the payment have the same order and the same save time, so the tie rule puts the payment first.
-        assertEquals(listOf("NT$ 3,000", "NT$ 2,000", "NT$ 70", "NT$ 1,000"), amounts)
+        // One add order runs over the records and the payments: the payment (3rd) is above the records added before it.
+        assertEquals(listOf("NT$ 3,000", "NT$ 70", "NT$ 2,000", "NT$ 1,000"), amounts)
     }
 
     @Test
-    fun whenTheCreationOrdersAreEqualTheLaterSaveComesFirstAcrossTheTypes() {
+    fun aRecordAddedAfterAPaymentOfTheSameDateComesAboveThePaymentAndAPaymentAddedAfterARecordComesAboveTheRecord() {
+        val card = world.card()
+        val date = CalendarDate(2026, 11, 10)
+        world.pay(card, 70, date)
+        world.expense(card, 1_000, date)
+        world.refund(card, 300, date)
+        world.pay(card, 80, date)
+
+        val amounts = world.loaded(card).state.rows.map { it.amountText }
+
+        assertEquals(listOf("NT$ 80", "NT$ 300", "NT$ 1,000", "NT$ 70"), amounts)
+    }
+
+    @Test
+    fun anEditDoesNotMoveARecordOrAPaymentAcrossTheOtherKind() {
         val card = world.card()
         val date = CalendarDate(2026, 11, 10)
         val record = world.expense(card, 1_000, date)
-        world.pay(card, 70, date)
-        // The edit gives the record a later save time than the payment; both have the creation order 1.
+        val payment = world.pay(card, 70, date)
         world.transactions.edit(
             record.id,
             TransactionDraft(TransactionType.EXPENSE, date, 1_000, world.bound.id, categoryId = world.food.id, note = "改過", cardId = card.id),
+        )
+        world.payments.edit(payment.id, CardPaymentDraft(75, date, world.bound.id, "改過"))
+
+        val rows = world.loaded(card).state.rows
+
+        assertEquals(listOf(CardRecordKind.PAYMENT, CardRecordKind.EXPENSE), rows.map { it.kind })
+    }
+
+    @Test
+    fun whenTheOrdersOfAddingAreEqualAsInDataFromBeforeTheLaterSaveComesFirstAcrossTheTypes() {
+        val card = world.card()
+        val date = CalendarDate(2026, 11, 10)
+        world.paymentRepository.save(CardPayment("old-payment", card.id, 70, date, world.bound.id, "", createdOrder = 1, savedAt = 100))
+        world.transactionRepository.save(
+            Transaction(
+                id = "old-record", type = TransactionType.EXPENSE, date = date, amount = 1_000, accountId = world.bound.id,
+                categoryId = world.food.id, createdOrder = 1, savedAt = 200, cardId = card.id,
+            ),
         )
 
         val rows = world.loaded(card).state.rows
@@ -655,12 +703,35 @@ class CardPageModelTest {
     fun whenEverythingIsEqualAPaymentComesBeforeARecord() {
         val card = world.card()
         val date = CalendarDate(2026, 11, 10)
-        world.expense(card, 1_000, date)
-        world.pay(card, 70, date)
+        world.paymentRepository.save(CardPayment("old-payment", card.id, 70, date, world.bound.id, "", createdOrder = 1, savedAt = 100))
+        world.transactionRepository.save(
+            Transaction(
+                id = "old-record", type = TransactionType.EXPENSE, date = date, amount = 1_000, accountId = world.bound.id,
+                categoryId = world.food.id, createdOrder = 1, savedAt = 100, cardId = card.id,
+            ),
+        )
 
         val rows = world.loaded(card).state.rows
 
         assertEquals(listOf(CardRecordKind.PAYMENT, CardRecordKind.EXPENSE), rows.map { it.kind })
+    }
+
+    @Test
+    fun theCategoryNamesAreReadTheSameNumberOfTimesWhateverTheNumberOfRecords() {
+        val card = world.card()
+        world.expense(card, 100, CalendarDate(2026, 11, 1))
+        world.categoryRepository.reads = 0
+        world.loaded(card)
+        val readsForOneRecord = world.categoryRepository.reads
+
+        for (amount in 1..5L) world.expense(card, amount, CalendarDate(2026, 11, 2), category = world.traffic)
+        world.categoryRepository.reads = 0
+        val rows = world.loaded(card).state.rows
+
+        assertEquals(6, rows.size)
+        assertEquals(listOf("交通", "交通", "交通", "交通", "交通", "餐飲"), rows.map { it.categoryText })
+        assertTrue(readsForOneRecord >= 1)
+        assertEquals(readsForOneRecord, world.categoryRepository.reads)
     }
 
     @Test
@@ -1449,6 +1520,7 @@ class CardPageModelTest {
         world.archiveCard(card)
         val page = world.loaded(card)
         world.cardRepository.failSaves = true
+        world.recordBehindTheBack(card, 100, CalendarDate(2026, 11, 1))
 
         page.beginRestore()
         page.restore()
@@ -1457,6 +1529,8 @@ class CardPageModelTest {
         assertEquals("還原失敗，請重新操作。", page.state.message?.text)
         assertTrue(page.state.message?.isError == true)
         assertTrue(world.cards.get(card.id)!!.archived)
+        // No reload (row 4 does not say 重新載入): the record that came in behind the page does not show.
+        assertEquals(6, page.state.rows.size)
         world.cardRepository.failSaves = false
 
         assertTrue(page.beginRestore())

@@ -11,6 +11,7 @@ import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.card.CardUnpaid
 import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.transaction.Transaction
@@ -196,8 +197,9 @@ private data class CardPageContent(val header: CardPageHeader, val rows: List<Ca
  * runs, no tap starts anything. Call the `tap` and `begin` functions from one thread (the main thread of the screen).
  *
  * The table lists the card expenses, the card refunds and the payments of the card of every date. Its order is the date
- * descending, then the creation order descending. A record and a payment count their creation orders each on its own; they are
- * compared as stored, then by the save time, and when all are equal a payment comes before a record.
+ * descending, then the order of adding descending. A record and a payment take their order of adding from one sequence (data
+ * from before has two sequences and its numbers are compared as stored); then the save time decides, and when all are equal a
+ * payment comes before a record.
  */
 class CardPageModel(
     val cardId: String,
@@ -472,7 +474,7 @@ class CardPageModel(
             archivedTag = CardPageTexts.ARCHIVED_TAG.takeIf { card.archived },
             boundAccountName = boundAccountName,
             amounts = cardAmountLines(unpaid),
-            nextDueText = if (unpaid.currentDue == null) null else unpaid.nextDueDate?.let(::formatDate) ?: CardPageTexts.NO_DUE_DATE,
+            nextDueText = if (card.closingDay == null) null else unpaid.nextDueDate?.let(::formatDate) ?: CardPageTexts.NO_DUE_DATE,
             actions = if (card.archived) listOf(CardPageAction.UNARCHIVE)
             else listOf(CardPageAction.PAY, CardPageAction.EDIT, CardPageAction.ARCHIVE),
         )
@@ -481,7 +483,8 @@ class CardPageModel(
 
     /** The records and the payments of the card in the order of the table, with the serial numbers from 1. */
     private fun rowsOfCard(): List<CardRecordRow> {
-        val items = transactions.listOfCard(cardId).map { SortItem(it.date, it.createdOrder, it.savedAt, isPayment = false) { serial -> recordRow(it, serial) } } +
+        val names = categoryNames()
+        val items = transactions.listOfCard(cardId).map { SortItem(it.date, it.createdOrder, it.savedAt, isPayment = false) { serial -> recordRow(it, serial, names) } } +
             payments.list(cardId).map { SortItem(it.date, it.createdOrder, it.savedAt, isPayment = true) { serial -> paymentRow(it, serial) } }
         val ordered = items.sortedWith(
             compareByDescending<SortItem> { it.date }
@@ -500,9 +503,13 @@ class CardPageModel(
         val row: (serial: Int) -> CardRecordRow,
     )
 
-    private fun recordRow(record: Transaction, serial: Int): CardRecordRow {
+    /** The names of all categories (also the disabled ones), read once for a page read. */
+    private fun categoryNames(): Map<String, String> =
+        (categories.list(CategoryType.EXPENSE) + categories.list(CategoryType.INCOME)).associate { it.id to it.name }
+
+    private fun recordRow(record: Transaction, serial: Int, names: Map<String, String>): CardRecordRow {
         val credited = requireNotNull(record.creditedTwd) { "a card record has a credited amount" }
-        val category = record.categoryId?.let { categories.get(it)?.name } ?: CardPageTexts.NO_VALUE
+        val category = record.categoryId?.let { names[it] } ?: CardPageTexts.NO_VALUE
         val foreign = record.consumptionCurrency != Currency.TWD
         val note = record.note.ifEmpty { CardPageTexts.NO_VALUE }
         val refund = record.type == TransactionType.INCOME
