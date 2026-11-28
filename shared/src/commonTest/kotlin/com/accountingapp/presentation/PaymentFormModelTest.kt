@@ -1574,6 +1574,79 @@ class PaymentFormModelTest {
     }
 
     @Test
+    fun saveAnywayOfAnEditUpdatesThePaymentAndReturnsToThePageThatOpenedIt() {
+        val low = world.current("活存", 10_000, minimum = 7_000)
+        val payment = stored(2_000, low.id)
+        val model = readyEdit(payment, PaymentFormOrigin.MonthList(YearMonth(2026, 10)))
+        model.setAmount("3500")
+        assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
+
+        val request = assertNotNull(model.tapMinimumConfirm())
+        val outcome = model.finishSave(model.performSave(request))
+
+        assertEquals(
+            PaymentSaveOutcome.Saved("儲存成功，繳款已更新。", PaymentFormOrigin.MonthList(YearMonth(2026, 10))),
+            outcome,
+        )
+        assertEquals(payment.id, storedPayments().single().id)
+        assertEquals(3_500L, storedPayments().single().amount)
+        assertEquals(6_500, world.balances.balanceOf(low.id))
+    }
+
+    @Test
+    fun saveAnywayStillStopsAtAnAccountThatWasArchivedWhileTheDialogWasOpen() {
+        val low = world.current("活存", 10_000, minimum = 9_000)
+        val model = readyAdd()
+        model.selectAccount(low.id)
+        model.setAmount("2000")
+        assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
+        world.archiveAccount(low)
+
+        val request = assertNotNull(model.tapMinimumConfirm())
+        val outcome = model.finishSave(model.performSave(request))
+
+        assertEquals(PaymentSaveOutcome.Stay("儲存失敗，帳戶(活存)已封存，請重新選擇。", setOf(PaymentField.Account)), outcome)
+        assertNull(model.view().minimumDialog)
+        assertNull(model.view().form.accountId)
+        assertTrue(storedPayments().isEmpty())
+    }
+
+    @Test
+    fun saveAnywayStillStopsAtAPaymentThatWasDeletedWhileTheDialogWasOpen() {
+        val low = world.current("活存", 10_000, minimum = 7_000)
+        val payment = stored(2_000, low.id)
+        val model = readyEdit(payment)
+        model.setAmount("3500")
+        assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
+        world.paymentRepository.delegate.delete(payment.id)
+
+        val request = assertNotNull(model.tapMinimumConfirm())
+        val outcome = model.finishSave(model.performSave(request))
+
+        assertEquals(PaymentSaveOutcome.GoBack("儲存失敗，此繳款已不存在。", PaymentFormOrigin.CardPage), outcome)
+        assertTrue(storedPayments().isEmpty())
+    }
+
+    @Test
+    fun saveAnywayStillStopsAtACardThatWasArchivedWhileTheDialogWasOpen() {
+        val low = world.current("活存", 10_000, minimum = 9_000)
+        val model = readyAdd()
+        model.selectAccount(low.id)
+        model.setAmount("2000")
+        assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
+        world.archiveCard(cardA)
+
+        val request = assertNotNull(model.tapMinimumConfirm())
+        val outcome = model.finishSave(model.performSave(request))
+
+        assertEquals(
+            PaymentSaveOutcome.GoBack("儲存失敗，此信用卡(卡A)已封存，無法繳款。", PaymentFormOrigin.CardPage),
+            outcome,
+        )
+        assertTrue(storedPayments().isEmpty())
+    }
+
+    @Test
     fun saveAnywayDoesNothingWhenNoDialogIsOpenAndWhileASaveRuns() {
         val low = world.current("活存", 10_000, minimum = 9_000)
         val model = readyAdd()
