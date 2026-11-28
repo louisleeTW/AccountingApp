@@ -212,10 +212,13 @@ class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         tap("日期 *")
         waitFor("確認")
-        // A day of the picker is a button with a text like "Sunday, November 1, 2026"; today's day starts with "Today,".
+        // A day of the picker is a button with a text like "Sunday, November 2, 2026". Skip the day that the dialog shows already (today),
+        // so that a picker whose date does not reach the dialog changes nothing and the test fails on every day of the month.
         val dayDescription = Regex("[A-Z][a-z]+, [A-Z][a-z]+ (\\d+), \\d{4}")
-        val dayCell = SemanticsMatcher("a day button of the date picker") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { dayDescription.matches(it.text) }
+        val dayCell = SemanticsMatcher("a day button of the date picker other than today") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any {
+                dayDescription.matchEntire(it.text)?.groupValues?.get(1)?.toInt()?.let { day -> day != today.day } == true
+            }
         }
         val picked = compose.onAllNodes(dayCell).onFirst()
         val day = picked.fetchSemanticsNode().config[SemanticsProperties.Text].firstNotNullOf { dayDescription.matchEntire(it.text) }.groupValues[1].toInt()
