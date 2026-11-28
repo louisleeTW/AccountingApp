@@ -87,7 +87,7 @@ sealed class DomainError {
     /** A card has no bound account. */
     data object CardBoundAccountRequired : DomainError()
 
-    /** The bound account of a card is missing, or it is not an active-type TWD current account. */
+    /** The bound account of a card is missing, or it is not a current account in TWD (an archived account gives [CardBoundAccountArchived]). */
     data object CardBoundAccountInvalid : DomainError()
 
     /** A save or a restore of a card whose bound account is archived. */
