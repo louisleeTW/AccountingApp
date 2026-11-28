@@ -1258,7 +1258,7 @@ class RecurringListCardTest {
     }
 
     @Test
-    fun theThreeRowsOfACardRuleANewTaiwanDollarCardRuleAndARuleWithoutACardShowTheirCellsAndTheArchivedCardTouchesTheCardRulesOnly() {
+    fun theRowsOfAUsdCardRuleATwdCardRuleAndARuleWithoutACardShowTheirCellsAndArchivingTheCardChangesOnlyTheReasonOfTheCardRules() {
         val card = w.card("玉山")
         w.recurring.create(w.cardRule(card, start = start, amount = 1_000, currency = Currency.USD), w.today)
         w.recurring.create(w.cardRule(card, start = start, amount = 1_234, currency = Currency.TWD), w.today)
