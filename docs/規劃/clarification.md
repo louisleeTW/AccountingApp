@@ -508,3 +508,64 @@ The user gave the instruction 「規劃時，都依照建議進行就好」 befo
 
 ### Confirmed
 2026-11-28T10:46:27+0800 — the user approved the replanned roadmap (`roadmap.html`, stage-5 to stage-9) and this file at Gate A (「核准，開始寫 stage-5 規格」). By the instruction 「規劃時，都依照建議進行就好」, the open points use the recommended answers and are marked `assumed`. This run handles stage-5.
+
+### Decisions after Gate A (open items of the writers and the group check)
+
+The writers of the specification documents left open points, and the group check found rules that differed between two features. By the instruction of the user 「規劃時，都依照建議進行就好」, each point uses the recommended value. All are `assumed`.
+
+#### Month screen
+- D-153 (assumed): The summary card (month switch, income, expense, balance) is the top of the tab 「月份」 and shows in both views, 清單 and 圖表. The switch 「清單／圖表」 is below it.
+- D-154 (assumed): Each category row shows the percentage next to the share bar, in the format of the ring chart (`#0.0%`).
+- D-155 (assumed): The amount of a transfer and of a card payment uses the normal text color. A transfer fee uses the expense color.
+
+#### Account page
+- D-156 (assumed): The month switch of the account page has no limit: every earlier and later month, also a month with no record.
+- D-157 (assumed): A tap on a 「現金回饋」 row opens the form of the card record that gave the reward.
+- D-158 (assumed): The type label of a card payment is 「繳款」 in every list (month list, card page, account page).
+
+#### Credit limit and installments
+- D-159 (assumed): The buttons of the 可用額度 warning dialog are 「返回修改」 and 「仍要儲存」. The warning shows only when the save lowers 可用額度 and 可用額度 after the save is less than 0, for a card expense (new or edited) and for an installment plan (new or edited). On the record form, the 可用額度 warning shows before the reconciled-month reminder; each dialog shows at most one time for one save.
+- D-160 (assumed): 總金額 of a plan must be equal to or larger than 期數 (message 「總金額不可小於期數。」).
+- D-161 (assumed): The periods whose due date is today or earlier are generated at once when the plan is saved; the success message tells their number.
+- D-162 (assumed): The store of a plan is selected from the store list, with the store dialog of the record form. The 備註 of a plan is not copied to the generated records; the note of a generated record is the plan name and the period (「手機 第 3/12 期」), and the note of a 提前結清 record is the plan name and 「提前結清」.
+- D-163 (assumed): A finished plan is read-only and can be deleted after a confirmation; its records stay.
+- D-164 (assumed): A period is generated also when the category or the store of the plan was disabled after the plan was made (this differs from a recurring rule).
+- D-165 (assumed): 「提前結清」 is an action of the user: when its record is in a month that is 「已對帳」 for the card, the reconciled-month reminder shows before the save.
+
+#### Planned payments
+- D-166 (assumed): The two views of the page 「週期紀錄」 have the labels 「規則」 and 「預計付款」. After the rule form that 「預計付款」 opened, the app goes back to 「預計付款」 with the same period.
+- D-167 (assumed): A foreign account has no card items, because a card is bound only to a New Taiwan dollar account (D-75). In the New Taiwan dollar total, a rule with no rate counts with the rate that the app uses for the New Taiwan dollar value of the balance of the source account.
+- D-168 (assumed): 「預計付款」 counts each period of an installment plan whose due date is in the period, for a plan that is 進行中 and for a plan that is 已結束 because its last period was generated. A plan that the user settled early counts its generated periods and its 提前結清 record; a deleted plan counts nothing. A tap on an item of a plan that was deleted after the view loaded shows a message and the view loads again.
+
+#### Exchange rate
+- D-169 (assumed): The checks of a rate field run in this order: empty; not a number, or not more than 0; more than 6 decimals (the decimals message shows, and no limit message); the upper limit 9,999.999999.
+
+#### Documents
+- D-170 (assumed): The folders 首頁總覽 and 每月對帳 have no scope item of stage-5. The writer of 帳戶管理 edited 首頁總覽 (an account row opens the account page; the catch-up also generates installment periods), and the writer of 信用卡 edited 每月對帳 (a generated period sets a reconciled month back to 「未對帳」).
+
+### Decisions after the stage review, round 0
+
+The stage review found points that no decision covered. By the instruction of the user 「規劃時，都依照建議進行就好」, each point uses the recommended value. All are `assumed`.
+
+- D-171 (assumed; finding backend-001): A record that an installment plan generates (a period, or 提前結清) is an expense with 付款方式 = the card of the plan, 消費幣別 New Taiwan dollar, 入帳金額 = the amount of the period (or the remaining amount), and the account = the bound account of the card at the time of the generation, as for a recurring card rule.
+- D-172 (assumed; backend-002, qa-002): In the plan form, a store of the plan that was disabled later still shows and the user can keep it. A newly selected store that is disabled before the save stops the save: the form stays, the store field is cleared, and the message is 「儲存失敗，商店(*)已停用，請重新選擇。」, as on the record form.
+- D-173 (assumed; backend-003): 「預計付款」 lists only accounts that are not archived and cards that are not archived. A finished plan of an archived card, or of a card whose bound account is archived, does not count.
+- D-174 (assumed; backend-004): The save of a plan (new or edited) is an action of the user. When the periods that the save generates are in a month that is 「已對帳」 for the card, the reconciled-month reminder shows before the save, after the 可用額度 warning (D-159); after the save the card is 「未對帳」 for each such month. Only the periods that the app generates at its start set 「未對帳」 with no reminder.
+- D-175 (assumed; backend-005): Each period is generated at most one time. After the user edits or deletes a generated record, the period is not generated again, and the progress and 分期未入帳金額 of the plan do not change.
+- D-176 (assumed; backend-007, frontend-006): The check 「總金額不可小於期數。」 runs again when 總金額 or 期數 changes, only when 期數 is a valid integer from 2 to 60; the message shows or clears under 總金額 at once. After the first period is generated, the fields 總金額, 期數, and 首期日期 are read-only with the Title 「已產生期數，不可更改」.
+- D-177 (assumed; frontend-001, frontend-002): A page with a month or period switch (帳戶頁, 預計付款): when a load fails after a switch, the switch goes back to the month or period of the last load that succeeded, the page keeps that content, and the message is 「查詢失敗，請重新操作。」. When the first load fails, the page shows no data and the same message; the user loads again by a switch of the month or period, or by a new entry to the page.
+- D-178 (assumed; frontend-003, frontend-004, consistency-002): The button 「新增週期紀錄」 shows in both views of the page 「週期紀錄」. After the rule form (new or edit) or the card page that the view 「預計付款」 opened, the app goes back to 「預計付款」 with the same 期間 and the same month or year, and the view loads again. A switch between 「規則」 and 「預計付款」 keeps the period while the page stays open; a new entry to the page shows 「規則」 and the default period.
+- D-179 (assumed; frontend-005, backend-006): After a catch-up that generated 1 or more records, the pages 帳戶頁, 信用卡頁, and 「預計付款」 load their data again, as the list pages do; forms and dialogs keep their input. After an account is renamed, the 帳戶頁 and 「預計付款」 show the new name.
+- D-180 (assumed; qa-003): On the account page, a 轉出 row with a fee shows the second line 「手續費 <amount>」 in the currency of the account (for example 「手續費 NT$ 15」), as the month list does; with no fee, the row has no second line.
+- D-181 (assumed; qa-004, qa-006): Sort in 「預計付款」 inside one account: the 帳戶扣款 items, then the line 「轉出」 and its items, then the cards by name ascending; items by the first due date in the period ascending, then by name ascending. The lists 「進行中」 and 「已結束」 of the card page sort by 首期日期 descending, then by the time of creation descending.
+- D-182 (assumed; requester-001, requester-002): The account page lists only the cards that are not archived (an archived card shows in the account list with 「顯示已封存」). In 「預計付款」, an account or a card with no counted item is not listed. The documents mark both as assumptions with the reason.
+
+### Decisions after the stage review, round 1
+
+All are `assumed` (recommended values, by the instruction of the user).
+
+- D-183 (assumed; finding frontend-007): The period of 「預計付款」 (期間, month, year) stays while the user is in the flow of the page 「週期紀錄」: a switch between the two views, and the rule form or the card page that the view opened and the return from it, keep it. It goes back to the default (每月, the current month) only when the user goes back to the home page and opens 「週期紀錄」 again.
+- D-184 (assumed; qa-007): A failed load of 「預計付款」 has two cases. When a load of the view has succeeded since the page 「週期紀錄」 was opened (also before a switch to 「規則」 and back), 期間, month, and year go back to the values of the last load that succeeded, and the content of that load stays. Only when no load has succeeded since the page was opened, the view shows no data, the controls show the default (每月, the current month), and the message shows; this also applies to a switch that fails before any load succeeded.
+- D-185 (assumed; frontend-008): After the first load of the account page fails, the button 「編輯」 is hidden until a load succeeds. A month switch that fails before any load succeeded sets the month back to the current month.
+- D-186 (assumed; qa-008): In the reconciled-month reminder dialog, each reconciled month of an object is one line 「名稱：yyyy/MM」; the lines sort by name ascending, then by month ascending.
+- D-187 (assumed): The rule "a generated period sets a reconciled month back to 未對帳 with no reminder" applies to the periods that the catch-up generates, at the start of the app and when the app comes back to the foreground.
