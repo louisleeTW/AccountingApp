@@ -8,7 +8,9 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.MinimumBalanceBreach
 import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardReward
 import com.accountingapp.domain.card.CardService
+import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
@@ -91,6 +93,20 @@ data class TransactionForm(
     val consumptionCurrency: Currency = Currency.TWD,
     /** 入帳金額 of a card record in a foreign currency, in TWD. Empty when the form shows no such field. */
     val creditedText: String = "",
+    /** 回饋 of a card expense, in the unit of the reward account of the card: the text of the field. Empty while the field is hidden. */
+    val rewardText: String = "",
+    /**
+     * The reward is the user's: typed by the user, or marked so on the saved record. It is not calculated again until 重新計算
+     * (收支紀錄-新增編輯.md 欄位「回饋」). It is stored with the record.
+     */
+    val rewardManual: Boolean = false,
+    /** The reward field shows. The record form model sets it by [RewardFormRules]; a form that is not a card expense never has it. */
+    val rewardShown: Boolean = false,
+    /**
+     * The edited record has a posted reward that this form still keeps: the card is the card of the record and the category was not
+     * changed to 對帳調整. A card that lost its rate then still shows the saved reward. It stays false once the form leaves them.
+     */
+    val rewardPosted: Boolean = false,
 ) {
     companion object {
         fun empty(today: CalendarDate) = TransactionForm(TransactionType.EXPENSE, today, "", null, null, null, "")
@@ -114,11 +130,13 @@ data class TransactionFormErrors(
     val amountPending: Boolean = false,
     /** The message of 入帳金額 of a card record in a foreign currency. */
     val credited: String? = null,
+    /** The message of the reward field while it shows. */
+    val reward: String? = null,
 ) {
     val canSave: Boolean
         get() = amount == null && account == null && toAccount == null && category == null && note == null &&
             amountIn == null && rate == null && !valueOutOfRange && lineItems.all { it.none } && receiptDiscount == null &&
-            !amountPending && credited == null
+            !amountPending && credited == null && reward == null
 }
 
 /**
@@ -219,6 +237,21 @@ object RecordPaymentTexts {
 
     /** The message of a save with a card that was archived after it was selected; [name] is the card name. */
     fun cardArchivedMessage(name: String) = "儲存失敗，信用卡($name)已封存，請重新選擇。"
+}
+
+/** The texts of the reward field and of 重新計算 in the record form (收支紀錄-新增編輯.md `表單`). */
+object RecordRewardTexts {
+    const val REWARD_LABEL = "回饋 *"
+    const val REWARD_PLACEHOLDER = "請輸入回饋"
+    const val REWARD_REQUIRED = "請輸入回饋。"
+    const val REWARD_INVALID = "回饋須為 0 到 999,999,999 的整數。"
+    const val RECALCULATE_LABEL = "重新計算"
+
+    /** Title of 重新計算 while the card has no reward rate. */
+    const val NO_RATE_TITLE = "此信用卡沒有回饋率"
+
+    /** The unit of a cash reward: the reward account is a TWD account. A points reward shows the unit of the points account. */
+    const val CASH_UNIT = "TWD"
 }
 
 /** One line item as the screen draws it. A message of an empty field shows only after the user edited that field. */
@@ -446,8 +479,13 @@ internal object RecordFormRules {
     const val CATEGORY_REQUIRED = "請選擇分類。"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
 
-    /** 付款方式 back to 帳戶扣款: no card, the consumption currency TWD, and no rate and no 入帳金額. The one place of this reset. */
-    fun withoutCard(form: TransactionForm) = form.copy(cardId = null, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+    /**
+     * 付款方式 back to 帳戶扣款: no card, the consumption currency TWD, and no rate, no 入帳金額, and no reward (the field is hidden
+     * and the user's value and the manual mark go). The one place of this reset.
+     */
+    fun withoutCard(form: TransactionForm) = RewardFormRules.cleared(
+        form.copy(cardId = null, consumptionCurrency = Currency.TWD, rateText = "", creditedText = ""),
+    )
 
     /** The message of a failed 取得匯率 result, or null for a rate. One text for the record form and the rule form. */
     fun fetchErrorOf(result: RateFetchResult, request: RateFetchRequest): String? = when (result) {
@@ -529,6 +567,7 @@ internal object RecordFormRules {
         val rate = if (currencies.rateCurrency != null) checkRateText(form.rateText) else null
         val amountIn = if (currencies.crossTransfer) amountInCheck(form, currencies) else null
         val credited = if (currencies.creditedField) creditedCheck(form) else null
+        val reward = if (form.rewardShown) RewardFormRules.check(form.rewardText) as? RewardCheck.Invalid else null
         // A card record in a foreign currency shows its TWD value as 入帳金額, with the message of that field.
         val valueOutOfRange = !currencies.transfer && !currencies.creditedField && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
             twdValue(amount.minor, currencies.amountCurrency, rate.rate) == null
@@ -555,6 +594,7 @@ internal object RecordFormRules {
             },
             amountPending = (amount as? AmountCheck.Invalid)?.message == AMOUNT_PENDING,
             credited = (credited as? AmountCheck.Invalid)?.message,
+            reward = reward?.message,
         )
     }
 
@@ -600,6 +640,8 @@ internal object RecordFormRules {
             cardId = form.cardId.takeIf { currencies.cardPayment },
             consumptionCurrency = form.consumptionCurrency.takeIf { currencies.cardPayment } ?: Currency.TWD,
             twdAmount = credited,
+            reward = RewardFormRules.draftReward(form, currencies),
+            rewardManual = form.rewardShown && form.rewardManual,
         )
     }
 
@@ -636,7 +678,12 @@ internal object RecordFormRules {
         cardId = record.cardId,
         consumptionCurrency = record.consumptionCurrency,
         creditedText = record.twdAmount?.let { MoneyFormat.plain(it, Currency.TWD) }.orEmpty(),
+        rewardText = if (record.isCardExpense) record.reward.toString() else "",
+        rewardManual = record.isCardExpense && record.rewardManual,
+        rewardPosted = record.isCardExpense && record.reward > 0,
     )
+
+    private val Transaction.isCardExpense: Boolean get() = type == TransactionType.EXPENSE && cardId != null
 
     // Changes of the form. Each returns the new form with the dependent fields settled.
 
@@ -866,6 +913,121 @@ internal object RecordFormRules {
         } catch (e: DomainException) {
             form.copy(amountInText = "", amountInOverflow = true)
         }
+    }
+}
+
+/** What the reward field needs from outside the form: the reward rate of a card and whether a category is 對帳調整 (an expense category). */
+internal class RewardContext(
+    val rateOf: (String) -> RewardRate?,
+    val isAdjustment: (String?) -> Boolean,
+)
+
+internal sealed interface RewardCheck {
+    data class Valid(val value: Long) : RewardCheck
+
+    data class Invalid(val message: String) : RewardCheck
+}
+
+/**
+ * The reward field and 重新計算 of the record form (收支紀錄-新增編輯.md 欄位「回饋」、「重新計算」, 情境「變更付款方式」、「點擊重新計算」;
+ * 信用卡.md 回饋). The value is the reward that the form sends to the reward logic of the record service with the manual mark.
+ */
+internal object RewardFormRules {
+    /** The reward field hidden: no value, no manual mark, and no kept posted reward. */
+    fun cleared(form: TransactionForm) = form.copy(rewardText = "", rewardManual = false, rewardShown = false, rewardPosted = false)
+
+    /**
+     * The field shows for an expense paid with a card whose category is not 對帳調整, when the card has a rate or the edited record
+     * has a posted reward that the form still keeps (a card that lost its rate after the save). A refund and a record paid from the
+     * account have none. The category check comes first, so 對帳調整 hides it whatever the card or the saved reward is.
+     */
+    fun shown(form: TransactionForm, context: RewardContext): Boolean {
+        val cardId = form.cardId ?: return false
+        if (form.type != TransactionType.EXPENSE || context.isAdjustment(form.categoryId)) return false
+        return context.rateOf(cardId) != null || form.rewardPosted
+    }
+
+    /** 入帳金額 in New Taiwan dollars when it is valid: the amount of a TWD card record, or 入帳金額 of a foreign one. Else null. */
+    fun creditedOf(form: TransactionForm, currencyOf: CurrencyOf): Long? {
+        val currencies = RecordFormRules.currenciesOf(form, currencyOf)
+        return when {
+            currencies.creditedField -> (RecordFormRules.creditedCheck(form) as? AmountCheck.Valid)?.minor
+            currencies.cardPayment -> (RecordFormRules.amountCheck(form, currencies) as? AmountCheck.Valid)?.minor
+            else -> null
+        }
+    }
+
+    /**
+     * The text of the field: a whole number from 0 to 999,999,999 (spaces around it and commas are ignored). An empty text gets
+     * [RecordRewardTexts.REWARD_REQUIRED]; a number below 0, above the limit, with decimals, or no number gets
+     * [RecordRewardTexts.REWARD_INVALID].
+     */
+    fun check(text: String): RewardCheck {
+        val invalid = RewardCheck.Invalid(RecordRewardTexts.REWARD_INVALID)
+        return when (val parsed = parseAmount(text, Currency.TWD, min = Long.MIN_VALUE, max = Long.MAX_VALUE)) {
+            AmountParse.Blank -> RewardCheck.Invalid(RecordRewardTexts.REWARD_REQUIRED)
+            is AmountParse.Invalid -> invalid
+            is AmountParse.Value -> if (parsed.minor in 0..CardReward.MAX) RewardCheck.Valid(parsed.minor) else invalid
+        }
+    }
+
+    /**
+     * The reward that the draft carries: the value of the field while it shows. A card expense whose field is hidden (a card without
+     * a rate, the category 對帳調整, a card that the form left) carries 0, so that the record service deletes a posted reward that the
+     * record had. A record that is no card expense carries none.
+     */
+    fun draftReward(form: TransactionForm, currencies: FormCurrencies): Long? = when {
+        form.rewardShown -> (check(form.rewardText) as RewardCheck.Valid).value
+        form.type == TransactionType.EXPENSE && currencies.cardPayment -> 0L
+        else -> null
+    }
+
+    /** The calculation with the rate of the card and the valid 入帳金額, as the text of the field. */
+    private fun calculated(credited: Long?, rate: RewardRate): String = credited?.let { CardReward.calculate(it, rate).toString() }.orEmpty()
+
+    /** The user typed in the field: the value is theirs and the form does not calculate it until 重新計算. The same text changes nothing. */
+    fun withReward(form: TransactionForm, text: String): TransactionForm =
+        if (!form.rewardShown || text == form.rewardText) form else form.copy(rewardText = text, rewardManual = true)
+
+    /**
+     * 重新計算 takes a tap when the field shows, the card has a rate, and 入帳金額 is valid. The rate is checked first for the title
+     * (see [RecordFormModel]): a card without a rate is off whether 入帳金額 is valid or not.
+     */
+    fun canRecalculate(form: TransactionForm, context: RewardContext, currencyOf: CurrencyOf): Boolean =
+        form.rewardShown && form.cardId?.let(context.rateOf) != null && creditedOf(form, currencyOf) != null
+
+    /** The form after a tap on 重新計算: the calculated value, no longer the user's. Null when the button is off. */
+    fun recalculated(form: TransactionForm, context: RewardContext, currencyOf: CurrencyOf): TransactionForm? {
+        if (!canRecalculate(form, context, currencyOf)) return null
+        val rate = requireNotNull(form.cardId?.let(context.rateOf))
+        return form.copy(rewardText = calculated(creditedOf(form, currencyOf), rate), rewardManual = false)
+    }
+
+    /**
+     * The form of a saved record once the cards are known: the field shows by [shown] with the saved value and the saved mark, or it
+     * is hidden and cleared (a card without a rate and no posted reward). Nothing is calculated.
+     */
+    fun load(form: TransactionForm, context: RewardContext): TransactionForm =
+        if (shown(form, context)) form.copy(rewardShown = true) else cleared(form)
+
+    /**
+     * The reward after a change of the form from [old] to [new]:
+     * - a change of the card ends the posted reward that the form kept;
+     * - a field that does not show is hidden and cleared, with the user's value, the mark, and the kept posted reward (so 對帳調整
+     *   and another card without a rate end it too, and the field stays hidden in another category or with the first card again);
+     * - a field that shows is calculated with the rate of the card when it just appeared, the card changed, or 入帳金額 changed, unless
+     *   the value is the user's (a manual value stays) or the card has no rate (the saved reward of a card that lost its rate stays).
+     *   An invalid 入帳金額 gives an empty field.
+     */
+    fun settle(old: TransactionForm, new: TransactionForm, context: RewardContext, currencyOf: CurrencyOf): TransactionForm {
+        var form = new
+        if (form.cardId != old.cardId) form = form.copy(rewardPosted = false)
+        if (!shown(form, context)) return cleared(form)
+        val rate = form.cardId?.let(context.rateOf)
+        val credited = creditedOf(form, currencyOf)
+        val calculatesAgain = !old.rewardShown || form.cardId != old.cardId || credited != creditedOf(old, currencyOf)
+        if (rate == null || form.rewardManual || !calculatesAgain) return form.copy(rewardShown = true)
+        return form.copy(rewardShown = true, rewardText = calculated(credited, rate))
     }
 }
 
@@ -1194,6 +1356,22 @@ data class RecordFormView(
     val creditedPlaceholder: String = RecordPaymentTexts.CREDITED_PLACEHOLDER,
     val creditedCurrencyCode: String? = null,
     val creditedError: String? = null,
+    /** 回饋 shows for a card expense whose card has a rate (or whose record keeps a posted reward), not in the category 對帳調整. */
+    val showsReward: Boolean = false,
+    val rewardLabel: String = RecordRewardTexts.REWARD_LABEL,
+    val rewardPlaceholder: String = RecordRewardTexts.REWARD_PLACEHOLDER,
+    /** The text of the field: an integer, empty while 入帳金額 is not valid. */
+    val rewardText: String = "",
+    /** The unit of the reward: `TWD` for a cash reward, the unit of the points account for a points reward; null when the card has no reward account. */
+    val rewardUnit: String? = null,
+    val rewardError: String? = null,
+    /** 重新計算 shows with the reward field. */
+    val showsRecalculate: Boolean = false,
+    val recalculateLabel: String = RecordRewardTexts.RECALCULATE_LABEL,
+    /** 重新計算 takes a tap: the card has a rate and 入帳金額 is valid. */
+    val recalculateEnabled: Boolean = false,
+    /** 此信用卡沒有回饋率 while the card has no rate (whether 入帳金額 is valid or not); no title while 入帳金額 is not valid and the card has a rate. */
+    val recalculateDisabledTitle: String? = null,
 ) {
     val form: TransactionForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -1443,7 +1621,64 @@ class RecordFormModel(
             showsCredited = currencies.creditedField,
             creditedCurrencyCode = Currency.TWD.name.takeIf { currencies.creditedField },
             creditedError = if (state.form.creditedText.isEmpty() && RequiredInput.Credited !in state.touched) null else errors.credited,
+            showsReward = state.form.rewardShown,
+            rewardText = state.form.rewardText,
+            rewardUnit = rewardUnit,
+            // An empty field shows no message while 入帳金額 is not valid: the form left it empty itself.
+            rewardError = errors.reward.takeUnless { state.form.rewardText.isEmpty() && !creditedIsValid },
+            showsRecalculate = state.form.rewardShown,
+            recalculateEnabled = canRecalculate,
+            recalculateDisabledTitle = RecordRewardTexts.NO_RATE_TITLE.takeIf { state.form.rewardShown && rewardRate == null },
         )
+    }
+
+    // Reward
+
+    /** The facts of the cards and the categories that the reward field needs; null before the options are read. */
+    private val rewardContext: RewardContext?
+        get() = snapshot?.let { read ->
+            RewardContext(
+                rateOf = { id -> read.cards.firstOrNull { it.id == id }?.rewardRate },
+                isAdjustment = { id ->
+                    id != null && read.expenseCategories.any {
+                        it.id == id && it.fixed && it.name == FixedCategories.RECONCILIATION_ADJUSTMENT
+                    }
+                },
+            )
+        }
+
+    /** The reward of the form after the change from [old] to [new] (see [RewardFormRules.settle]). */
+    private fun settleReward(old: TransactionForm, new: TransactionForm): TransactionForm {
+        val context = rewardContext ?: return new
+        return RewardFormRules.settle(old, new, context, currencyOf)
+    }
+
+    /** The reward rate of the chosen card now (as the options were read), or null. */
+    private val rewardRate: RewardRate?
+        get() = state.form.cardId?.let { id -> snapshot?.cards?.firstOrNull { it.id == id }?.rewardRate }
+
+    private val creditedIsValid: Boolean get() = RewardFormRules.creditedOf(state.form, currencyOf) != null
+
+    private val canRecalculate: Boolean
+        get() = rewardContext?.let { RewardFormRules.canRecalculate(state.form, it, currencyOf) } ?: false
+
+    private val rewardUnit: String?
+        get() {
+            if (!state.form.rewardShown) return null
+            val card = state.form.cardId?.let { id -> snapshot?.cards?.firstOrNull { it.id == id } }
+            val account = card?.rewardAccountId?.let { id -> snapshot?.accounts?.firstOrNull { it.id == id } } ?: return null
+            return if (account.isPoints) account.pointsUnit else RecordRewardTexts.CASH_UNIT
+        }
+
+    /**
+     * The form of a saved record shows its saved reward once both the record and the cards are read: the field shows or is hidden
+     * by [RewardFormRules.load], and the form that the discard check compares with gets the same, so that the read alone is no change.
+     */
+    private fun alignReward() {
+        val context = rewardContext ?: return
+        if (editId == null || original == null) return
+        initialForm = RewardFormRules.load(initialForm, context)
+        state = state.copy(form = RewardFormRules.load(state.form, context))
     }
 
     // Entry
@@ -1497,6 +1732,7 @@ class RecordFormModel(
             original = record
             initialForm = form
             state = state.copy(recordLoad = LoadState.READY, form = form)
+            alignReward()
             null
         }
     }
@@ -1520,6 +1756,7 @@ class RecordFormModel(
                 snapshot = read
                 read.accounts.forEach { knownCurrencies[it.id] = it.currency }
                 state = state.copy(options = LoadState.READY)
+                alignReward()
             }
             RecordOptionsRead.Failed -> state = state.copy(options = LoadState.FAILED)
         }
@@ -1645,7 +1882,7 @@ class RecordFormModel(
 
     private fun change(toAccountCleared: Boolean = false, touch: RequiredInput? = null, block: (TransactionForm) -> TransactionForm) {
         if (editable) {
-            val form = block(state.form)
+            val form = settleReward(state.form, block(state.form))
             state = state.copy(
                 form = form,
                 saveError = null,
@@ -1722,6 +1959,21 @@ class RecordFormModel(
 
     /** The 入帳金額 of a card record in a foreign currency: the rate is calculated again when both amounts are valid. */
     fun setCredited(text: String) = change(state.toAccountCleared, RequiredInput.Credited) { RecordFormRules.withCredited(it, text, currencyOf) }
+
+    /** The reward that the user typed: it is the user's value from now on, and no change calculates it until [tapRecalculate]. */
+    fun setReward(text: String) = change(state.toAccountCleared) { RewardFormRules.withReward(it, text) }
+
+    /**
+     * The click on 重新計算: the field takes the reward that the current 入帳金額 and the current rate of the card give, with no message,
+     * and the value is no longer the user's. False when the button is off (no reward field, no rate, 入帳金額 not valid) or the form
+     * takes no input.
+     */
+    fun tapRecalculate(): Boolean {
+        val context = rewardContext ?: return false
+        if (!editable || !RewardFormRules.canRecalculate(state.form, context, currencyOf)) return false
+        change(state.toAccountCleared) { requireNotNull(RewardFormRules.recalculated(it, context, currencyOf)) }
+        return true
+    }
 
     fun setNote(text: String) = change(state.toAccountCleared) { it.copy(note = text) }
 
@@ -1881,7 +2133,7 @@ class RecordFormModel(
         pastItems = null
         var next = state.copy(pastItemsOpen = false)
         if (items.isNotEmpty()) {
-            val form = RecordFormRules.addPastItems(next.form, items, currencyOf)
+            val form = settleReward(next.form, RecordFormRules.addPastItems(next.form, items, currencyOf))
             next = next.copy(form = form, saveError = null, fetchError = null, touched = touchedAfter(next.form, form, null))
         }
         state = next
@@ -1939,7 +2191,7 @@ class RecordFormModel(
         if (rateCurrency == request.rateCurrency) {
             next = when (result) {
                 is RateFetchResult.Success -> next.copy(
-                    form = RecordFormRules.withRate(next.form, result.rate.toString(), currencyOf),
+                    form = settleReward(next.form, RecordFormRules.withRate(next.form, result.rate.toString(), currencyOf)),
                     saveError = null,
                 )
                 else -> next.copy(fetchError = RecordFormRules.fetchErrorOf(result, request))
