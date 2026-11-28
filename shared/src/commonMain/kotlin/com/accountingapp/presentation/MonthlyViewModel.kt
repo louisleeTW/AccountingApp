@@ -1,12 +1,19 @@
 package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.card.CardUnpaidService
+import com.accountingapp.domain.fail
+import com.accountingapp.domain.reconciliation.ReconciliationService
+import com.accountingapp.domain.reconciliation.ReconciliationStatus
+import com.accountingapp.domain.systemToday
 import com.accountingapp.domain.monthly.CategoryTotals
 import com.accountingapp.domain.monthly.MonthRecord
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
+import com.accountingapp.domain.money.TwdSum
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.concurrent.Volatile
 
@@ -224,7 +231,10 @@ class MonthlyPageModel(
     private fun loadingState(month: YearMonth) = MonthlyPageState(month, loading = true, content = null, message = null)
 }
 
-/** One account of the home page. [belowMinimum] is true when its balance is below its minimum balance. */
+/**
+ * One account of the home page. [belowMinimum] is true when its balance is below its minimum balance. [isPoints] is true for a
+ * points account, which shows in the group 點數 with a points balance (`1,234 點`), no second line, no warning, and no card amount.
+ */
 data class HomeAccount(
     val name: String,
     val typeLabel: String,
@@ -234,12 +244,33 @@ data class HomeAccount(
     val id: String = "",
     /** The second line of a foreign account: `約 NT$ 3,100`. Null for a TWD account, which shows no second line. */
     val twdValueText: String? = null,
+    val isPoints: Boolean = false,
+    /**
+     * The unpaid sum of the active cards bound to the account: `NT$ 1,343`, `-NT$ 200` for an overpaid sum. Null when the account has
+     * no active card, so the row shows nothing.
+     */
+    val cardUnpaidText: String? = null,
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) AccountRow.BELOW_MINIMUM_HINT else null
+
+    /** The line that the row shows for the cards: `信用卡未繳 NT$ 12,800`; null when [cardUnpaidText] is null. */
+    val cardUnpaidLine: String? get() = cardUnpaidText?.let { "${HomeModel.CARD_UNPAID_LABEL} $it" }
 }
 
-data class HomeState(val totalText: String, val accounts: List<HomeAccount>) {
+/**
+ * What one load of the home reads. [creditCardUnpaidText] is the sum of the unpaid amounts of the cards that are not archived, and
+ * [netAssetsText] is the total assets minus it (both TWD). [pointsGroupTitle] is 點數 when a points row shows, else null.
+ * [lastMonthUnreconciled] is true when an object of the last month is 未對帳 (the hint 上個月尚未對帳 shows).
+ */
+data class HomeState(
+    val totalText: String,
+    val accounts: List<HomeAccount>,
+    val creditCardUnpaidText: String = TwdFormat.twd(0),
+    val netAssetsText: String = totalText,
+    val pointsGroupTitle: String? = null,
+    val lastMonthUnreconciled: Boolean = false,
+) {
     val isEmpty: Boolean get() = accounts.isEmpty()
 }
 
@@ -252,44 +283,112 @@ sealed class HomeBody {
     data object Unavailable : HomeBody()
 
     data class Empty(val message: String) : HomeBody()
-    data class Accounts(val rows: List<HomeAccount>) : HomeBody()
+
+    /** The rows in display order: the other accounts, then the points accounts. [pointsGroupTitle] is the title of the group, null without a points row. */
+    data class Accounts(val rows: List<HomeAccount>, val pointsGroupTitle: String? = null) : HomeBody() {
+        val otherRows: List<HomeAccount> get() = rows.filter { !it.isPoints }
+        val pointsRows: List<HomeAccount> get() = rows.filter { it.isPoints }
+    }
 }
 
-/** The total assets text and the account area, for one moment of the page. */
-data class HomeView(val totalText: String, val body: HomeBody)
+/**
+ * The three figures, the hint, and the account area, for one moment of the page. While nothing is loaded the three figures read
+ * [HomeModel.NO_TOTAL_TEXT] and [showsUnreconciledHint] is false.
+ */
+data class HomeView(
+    val totalText: String,
+    val body: HomeBody,
+    val creditCardUnpaidText: String = HomeModel.NO_TOTAL_TEXT,
+    val netAssetsText: String = HomeModel.NO_TOTAL_TEXT,
+    val showsUnreconciledHint: Boolean = false,
+)
 
 /**
  * Picks what the home page shows. The earlier content stays while a reload runs and after a failed load.
  * [holdLoading] is true while the catch-up of the app start runs: the area stays Loading until it ends.
  */
 fun homeView(state: HomeState?, loading: Boolean, loadFailed: Boolean, holdLoading: Boolean): HomeView = when {
-    holdLoading -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
+    holdLoading -> unloadedHomeView(HomeBody.Loading)
     state != null -> HomeView(
-        state.totalText,
-        if (state.isEmpty) HomeBody.Empty(HomeModel.EMPTY_TEXT) else HomeBody.Accounts(state.accounts),
+        totalText = state.totalText,
+        body = if (state.isEmpty) HomeBody.Empty(HomeModel.EMPTY_TEXT) else HomeBody.Accounts(state.accounts, state.pointsGroupTitle),
+        creditCardUnpaidText = state.creditCardUnpaidText,
+        netAssetsText = state.netAssetsText,
+        showsUnreconciledHint = state.lastMonthUnreconciled,
     )
-    loading -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
-    loadFailed -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Unavailable)
-    else -> HomeView(HomeModel.NO_TOTAL_TEXT, HomeBody.Loading)
+    loading -> unloadedHomeView(HomeBody.Loading)
+    loadFailed -> unloadedHomeView(HomeBody.Unavailable)
+    else -> unloadedHomeView(HomeBody.Loading)
 }
+
+private fun unloadedHomeView(body: HomeBody) = HomeView(HomeModel.NO_TOTAL_TEXT, body)
 
 /** A pull to refresh starts a read only when no read runs and the catch-up of the app start does not hold the home. */
 fun acceptsHomeRefresh(loading: Boolean, holdLoading: Boolean): Boolean = !loading && !holdLoading
 
-/** Screen logic of the home overview: total assets and the balance of each active account, with the warning mark. */
-class HomeModel(private val accountList: AccountListModel) {
+/**
+ * Screen logic of the home overview: total assets, the unpaid amount of the cards, the net assets, the balance of each active
+ * account with the unpaid sum of its cards and the warning mark, the group 點數, and the hint 上個月尚未對帳.
+ *
+ * [cardUnpaid] gives the unpaid amount of each card; without it no card counts. [reconciliation] gives the status of the objects
+ * of the last month; without it the hint never shows. [today] gives the date of the device: the last month is the month before it.
+ */
+class HomeModel(
+    private val accountList: AccountListModel,
+    private val cardUnpaid: CardUnpaidService? = null,
+    private val reconciliation: ReconciliationService? = null,
+    private val today: () -> CalendarDate = ::systemToday,
+) {
+    /** Reads the home once. A read that fails (also a sum that does not fit in a 64-bit integer) throws. */
     fun load(): HomeState {
         val state = accountList.load(showArchived = false)
+        val date = today()
+        val activeCards = cardUnpaid?.all(date).orEmpty().filter { !it.card.archived }
+        val creditCardUnpaid = TwdSum.of(activeCards.map { it.unpaid })
+        val unpaidOfAccount = activeCards.groupBy({ it.card.boundAccountId }) { it.unpaid }
+        val lastMonth = date.yearMonth.previous()
         return HomeState(
-            state.totalText,
-            state.rows.map { HomeAccount(it.name, it.typeLabel, it.balanceText, it.belowMinimum, it.id, it.twdValueText) },
+            totalText = state.totalText,
+            accounts = state.rows.map { row ->
+                val cards = unpaidOfAccount[row.id].takeIf { !row.isPoints }
+                HomeAccount(
+                    name = row.name,
+                    typeLabel = row.typeLabel,
+                    balanceText = row.balanceText,
+                    belowMinimum = row.belowMinimum,
+                    id = row.id,
+                    twdValueText = row.twdValueText,
+                    isPoints = row.isPoints,
+                    cardUnpaidText = cards?.let { TwdFormat.twd(TwdSum.of(it)) },
+                )
+            },
+            creditCardUnpaidText = TwdFormat.twd(creditCardUnpaid),
+            netAssetsText = TwdFormat.twd(minus(state.totalAssets, creditCardUnpaid)),
+            pointsGroupTitle = state.pointsGroupTitle,
+            lastMonthUnreconciled = reconciliation?.rows(lastMonth).orEmpty().any { it.status == ReconciliationStatus.UNRECONCILED },
         )
+    }
+
+    /** [a] minus [b]; a result that does not fit in a 64-bit integer fails like every other sum of the home. */
+    private fun minus(a: Long, b: Long): Long {
+        if (b == Long.MIN_VALUE) fail(DomainError.TwdValueOutOfRange)
+        return TwdSum.add(a, -b)
     }
 
     companion object {
         const val EMPTY_TEXT = "尚無帳戶，請先新增帳戶"
 
-        /** The total assets before a load has ended (frames Loading and 載入失敗). */
+        /** The three figures before a load has ended (frames Loading and 載入失敗). */
         const val NO_TOTAL_TEXT = "—"
+
+        const val TOTAL_LABEL = "總資產"
+        const val CARD_UNPAID_LABEL = "信用卡未繳"
+        const val NET_ASSETS_LABEL = "淨資產"
+
+        /** The title of the group of the points accounts. */
+        const val POINTS_GROUP_TITLE = AccountListState.POINTS_GROUP_TITLE
+
+        /** The hint that opens the page 對帳 (頁面操作 上個月尚未對帳). */
+        const val UNRECONCILED_HINT = "上個月尚未對帳"
     }
 }

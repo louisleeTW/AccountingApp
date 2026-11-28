@@ -108,9 +108,14 @@ class AccountCardRows(
 
 /**
  * [pointsGroupTitle] is the title 點數 of the group of the points rows, which come after every other row. It is null
- * when no points row shows.
+ * when no points row shows. [totalAssets] is the number behind [totalText] (whole TWD); the home page takes the net assets from it.
  */
-data class AccountListState(val rows: List<AccountRow>, val totalText: String, val pointsGroupTitle: String? = null) {
+data class AccountListState(
+    val rows: List<AccountRow>,
+    val totalText: String,
+    val pointsGroupTitle: String? = null,
+    val totalAssets: Long = 0,
+) {
     companion object {
         const val POINTS_GROUP_TITLE = "點數"
     }
@@ -207,7 +212,8 @@ class AccountListModel(
             )
         }
         val title = AccountListState.POINTS_GROUP_TITLE.takeIf { pointsAccounts.isNotEmpty() }
-        return AccountListState(rows, TwdFormat.twd(balances.totalAssets()), title)
+        val totalAssets = balances.totalAssets()
+        return AccountListState(rows, TwdFormat.twd(totalAssets), title, totalAssets)
     }
 
     /** Type 點數 and the balance `1,234 點` (`-5 點`); no second line, no warning, no maturity date, no rate. */
