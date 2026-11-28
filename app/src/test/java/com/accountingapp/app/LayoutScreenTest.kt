@@ -83,6 +83,9 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         seed { s -> s.categories.list(CategoryType.EXPENSE).filterNot { it.fixed }.forEach { s.categories.disable(it.id) } }
         val categories = SqlDelightCategoryRepository(openAccountingDatabase(ApplicationProvider.getApplicationContext<Application>()))
         categories.getAll().filter { it.fixed && it.type == CategoryType.EXPENSE }.forEach { categories.save(it.copy(enabled = false, fixed = false)) }
+        // The layout case needs this state: a write that changed nothing fails here, not as a test of another screen state.
+        val enabled = categories.getAll().filter { it.type == CategoryType.EXPENSE && it.enabled }
+        check(enabled.isEmpty()) { "An expense category is still enabled: ${enabled.map { it.name }}" }
     }
 
     /** Shows the app. The home page is the first page. */
