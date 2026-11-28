@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
@@ -39,7 +40,7 @@ import kotlin.test.assertNull
 class AccountPointsScreenTest {
     private val accountRepository = InMemoryAccountRepository()
     private val recordRepository = InMemoryPointsRecordRepository()
-    private val accounts = AccountService(accountRepository, pointsRecords = recordRepository)
+    private val accounts = AccountService(accountRepository, pointsRecords = recordRepository, cards = InMemoryCardRepository())
     private val balances = BalanceService(accountRepository, InMemoryTransactionRepository(), recordRepository)
     private val model = AccountListModel(accounts, balances)
 
