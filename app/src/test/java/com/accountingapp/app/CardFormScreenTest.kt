@@ -11,7 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -63,8 +68,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1335,15 +1338,29 @@ class CardFormContentTest {
     /** The colour scheme that the form is drawn with, read inside the theme. */
     private lateinit var scheme: ColorScheme
 
-    /** True: the content draws the form without the saving mask and the dialog (the reference frame of the mask test). */
-    private var withoutMask by mutableStateOf(false)
+    /**
+     * True: the content draws the reference of the saving mask that the test composes itself (frame 200:623): the same form body, the scrim
+     * colour of the style over the whole window, and one spinner of the theme in a white circle of 56 dp in the middle. Nothing else.
+     */
+    private var referenceMask by mutableStateOf(false)
 
     private fun show(editId: String? = null) {
         runBlocking { actions.enter { world.model(editId) } }
         compose.setContent {
             AccountingAppTheme {
                 scheme = MaterialTheme.colorScheme
-                if (withoutMask) Box(Modifier.fillMaxSize()) { CardFormBody(editId, screen, actions) } else CardFormContent(editId, screen, actions)
+                if (referenceMask) {
+                    Box(Modifier.fillMaxSize()) {
+                        CardFormBody(editId, screen, actions)
+                        Box(Modifier.fillMaxSize().background(tealFinanceScrimColor(MaterialTheme.colorScheme)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+                                TealFinanceSpinner(TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER)
+                            }
+                        }
+                    }
+                } else {
+                    CardFormContent(editId, screen, actions)
+                }
             }
         }
         compose.waitForIdle()
@@ -1379,33 +1396,18 @@ class CardFormContentTest {
         return bitmap
     }
 
-    private fun assertPixelNear(expected: Color, actual: Int, message: String) {
-        val a = Color(actual)
-        val ok = abs(expected.red - a.red) <= 2 / 255f && abs(expected.green - a.green) <= 2 / 255f && abs(expected.blue - a.blue) <= 2 / 255f
-        assertTrue(ok, "$message: expected $expected, drawn ${Integer.toHexString(actual)}")
-    }
-
     /**
-     * The drawn pixel is one of [colours] or a blend of them (a point of the polygon between them, found on a segment between two of them or
-     * inside the triangle that three of them span), within the tolerance of [assertPixelNear]. A colour of another source, such as red, fails.
+     * The reference mask ([reference] true) or the content of the form ([reference] false), composed fresh while the animation clock is held
+     * (`mainClock.autoAdvance` is false), then the clock advanced by [millis] and the window drawn. Two compositions drawn by this function
+     * with the same [millis] show each animation (the spinner) at the same time of it.
      */
-    private fun assertPixelOnSpinnerColours(colours: List<Color>, actual: Int, message: String) {
-        val a = Color(actual)
-        val p = floatArrayOf(a.red, a.green, a.blue)
-        val corners = colours.map { floatArrayOf(it.red, it.green, it.blue) }
-        val tolerance = 2 / 255f
-        fun near(q: FloatArray) = (0..2).all { abs(p[it] - q[it]) <= tolerance }
-        // A blend of two colours (the edge of the arc or of the track), at steps of 1/64 of the way between them.
-        val onASegment = corners.indices.any { i ->
-            corners.indices.any { j ->
-                j > i && (0..64).any { step -> near(FloatArray(3) { corners[i][it] + (corners[j][it] - corners[i][it]) * step / 64f }) }
-            }
-        }
-        // A blend of the three (the pixel where the end of the arc meets the track at the edge of the ring), on a grid of the triangle.
-        val inTheTriangle = corners.size == 3 && (0..32).any { u -> (0..32 - u).any { v ->
-            near(FloatArray(3) { corners[0][it] + (corners[1][it] - corners[0][it]) * u / 32f + (corners[2][it] - corners[0][it]) * v / 32f })
-        } }
-        assertTrue(onASegment || inTheTriangle, "$message: expected the surface or a blend with the ring colours $colours, drawn ${Integer.toHexString(actual)}")
+    private fun drawnFresh(reference: Boolean, millis: Long): Bitmap {
+        referenceMask = !reference
+        compose.mainClock.advanceTimeByFrame()
+        referenceMask = reference
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeBy(millis)
+        return drawnWindow()
     }
 
     private fun descendantsOf(node: SemanticsNode): List<SemanticsNode> = node.children.flatMap { listOf(it) + descendantsOf(it) }
@@ -1436,45 +1438,28 @@ class CardFormContentTest {
         assertEquals(mask.boundsInRoot.center.x, ring.center.x, 1f, "the spinner is in the middle across")
         assertEquals(mask.boundsInRoot.center.y, ring.center.y, 1f, "the spinner is in the middle down")
 
-        // The drawn window: a part of the mask without semantics (an icon without a description, a box, a shape) shows only in the pixels.
-        // The reference is the same form in the same state of the save, drawn without the mask. Outside the white circle every pixel of the mask
-        // frame is the reference pixel under the scrim; inside it, outside the spinner box, every pixel is the surface; inside the spinner box
-        // every pixel is the surface or a blend of the surface, the arc, and the track colours of the spinner (nothing else is drawn there).
-        val during = drawnWindow()
-        val centre = mask.boundsInRoot.center // read before the mask leaves the tree
-        withoutMask = true
-        compose.waitForIdle()
-        val before = drawnWindow()
-        withoutMask = false
-        compose.waitForIdle()
-        assertEquals(before.width to before.height, during.width to during.height, "the window keeps its size")
-        val scrim = tealFinanceScrimColor(scheme)
-        val radius = 28 * density
-        val margin = 2f
-        var checkedOutside = 0
-        var checkedInside = 0
-        var checkedSpinnerBox = 0
+        // The drawn window: a part of the mask without semantics (an icon without a description, a box, a shape) shows only in the pixels. The
+        // reference is the mask that the test composes itself ([referenceMask]: the same form body, the scrim colour of the style, one spinner
+        // of the theme in the middle). Both are composed fresh at a held clock and drawn at the same animation time, so the spinners are at the
+        // same phase; every pixel of the window must be the pixel of the reference. An extra drawing of any colour at any place fails.
         val spinner = tealFinanceSpinnerSpec(scheme, TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER) // the kind that CardFormContent gives to BusyScrim
-        for (y in 0 until during.height) for (x in 0 until during.width) {
-            val distance = hypot(x + 0.5f - centre.x, y + 0.5f - centre.y)
-            val where = "pixel ($x, $y)"
-            if (distance >= radius + margin) {
-                assertPixelNear(scrim.compositeOver(Color(before.getPixel(x, y))), during.getPixel(x, y), "$where outside the circle is the form under the scrim")
-                checkedOutside++
-            } else if (distance <= radius - margin) {
-                val inSpinnerBox = x + 0.5f in (ring.left - margin)..(ring.right + margin) && y + 0.5f in (ring.top - margin)..(ring.bottom + margin)
-                if (inSpinnerBox) {
-                    assertPixelOnSpinnerColours(listOf(scheme.surface, spinner.arc, spinner.track), during.getPixel(x, y), "$where in the spinner box")
-                    checkedSpinnerBox++
-                } else {
-                    assertPixelNear(scheme.surface, during.getPixel(x, y), "$where inside the circle and outside the spinner is the surface")
-                    checkedInside++
-                }
-            }
+        compose.mainClock.autoAdvance = false
+        // One composition of each at the held clock first, not compared: in this test environment the first composition of each after the free
+        // clock draws its spinner at another phase than every later one.
+        drawnFresh(reference = true, millis = 0)
+        drawnFresh(reference = false, millis = 0)
+        for (millis in listOf(350L, 700L, 1500L)) {
+            val reference = drawnFresh(reference = true, millis = millis)
+            val during = drawnFresh(reference = false, millis = millis)
+            assertEquals(reference.width to reference.height, during.width to during.height, "the window keeps its size")
+            val arcPixels = (0 until reference.height).sumOf { y -> (0 until reference.width).count { x -> reference.getPixel(x, y) == spinner.arc.toArgb() } }
+            assertTrue(arcPixels > 0, "the reference at $millis ms draws the arc of the spinner: $arcPixels pixels")
+            val different = (0 until during.height).flatMap { y -> (0 until during.width).mapNotNull { x ->
+                if (during.getPixel(x, y) == reference.getPixel(x, y)) null else Triple(x, y, Integer.toHexString(during.getPixel(x, y)) + " (reference " + Integer.toHexString(reference.getPixel(x, y)) + ")")
+            } }
+            assertTrue(different.isEmpty(), "at $millis ms the mask draws ${different.size} pixels that the reference (form, scrim, one spinner) does not draw, first ${different.take(5)}")
         }
-        assertTrue(checkedOutside > 0.8 * during.width * during.height, "the check covers the form: $checkedOutside pixels")
-        assertTrue(checkedInside > 0, "the check covers the circle: $checkedInside pixels")
-        assertTrue(checkedSpinnerBox > 0, "the check covers the spinner box: $checkedSpinnerBox pixels")
+        compose.mainClock.autoAdvance = true
 
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
