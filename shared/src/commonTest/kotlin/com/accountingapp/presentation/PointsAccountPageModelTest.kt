@@ -130,7 +130,7 @@ class PointsAccountPageModelTest {
         return account to opened(account)
     }
 
-    private fun PointsAccountPageModel.dialog(): PointsRecordDialogState = assertNotNull(state.recordDialog)
+    private fun PointsAccountPageModel.recordDialog(): PointsRecordDialogState = assertNotNull(state.recordDialog)
 
     /** The tap on 儲存 and the write that it starts. */
     private fun PointsAccountPageModel.saveNow(): PointsPageState {
@@ -138,7 +138,7 @@ class PointsAccountPageModelTest {
         return save()
     }
 
-    private fun PointsAccountPageModel.confirm(): PointsPageState {
+    private fun PointsAccountPageModel.confirmDeleteNow(): PointsPageState {
         assertTrue(beginDelete())
         return confirmDelete()
     }
@@ -526,9 +526,9 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.INCREASE)
 
-        assertEquals(PointsRecordType.INCREASE, model.dialog().type)
-        assertEquals("增加點數", model.dialog().title)
-        assertNull(model.dialog().recordId)
+        assertEquals(PointsRecordType.INCREASE, model.recordDialog().type)
+        assertEquals("增加點數", model.recordDialog().title)
+        assertNull(model.recordDialog().recordId)
     }
 
     @Test
@@ -537,12 +537,12 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.DECREASE)
 
-        assertEquals(PointsRecordType.DECREASE, model.dialog().type)
-        assertEquals("減少點數", model.dialog().title)
+        assertEquals(PointsRecordType.DECREASE, model.recordDialog().type)
+        assertEquals("減少點數", model.recordDialog().title)
     }
 
     @Test
-    fun aTapOnAddOrReduceOfAnArchivedAccountOpensNoDialogAndReloadsWithTheError() {
+    fun aTapOnAddOfAnArchivedAccountOpensNoDialogAndReloadsWithTheError() {
         val account = pointsAccount()
         seed(account, PointsRecordType.INCREASE, 5, note = "舊")
         val model = opened(account)
@@ -668,7 +668,7 @@ class PointsAccountPageModelTest {
 
         model.tapEdit(model.state.rows.single().id)
 
-        val dialog = model.dialog()
+        val dialog = model.recordDialog()
         assertEquals("編輯增加紀錄", dialog.title)
         assertEquals("500", dialog.input.pointsText)
         assertEquals(CalendarDate(2026, 11, 10), dialog.input.date)
@@ -684,9 +684,9 @@ class PointsAccountPageModelTest {
 
         model.tapEdit(model.state.rows.single().id)
 
-        assertEquals("編輯減少紀錄", model.dialog().title)
-        assertEquals("300", model.dialog().input.pointsText)
-        assertEquals(PointsRecordType.DECREASE, model.dialog().type)
+        assertEquals("編輯減少紀錄", model.recordDialog().title)
+        assertEquals("300", model.recordDialog().input.pointsText)
+        assertEquals(PointsRecordType.DECREASE, model.recordDialog().type)
     }
 
     @Test
@@ -819,7 +819,7 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.INCREASE)
 
-        val input = model.dialog().input
+        val input = model.recordDialog().input
         assertEquals("", input.pointsText)
         assertEquals(today, input.date)
         assertEquals("", input.note)
@@ -831,22 +831,38 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.INCREASE)
 
-        assertEquals("點", model.dialog().unit)
+        assertEquals("點", model.recordDialog().unit)
     }
 
     @Test
-    fun theUnitOfTheAccountIsShownInTheBalanceTheRowsAndTheDialog() {
+    fun theUnitOfTheAccountIsShownInTheBalanceAndTheRows() {
         val account = pointsAccount(initialPoints = 1_234, unit = "哩")
         seed(account, PointsRecordType.INCREASE, 5, note = "加")
+
         val model = opened(account)
 
         assertEquals("1,239 哩", model.state.balanceText)
         assertEquals("+5 哩", model.state.rows.single().pointsText)
+    }
+
+    @Test
+    fun theDialogOfAnEditShowsTheUnitOfTheAccount() {
+        val account = pointsAccount(unit = "哩")
+        seed(account, PointsRecordType.INCREASE, 5)
+        val model = opened(account)
+
         model.tapEdit(model.state.rows.single().id)
-        assertEquals("哩", model.dialog().unit)
-        model.cancelRecordDialog()
+
+        assertEquals("哩", model.recordDialog().unit)
+    }
+
+    @Test
+    fun theDialogOfAnAddShowsTheUnitOfTheAccount() {
+        val model = opened(pointsAccount(unit = "哩"))
+
         model.tapAdd(PointsRecordType.INCREASE)
-        assertEquals("哩", model.dialog().unit)
+
+        assertEquals("哩", model.recordDialog().unit)
     }
 
     @Test
@@ -869,9 +885,19 @@ class PointsAccountPageModelTest {
 
         model.setDate(CalendarDate(2030, 1, 1))
 
-        assertEquals(CalendarDate(2030, 1, 1), model.dialog().input.date)
-        assertTrue(model.dialog().canSave)
+        assertEquals(CalendarDate(2030, 1, 1), model.recordDialog().input.date)
+        assertTrue(model.recordDialog().canSave)
+    }
+
+    @Test
+    fun aRecordWithAFutureDateIsSavedWithThatDate() {
+        val model = opened(pointsAccount())
+        model.tapAdd(PointsRecordType.INCREASE)
+        model.setPointsText("5")
+        model.setDate(CalendarDate(2030, 1, 1))
+
         model.saveNow()
+
         assertEquals(CalendarDate(2030, 1, 1), stored(model).single().date)
     }
 
@@ -881,53 +907,53 @@ class PointsAccountPageModelTest {
 
     private var accountCounter = 0
 
-    private fun messageOf(text: String): String? {
+    private fun pointsErrorOf(text: String): String? {
         accountCounter += 1
         val model = opened(pointsAccount(name = "點數帳戶 $accountCounter"))
         model.tapAdd(PointsRecordType.INCREASE)
         model.setPointsText(text)
-        return model.dialog().pointsError
+        return model.recordDialog().pointsError
     }
 
     @Test
     fun pointsOverTheUpperLimitShowTheRangeMessage() {
-        assertEquals("點數需介於 1 與 999,999,999 之間。", messageOf("1000000000"))
+        assertEquals("點數需介於 1 與 999,999,999 之間。", pointsErrorOf("1000000000"))
     }
 
     @Test
     fun pointsOfZeroShowTheRangeMessage() {
-        assertEquals("點數需介於 1 與 999,999,999 之間。", messageOf("0"))
+        assertEquals("點數需介於 1 與 999,999,999 之間。", pointsErrorOf("0"))
     }
 
     @Test
     fun aNegativeNumberShowsTheRangeMessage() {
-        assertEquals("點數需介於 1 與 999,999,999 之間。", messageOf("-3"))
+        assertEquals("點數需介於 1 與 999,999,999 之間。", pointsErrorOf("-3"))
     }
 
     @Test
     fun pointsWithADecimalPartShowTheIntegerMessage() {
-        assertEquals("點數需為整數。", messageOf("1.5"))
+        assertEquals("點數需為整數。", pointsErrorOf("1.5"))
     }
 
     @Test
     fun textThatIsNotANumberShowsTheIntegerMessage() {
-        assertEquals("點數需為整數。", messageOf("abc"))
+        assertEquals("點數需為整數。", pointsErrorOf("abc"))
     }
 
     @Test
     fun pointsAtBothLimitsShowNoMessage() {
-        assertNull(messageOf("1"))
-        assertNull(messageOf("999999999"))
+        assertNull(pointsErrorOf("1"))
+        assertNull(pointsErrorOf("999999999"))
     }
 
     @Test
     fun pointsWithThousandsCommasShowNoMessage() {
-        assertNull(messageOf("1,234"))
+        assertNull(pointsErrorOf("1,234"))
     }
 
     @Test
     fun emptyPointsShowNoMessage() {
-        assertNull(messageOf(""))
+        assertNull(pointsErrorOf(""))
     }
 
     @Test
@@ -937,7 +963,7 @@ class PointsAccountPageModelTest {
 
         model.setNote("a".repeat(101))
 
-        assertEquals("備註不可超過 100 字。", model.dialog().noteError)
+        assertEquals("備註不可超過 100 字。", model.recordDialog().noteError)
     }
 
     @Test
@@ -947,7 +973,7 @@ class PointsAccountPageModelTest {
 
         model.setNote("a".repeat(100))
 
-        assertNull(model.dialog().noteError)
+        assertNull(model.recordDialog().noteError)
     }
 
     // ---- 點數紀錄 Dialog: the save button ----
@@ -958,9 +984,9 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.INCREASE)
 
-        assertFalse(model.dialog().canSave)
-        assertEquals(SaveButtonLook.DISABLED, model.dialog().saveLook)
-        assertNull(model.dialog().pointsError)
+        assertFalse(model.recordDialog().canSave)
+        assertEquals(SaveButtonLook.DISABLED, model.recordDialog().saveLook)
+        assertNull(model.recordDialog().pointsError)
     }
 
     @Test
@@ -970,8 +996,8 @@ class PointsAccountPageModelTest {
 
         model.setPointsText("5")
 
-        assertTrue(model.dialog().canSave)
-        assertEquals(SaveButtonLook.ENABLED, model.dialog().saveLook)
+        assertTrue(model.recordDialog().canSave)
+        assertEquals(SaveButtonLook.ENABLED, model.recordDialog().saveLook)
     }
 
     @Test
@@ -981,8 +1007,8 @@ class PointsAccountPageModelTest {
             model.tapAdd(PointsRecordType.INCREASE)
             model.setPointsText(text)
 
-            assertNotNull(model.dialog().pointsError)
-            assertFalse(model.dialog().canSave, text)
+            assertNotNull(model.recordDialog().pointsError)
+            assertFalse(model.recordDialog().canSave, text)
         }
     }
 
@@ -994,8 +1020,8 @@ class PointsAccountPageModelTest {
 
         model.setNote("a".repeat(101))
 
-        assertFalse(model.dialog().canSave)
-        assertEquals(SaveButtonLook.DISABLED, model.dialog().saveLook)
+        assertFalse(model.recordDialog().canSave)
+        assertEquals(SaveButtonLook.DISABLED, model.recordDialog().saveLook)
     }
 
     @Test
@@ -1004,7 +1030,7 @@ class PointsAccountPageModelTest {
 
         model.tapAdd(PointsRecordType.INCREASE)
 
-        assertNull(model.dialog().saveTitle)
+        assertNull(model.recordDialog().saveTitle)
     }
 
     @Test
@@ -1014,7 +1040,7 @@ class PointsAccountPageModelTest {
         model.tapAdd(PointsRecordType.INCREASE)
 
         assertFalse(model.beginSave())
-        assertFalse(model.dialog().saving)
+        assertFalse(model.recordDialog().saving)
         assertEquals(emptyList(), stored(model))
     }
 
@@ -1025,7 +1051,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapEdit(model.state.rows.single().id)
 
-        assertTrue(model.dialog().canSave)
+        assertTrue(model.recordDialog().canSave)
     }
 
     // ---- 點數紀錄 Dialog: the save ----
@@ -1186,7 +1212,7 @@ class PointsAccountPageModelTest {
         assertEquals("-5 點", model.state.balanceText)
         model.tapDelete(rowIdOf(model, "加三"))
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertEquals("刪除失敗，點數餘額不可低於 0。", state.deleteDialog?.message?.text)
         assertEquals(listOf(3L, 8L), storedPoints(account))
@@ -1197,7 +1223,7 @@ class PointsAccountPageModelTest {
         val (_, model) = negativeBalance()
         model.tapDelete(rowIdOf(model, "三點"))
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertNull(state.deleteDialog)
         assertEquals("刪除成功，點數紀錄已被刪除。", state.message?.text)
@@ -1365,8 +1391,8 @@ class PointsAccountPageModelTest {
 
         assertTrue(model.beginSave())
 
-        assertTrue(model.dialog().saving)
-        assertEquals(SaveButtonLook.SAVING, model.dialog().saveLook)
+        assertTrue(model.recordDialog().saving)
+        assertEquals(SaveButtonLook.SAVING, model.recordDialog().saveLook)
         assertEquals(emptyList(), stored(model))
     }
 
@@ -1378,9 +1404,10 @@ class PointsAccountPageModelTest {
         model.setPointsText("5")
         assertTrue(model.beginSave())
 
-        assertFalse(model.beginSave())
+        val secondTap = model.beginSave()
         model.save()
 
+        assertFalse(secondTap)
         assertEquals(listOf(5L), storedPoints(account))
     }
 
@@ -1405,9 +1432,10 @@ class PointsAccountPageModelTest {
         model.setPointsText("5")
         model.saveNow()
 
-        assertFalse(model.beginSave())
+        val tapAfterTheSave = model.beginSave()
         model.save()
 
+        assertFalse(tapAfterTheSave)
         assertEquals(listOf(5L), storedPoints(account))
     }
 
@@ -1422,7 +1450,7 @@ class PointsAccountPageModelTest {
         model.setNote("改")
         model.setDate(CalendarDate(2020, 1, 1))
 
-        assertEquals(PointsRecordInput("5", today, ""), model.dialog().input)
+        assertEquals(PointsRecordInput("5", today, ""), model.recordDialog().input)
     }
 
     @Test
@@ -1460,12 +1488,12 @@ class PointsAccountPageModelTest {
         model.tapAdd(PointsRecordType.DECREASE)
         model.setPointsText("6")
         model.saveNow()
-        assertNotNull(model.dialog().message)
+        assertNotNull(model.recordDialog().message)
 
         model.setPointsText("5")
         model.beginSave()
 
-        assertNull(model.dialog().message)
+        assertNull(model.recordDialog().message)
     }
 
     @Test
@@ -1505,7 +1533,7 @@ class PointsAccountPageModelTest {
         val result = model.cancelRecordDialog()
 
         assertEquals(FormCancelResult.ShowDiscardDialog, result)
-        assertTrue(model.dialog().discardOpen)
+        assertTrue(model.recordDialog().discardOpen)
     }
 
     @Test
@@ -1575,8 +1603,8 @@ class PointsAccountPageModelTest {
 
         model.cancelDiscard()
 
-        assertFalse(model.dialog().discardOpen)
-        assertEquals(PointsRecordInput("5", today, "備註"), model.dialog().input)
+        assertFalse(model.recordDialog().discardOpen)
+        assertEquals(PointsRecordInput("5", today, "備註"), model.recordDialog().input)
     }
 
     @Test
@@ -1602,9 +1630,10 @@ class PointsAccountPageModelTest {
         model.cancelRecordDialog()
 
         model.setPointsText("9")
+        val saveStarted = model.beginSave()
 
-        assertEquals("5", model.dialog().input.pointsText)
-        assertFalse(model.beginSave())
+        assertEquals("5", model.recordDialog().input.pointsText)
+        assertFalse(saveStarted)
     }
 
     @Test
@@ -1658,7 +1687,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(rowIdOf(model, "加三"))
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertNull(state.deleteDialog)
         assertEquals("刪除成功，點數紀錄已被刪除。", state.message?.text)
@@ -1674,7 +1703,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(model.state.rows.single().id)
 
-        assertEquals("尚無點數紀錄。", model.confirm().emptyText)
+        assertEquals("尚無點數紀錄。", model.confirmDeleteNow().emptyText)
     }
 
     @Test
@@ -1685,7 +1714,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(rowIdOf(model, "減八"))
 
-        val allowed = model.confirm()
+        val allowed = model.confirmDeleteNow()
 
         assertEquals("刪除成功，點數紀錄已被刪除。", allowed.message?.text)
         assertEquals("3 點", allowed.balanceText)
@@ -1699,7 +1728,7 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(rowIdOf(model, "加三"))
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         val dialog = assertNotNull(state.deleteDialog)
         assertFalse(dialog.saving)
@@ -1716,7 +1745,7 @@ class PointsAccountPageModelTest {
         model.tapDelete(model.state.rows.single().id)
         accounts.archive(account.id)
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertNull(state.deleteDialog)
         assertEquals("刪除失敗，此帳戶(航空哩程)已封存。", state.message?.text)
@@ -1734,7 +1763,7 @@ class PointsAccountPageModelTest {
         model.tapDelete(rowIdOf(model, "將消失"))
         recordStore.delete(gone.id)
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertNull(state.deleteDialog)
         assertEquals("刪除失敗，此點數紀錄已不存在。", state.message?.text)
@@ -1750,7 +1779,7 @@ class PointsAccountPageModelTest {
         accounts.archive(account.id)
         recordStore.delete(gone.id)
 
-        assertEquals("刪除失敗，此帳戶(航空哩程)已封存。", model.confirm().message?.text)
+        assertEquals("刪除失敗，此帳戶(航空哩程)已封存。", model.confirmDeleteNow().message?.text)
     }
 
     @Test
@@ -1762,7 +1791,7 @@ class PointsAccountPageModelTest {
         model.tapDelete(rowIdOf(model, "加三"))
         recordStore.delete(gone.id)
 
-        assertEquals("刪除失敗，此點數紀錄已不存在。", model.confirm().message?.text)
+        assertEquals("刪除失敗，此點數紀錄已不存在。", model.confirmDeleteNow().message?.text)
     }
 
     @Test
@@ -1774,7 +1803,7 @@ class PointsAccountPageModelTest {
         model.tapDelete(rowIdOf(model, "加三"))
         recordStore.failWrites = true
 
-        assertEquals("刪除失敗，點數餘額不可低於 0。", model.confirm().deleteDialog?.message?.text)
+        assertEquals("刪除失敗，點數餘額不可低於 0。", model.confirmDeleteNow().deleteDialog?.message?.text)
     }
 
     @Test
@@ -1785,7 +1814,7 @@ class PointsAccountPageModelTest {
         model.tapDelete(model.state.rows.single().id)
         recordStore.failWrites = true
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         val dialog = assertNotNull(state.deleteDialog)
         assertEquals("刪除失敗，請重新操作。", dialog.message?.text)
@@ -1801,10 +1830,10 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(model.state.rows.single().id)
         recordStore.failWrites = true
-        model.confirm()
+        model.confirmDeleteNow()
         recordStore.failWrites = false
 
-        val state = model.confirm()
+        val state = model.confirmDeleteNow()
 
         assertNull(state.deleteDialog)
         assertEquals("刪除成功，點數紀錄已被刪除。", state.message?.text)
@@ -1818,9 +1847,9 @@ class PointsAccountPageModelTest {
         val model = opened(account)
         model.tapDelete(model.state.rows.single().id)
         recordStore.failWrites = true
-        val first = assertNotNull(model.confirm().deleteDialog?.message)
+        val first = assertNotNull(model.confirmDeleteNow().deleteDialog?.message)
 
-        val second = assertNotNull(model.confirm().deleteDialog?.message)
+        val second = assertNotNull(model.confirmDeleteNow().deleteDialog?.message)
 
         assertEquals(first.text, second.text)
         assertTrue(second.serial > first.serial)
@@ -1849,9 +1878,10 @@ class PointsAccountPageModelTest {
         model.tapDelete(model.state.rows.single().id)
         assertTrue(model.beginDelete())
 
-        assertFalse(model.beginDelete())
+        val secondTap = model.beginDelete()
         model.confirmDelete()
 
+        assertFalse(secondTap)
         assertEquals(emptyList(), stored(model))
     }
 
@@ -1888,11 +1918,12 @@ class PointsAccountPageModelTest {
         seed(account, PointsRecordType.INCREASE, 6)
         val model = opened(account)
         model.tapDelete(model.state.rows.first().id)
-        model.confirm()
+        model.confirmDeleteNow()
 
-        assertFalse(model.beginDelete())
+        val tapAfterTheDelete = model.beginDelete()
         model.confirmDelete()
 
+        assertFalse(tapAfterTheDelete)
         assertEquals(1, stored(model).size)
     }
 

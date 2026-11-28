@@ -228,7 +228,7 @@ class PointsPageMemory {
  */
 class PointsAccountPageModel(
     val accountId: String,
-    private val points: PointsService,
+    private val pointsService: PointsService,
     private val accounts: AccountService,
     private val today: () -> CalendarDate,
     private val memory: PointsPageMemory = PointsPageMemory(),
@@ -379,9 +379,9 @@ class PointsAccountPageModel(
         val amount = dialog.points ?: return keepDialog(dialog, PointsPageTexts.SAVE_FAILED)
         try {
             if (dialog.recordId == null) {
-                points.add(accountId, dialog.type, amount, dialog.input.date, dialog.input.note)
+                pointsService.add(accountId, dialog.type, amount, dialog.input.date, dialog.input.note)
             } else {
-                points.update(accountId, dialog.recordId, amount, dialog.input.date, dialog.input.note)
+                pointsService.update(accountId, dialog.recordId, amount, dialog.input.date, dialog.input.note)
             }
             reload(if (dialog.isAdd) PointsPageTexts.ADD_SUCCESS else PointsPageTexts.SAVE_SUCCESS, isError = false)
         } catch (e: DomainException) {
@@ -441,7 +441,7 @@ class PointsAccountPageModel(
         val dialog = state.deleteDialog ?: return state
         if (!dialog.saving) return state
         try {
-            points.delete(accountId, dialog.recordId)
+            pointsService.delete(accountId, dialog.recordId)
             reload(PointsPageTexts.DELETE_SUCCESS, isError = false)
         } catch (e: DomainException) {
             failedWrite(e, "刪除", belowZero = { keepDeleteDialog(dialog, PointsPageTexts.DELETE_BELOW_ZERO) }) {
@@ -501,7 +501,7 @@ class PointsAccountPageModel(
     /** The record of the account. A failed read shows the query failure and gives [RecordLookup.Failed]. */
     private fun lookUp(recordId: String): RecordLookup {
         val found = try {
-            points.list(accountId).firstOrNull { it.id == recordId }
+            pointsService.list(accountId).firstOrNull { it.id == recordId }
         } catch (e: Exception) {
             rethrowCancellation(e)
             state = state.copy(message = post(QUERY_FAILED_MESSAGE, isError = true))
@@ -592,7 +592,7 @@ class PointsAccountPageModel(
 
     private fun contentOf(account: Account): PointsPageContent {
         val unit = account.pointsUnit.orEmpty()
-        val records = points.list(accountId)
+        val records = pointsService.list(accountId)
         val rows = records.map { row(it, unit, active = !account.archived) }
         return PointsPageContent(
             title = account.name,
@@ -658,8 +658,8 @@ private sealed class ParsedRecordPoints {
 /** From 1 to 999,999,999 whole points; commas are ignored; a decimal part or other text is not an integer. */
 private fun parseRecordPoints(text: String): ParsedRecordPoints =
     when (val parsed = parseWholePoints(text, 1)) {
-        WholePointsParse.Blank -> ParsedRecordPoints.Blank
-        is WholePointsParse.Value -> ParsedRecordPoints.Value(parsed.points)
-        WholePointsParse.OutOfRange -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_OUT_OF_RANGE)
-        WholePointsParse.NotInteger -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_NOT_INTEGER)
+        ParsedWholePoints.Blank -> ParsedRecordPoints.Blank
+        is ParsedWholePoints.Value -> ParsedRecordPoints.Value(parsed.points)
+        ParsedWholePoints.OutOfRange -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_OUT_OF_RANGE)
+        ParsedWholePoints.NotInteger -> ParsedRecordPoints.Error(PointsPageTexts.POINTS_NOT_INTEGER)
     }

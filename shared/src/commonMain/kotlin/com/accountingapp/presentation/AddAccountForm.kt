@@ -240,29 +240,29 @@ internal sealed class ParsedInitialPoints {
 }
 
 /** The text of a points field read as whole points: the one parser of the initial points and of a points record. */
-internal sealed class WholePointsParse {
-    data class Value(val points: Long) : WholePointsParse()
-    data object Blank : WholePointsParse()
-    data object OutOfRange : WholePointsParse()
-    data object NotInteger : WholePointsParse()
+internal sealed class ParsedWholePoints {
+    data class Value(val points: Long) : ParsedWholePoints()
+    data object Blank : ParsedWholePoints()
+    data object OutOfRange : ParsedWholePoints()
+    data object NotInteger : ParsedWholePoints()
 }
 
 /** From [min] to 999,999,999 whole points; commas are ignored; a decimal part or other text is not an integer. */
-internal fun parseWholePoints(text: String, min: Long): WholePointsParse =
+internal fun parseWholePoints(text: String, min: Long): ParsedWholePoints =
     when (val parsed = parseAmount(text, Currency.TWD, min, Amounts.MAX_INPUT)) {
-        AmountParse.Blank -> WholePointsParse.Blank
-        is AmountParse.Value -> WholePointsParse.Value(parsed.minor)
+        AmountParse.Blank -> ParsedWholePoints.Blank
+        is AmountParse.Value -> ParsedWholePoints.Value(parsed.minor)
         is AmountParse.Invalid ->
-            if (parsed.problem == AmountProblem.OutOfRange) WholePointsParse.OutOfRange else WholePointsParse.NotInteger
+            if (parsed.problem == AmountProblem.OutOfRange) ParsedWholePoints.OutOfRange else ParsedWholePoints.NotInteger
     }
 
 /** From 0 to 999,999,999 whole points. */
 internal fun parseInitialPoints(text: String): ParsedInitialPoints =
     when (val parsed = parseWholePoints(text, 0)) {
-        WholePointsParse.Blank -> ParsedInitialPoints.Blank
-        is WholePointsParse.Value -> ParsedInitialPoints.Value(parsed.points)
-        WholePointsParse.OutOfRange -> ParsedInitialPoints.Error(AddAccountError.InitialPointsOutOfRange)
-        WholePointsParse.NotInteger -> ParsedInitialPoints.Error(AddAccountError.InitialPointsNotInteger)
+        ParsedWholePoints.Blank -> ParsedInitialPoints.Blank
+        is ParsedWholePoints.Value -> ParsedInitialPoints.Value(parsed.points)
+        ParsedWholePoints.OutOfRange -> ParsedInitialPoints.Error(AddAccountError.InitialPointsOutOfRange)
+        ParsedWholePoints.NotInteger -> ParsedInitialPoints.Error(AddAccountError.InitialPointsNotInteger)
     }
 
 private fun initialRateError(text: String): AddAccountError? = try {
