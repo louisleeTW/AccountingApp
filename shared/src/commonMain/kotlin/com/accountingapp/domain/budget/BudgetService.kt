@@ -99,16 +99,19 @@ class BudgetService(
      * Reads the records once. An expense counts its TWD value ([Transaction.twdValue]: the credited amount of a card expense, else the
      * amount at the rate of the record) for its own account and its category; a transfer with a fee counts the TWD value of the fee for
      * its source account. Income, the transfer amount, and a card payment (not a record) count nowhere. The accounts include the
-     * archived ones, whose records still count.
+     * archived ones, whose records still count. The records of a points account count in no budget.
      */
     private fun monthlyUsed(month: YearMonth): MonthlyUsed {
         val records = transactions.getAll().filter { it.date in month }
-        val currencies = accounts.list(includeArchived = true).associate { it.id to it.currency }
+        val accountList = accounts.list(includeArchived = true)
+        val currencies = accountList.associate { it.id to it.currency }
+        val pointsIds = accountList.filter { it.isPoints }.map { it.id }.toSet()
         fun currencyOf(id: String) = currencies[id] ?: fail(DomainError.AccountNotFound)
         val byAccount = mutableMapOf<String, MutableList<Long>>()
         val byCategory = mutableMapOf<String, MutableList<Long>>()
         val fees = mutableListOf<Long>()
         for (record in records) {
+            if (record.accountId in pointsIds) continue
             when (record.type) {
                 TransactionType.EXPENSE -> {
                     val value = record.twdValue(currencyOf(record.accountId))

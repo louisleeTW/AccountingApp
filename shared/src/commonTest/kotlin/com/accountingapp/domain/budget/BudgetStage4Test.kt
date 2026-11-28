@@ -545,6 +545,45 @@ class BudgetStage4Test {
     }
 
     @Test
+    fun anExpenseOnAPointsAccountCountsInNoCategoryRow() {
+        val cash = world.cash("現金", 0)
+        val points = world.points("點數")
+        expense(cash, 30, day(11, 3))
+        expense(points, 500, day(11, 5))
+
+        assertEquals(30L, categoryRow(world.food.id).used)
+        assertEquals(30L, accountRow(cash.id).used)
+        assertTrue(budgets.accountRows(november).none { it.targetId == points.id })
+    }
+
+    @Test
+    fun aTransferFeeOnAPointsAccountCountsInNoFeeRowAndNoAccountRow() {
+        val cash = world.cash("現金", 0)
+        val bank = world.current("銀行", 0)
+        val points = world.points("點數")
+        transfer(cash, bank, 10, day(11, 2), feeAmount = 5)
+        transfer(points, cash, 100, day(11, 6), feeAmount = 20)
+
+        assertEquals(5L, categoryRow(fee.id).used)
+        assertEquals(5L, accountRow(cash.id).used)
+        assertTrue(budgets.accountRows(november).none { it.targetId == points.id })
+    }
+
+    @Test
+    fun theRecordsOfAPointsAccountCountInNoRowOfBothTables() {
+        val bank = world.current("銀行", 0)
+        val points = world.points("點數")
+        expense(points, 500, day(11, 5))
+        transfer(points, bank, 100, day(11, 6), feeAmount = 20)
+        expense(points, 40, day(11, 30), adjustment)
+
+        val rows = budgets.rows(november)
+
+        assertEquals(listOf(0L), rows.accounts.map { it.used })
+        assertTrue(rows.categories.all { it.used == 0L })
+    }
+
+    @Test
     fun anArchivedAccountIsNotARowAndItsSettingStaysForTheRestore() {
         val old = world.cash("舊現金", 0)
         accountBudget(old, 900)
