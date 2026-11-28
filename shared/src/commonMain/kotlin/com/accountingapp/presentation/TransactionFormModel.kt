@@ -438,6 +438,9 @@ internal object RecordFormRules {
     const val CATEGORY_REQUIRED = "請選擇分類。"
     const val UNSUPPORTED_TRANSFER = "不支援兩種不同外幣之間的轉帳。"
 
+    /** 付款方式 back to 帳戶扣款: no card, the consumption currency TWD, and no rate and no 入帳金額. The one place of this reset. */
+    fun withoutCard(form: TransactionForm) = form.copy(cardId = null, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+
     /** The message of a failed 取得匯率 result, or null for a rate. One text for the record form and the rule form. */
     fun fetchErrorOf(result: RateFetchResult, request: RateFetchRequest): String? = when (result) {
         is RateFetchResult.Success -> null
@@ -635,9 +638,8 @@ internal object RecordFormRules {
      * A transfer has no line items and no store: they and 整單折扣 are cleared, and the amount stays as the last calculated
      * one. Between expense and income the items and the store stay.
      */
-    fun switchType(form: TransactionForm, type: TransactionType) = form.copy(
-        type = type, accountId = null, toAccountId = null, categoryId = null, rateText = "", amountInText = "", amountInOverflow = false,
-        cardId = null, consumptionCurrency = Currency.TWD, creditedText = "",
+    fun switchType(form: TransactionForm, type: TransactionType) = withoutCard(form).copy(
+        type = type, accountId = null, toAccountId = null, categoryId = null, amountInText = "", amountInOverflow = false,
         items = form.items.takeIf { type != TransactionType.TRANSFER }.orEmpty(),
         receiptDiscountText = if (type == TransactionType.TRANSFER) RECEIPT_DISCOUNT_DEFAULT else form.receiptDiscountText,
         storeId = form.storeId.takeIf { type != TransactionType.TRANSFER },
@@ -664,7 +666,7 @@ internal object RecordFormRules {
     private fun afterAccountChange(old: TransactionForm, new: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
         if (old.cardId != null && old.type != TransactionType.TRANSFER) {
             if (old.accountId == new.accountId) return new
-            return new.copy(cardId = null, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+            return withoutCard(new)
         }
         val before = currenciesOf(old, currencyOf).rateCurrency
         val after = currenciesOf(new, currencyOf).rateCurrency
@@ -794,7 +796,7 @@ internal object RecordFormRules {
     fun selectPaymentMethod(form: TransactionForm, cardId: String?, currencyOf: CurrencyOf): TransactionForm {
         if (form.type == TransactionType.TRANSFER || cardId == form.cardId) return form
         val next = if (cardId == null || form.cardId == null) {
-            form.copy(cardId = cardId, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+            withoutCard(form).copy(cardId = cardId)
         } else {
             form.copy(cardId = cardId)
         }
@@ -2018,16 +2020,12 @@ class RecordFormModel(
                     }
                 }
                 val clearsCard = FormField.Card in outcome.clear
-                val cleared = form.copy(
+                // 付款方式 goes back to 帳戶扣款; the consumption currency, the rate, and 入帳金額 go with the card.
+                val cleared = (if (clearsCard) RecordFormRules.withoutCard(form) else form).copy(
                     accountId = form.accountId.takeUnless { FormField.Account in outcome.clear },
                     toAccountId = form.toAccountId.takeUnless { FormField.ToAccount in outcome.clear },
                     categoryId = form.categoryId.takeUnless { FormField.Category in outcome.clear },
                     storeId = form.storeId.takeUnless { FormField.Store in outcome.clear },
-                    // 付款方式 goes back to 帳戶扣款; the consumption currency, the rate, and 入帳金額 go with the card.
-                    cardId = form.cardId.takeUnless { clearsCard },
-                    consumptionCurrency = if (clearsCard) Currency.TWD else form.consumptionCurrency,
-                    rateText = if (clearsCard) "" else form.rateText,
-                    creditedText = if (clearsCard) "" else form.creditedText,
                 )
                 next = next.copy(
                     form = cleared,
