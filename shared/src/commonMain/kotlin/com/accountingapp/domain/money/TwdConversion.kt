@@ -25,6 +25,12 @@ object TwdConversion {
     }
 
     /**
+     * The TWD value of the fee of a transfer: [fee] for a source in TWD or no fee, else [fee] times [rate] rounded half up (see [toTwd]).
+     * A fee above 0 of a foreign source without a [rate] fails with [DomainError.RecordRateRequired].
+     */
+    fun feeToTwd(fee: Long, sourceCurrency: Currency, rate: ExchangeRate?): Long = if (fee == 0L) 0 else toTwd(fee, sourceCurrency, rate)
+
+    /**
      * The amount in [currency] that [twd] buys at [rate]: twd / rate, rounded half away from zero to the smallest unit
      * of [currency]. Fails with [DomainError.ConversionOutOfRange] when the numerator does not fit in a `Long`.
      */

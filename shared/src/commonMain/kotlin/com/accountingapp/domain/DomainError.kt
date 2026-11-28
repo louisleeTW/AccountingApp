@@ -53,6 +53,12 @@ sealed class DomainError {
     /** The amount in of a transfer is neither the amount out converted at the rate nor the amount that the rate was recalculated from. */
     data object AmountInMismatch : DomainError()
 
+    /** The fee of a transfer is below 0, or above 999,999,999 in the currency of the source account. */
+    data object FeeOutOfRange : DomainError()
+
+    /** An expense or an income has a fee. Only a transfer has one. */
+    data object FeeNotAllowed : DomainError()
+
     /** A transfer between two different foreign currencies. */
     data object UnsupportedTransfer : DomainError()
 

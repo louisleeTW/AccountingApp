@@ -184,6 +184,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 reward = transaction.reward,
                 reward_manual = transaction.rewardManual.toLong(),
                 reward_for_id = transaction.rewardForId,
+                fee = transaction.fee,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -207,6 +208,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 reward = transaction.reward,
                 reward_manual = transaction.rewardManual.toLong(),
                 reward_for_id = transaction.rewardForId,
+                fee = transaction.fee,
             )
             if (transaction.lineItems !== ItemsNotRead) {
                 queries.deleteLineItemsOf(transaction.id)
@@ -254,6 +256,7 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         reward = reward,
         rewardManual = reward_manual != 0L,
         rewardForId = reward_for_id,
+        fee = fee,
     )
 
     private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)

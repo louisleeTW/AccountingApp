@@ -1,0 +1,4 @@
+-- Stage 4: the optional fee of a transfer (轉帳手續費), in the currency of the source account. Every account, category, record,
+-- line item, store, budget, points record, card, card payment and recurring rule of an installed stage-3 or earlier stage-4
+-- database keeps its rows. A record that exists has no fee (0).
+ALTER TABLE record ADD COLUMN fee INTEGER NOT NULL DEFAULT 0;

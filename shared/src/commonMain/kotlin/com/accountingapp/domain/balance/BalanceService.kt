@@ -43,9 +43,9 @@ data class AssetOverview(
 )
 
 /**
- * Balance = initial balance + income and transfers in - expenses and transfers out - card payments, in the currency of
- * the account. A transfer takes its amount out of the source account and puts its amount in (or, for one currency, the
- * same amount) into the target account. A payment of a card lowers its deduct account by its amount. An expense or an
+ * Balance = initial balance + income and transfers in - expenses and transfers out - transfer fees - card payments, in the
+ * currency of the account. A transfer takes its amount out and its fee of the source account and puts its amount in (or, for
+ * one currency, the same amount) into the target account; the fee does not reach the target. A payment of a card lowers its deduct account by its amount. An expense or an
  * income with a card (刷卡支出, 刷退) changes no balance. All records and payments count, also those with a future date.
  * There is no upper limit.
  * A TWD value or a total that does not fit in a 64-bit integer fails with [DomainError.TwdValueOutOfRange].
@@ -89,6 +89,15 @@ class BalanceService(
         if (transaction.type == TransactionType.TRANSFER) return null
         val account = accounts.get(transaction.accountId) ?: fail(DomainError.AccountNotFound)
         return transaction.twdValue(account.currency)
+    }
+
+    /**
+     * The TWD value of the fee of a transfer (the fee for a TWD source, else the fee times the rate of the transfer, rounded half up);
+     * 0 for a record without a fee, an expense, and an income. The month totals and the budgets read it.
+     */
+    fun feeTwdValueOf(transaction: Transaction): Long {
+        val account = accounts.get(transaction.accountId) ?: fail(DomainError.AccountNotFound)
+        return transaction.feeTwdValue(account.currency)
     }
 
     /** Total assets: the TWD balances plus the TWD values of the foreign accounts that are not archived. */
@@ -163,7 +172,7 @@ class BalanceService(
         TransactionType.INCOME -> if (t.accountId == accountId) t.amount else 0
         TransactionType.EXPENSE -> if (t.accountId == accountId) -t.amount else 0
         TransactionType.TRANSFER -> when (accountId) {
-            t.accountId -> -t.amount
+            t.accountId -> -(t.amount + t.fee)
             t.toAccountId -> t.amountIn ?: t.amount
             else -> 0
         }

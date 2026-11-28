@@ -73,6 +73,11 @@ data class Transaction(
      * or delete such a record alone; it changes and goes with its card expense.
      */
     val rewardForId: String? = null,
+    /**
+     * The fee of a transfer (轉帳手續費), 0 to 999,999,999 in the currency and the decimals of the source account [accountId]; 0 is no
+     * fee. The source account pays it on top of [amount]; the target account is not affected. 0 for every other record.
+     */
+    val fee: Long = 0,
 ) {
     /** True for the income record that a cash reward posted. */
     val isPostedReward: Boolean get() = rewardForId != null
@@ -96,6 +101,12 @@ data class Transaction(
      * [accountCurrency].
      */
     fun twdValue(accountCurrency: Currency): Long = creditedTwd ?: TwdConversion.toTwd(amount, accountCurrency, rate)
+
+    /**
+     * The TWD value of the [fee] of a transfer: the fee itself for a source account in TWD, else the fee times [rate] rounded half up;
+     * 0 for no fee. [sourceCurrency] is the currency of the source account [accountId].
+     */
+    fun feeTwdValue(sourceCurrency: Currency): Long = TwdConversion.feeToTwd(fee, sourceCurrency, rate)
 }
 
 /**
@@ -192,4 +203,9 @@ data class TransactionDraft(
     val reward: Long? = null,
     /** True when [reward] is a value that the user changed by hand. It is stored with the record. */
     val rewardManual: Boolean = false,
+    /**
+     * For a transfer: the fee that the source account pays (0 is none), in the currency of the source account, 0 to 999,999,999. A
+     * transfer between two accounts of one foreign currency with a fee above 0 needs [rate]. Any other record has none.
+     */
+    val fee: Long = 0,
 )

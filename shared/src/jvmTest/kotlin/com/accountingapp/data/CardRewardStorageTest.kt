@@ -81,8 +81,8 @@ class CardRewardStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsSixVersionsAboveStage3BecauseOfTheRewardColumnsOfTheRecordAndThePointsRecord() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 6L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsSevenVersionsAboveStage3BecauseOfTheRewardColumnsOfTheRecordAndThePointsRecordAndTheTransferFee() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 7L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -95,7 +95,7 @@ class CardRewardStorageTest {
 
         assertEquals(tableColumns(created, "record"), tableColumns(migrated, "record"))
         assertEquals(tableColumns(created, "points_record"), tableColumns(migrated, "points_record"))
-        assertEquals(listOf("reward", "reward_manual", "reward_for_id"), tableColumns(migrated, "record").map { it[0] }.takeLast(3))
+        assertEquals(listOf("reward", "reward_manual", "reward_for_id", "fee"), tableColumns(migrated, "record").map { it[0] }.takeLast(4))
         assertEquals(listOf("reward_for_id"), tableColumns(migrated, "points_record").map { it[0] }.takeLast(1))
         migrated.close()
         created.close()

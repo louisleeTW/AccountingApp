@@ -167,6 +167,8 @@ class TransactionService(
     /**
      * The checks run in this order: the amount (in the currency of the account, or the consumption currency of a card
      * record), the note, the account, the card, the line items, the checks of the type, then the range of the reward.
+     * The checks of a transfer: the target account, the same account, the category, the store, the fee range, then the
+     * currencies of the two accounts (the rate and the amount in). An expense or income takes no fee; that check comes first.
      */
     private fun validate(
         draft: TransactionDraft,
@@ -188,9 +190,11 @@ class TransactionService(
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
                 if (draft.storeId != null) fail(DomainError.StoreNotAllowed)
+                if (draft.fee !in 0..AmountLimits.maxInput(requireNotNull(source).currency)) fail(DomainError.FeeOutOfRange)
                 checkTransferCurrencies(draft, requireNotNull(source), requireNotNull(accounts.get(requireNotNull(draft.toAccountId))))
             }
             TransactionType.EXPENSE, TransactionType.INCOME -> {
+                if (draft.fee != 0L) fail(DomainError.FeeNotAllowed)
                 val expected = if (draft.type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME
                 checkCategory(draft.categoryId, expected, originalCategoryId)
                 checkStore(draft.storeId, originalStoreId)
@@ -281,12 +285,14 @@ class TransactionService(
     }
 
     /**
-     * Two accounts of one currency: one amount, no rate. A TWD account and a foreign account: the rate and the amount
-     * in of the target currency. Two different foreign currencies: not supported.
+     * Two accounts of one currency: one amount, no rate; two foreign accounts of one currency with a fee above 0 need the rate
+     * (at most 9,999.999999), which counts as the latest rate of both. A TWD account and a foreign account: the rate and the
+     * amount in of the target currency. Two different foreign currencies: not supported.
      */
     private fun checkTransferCurrencies(draft: TransactionDraft, from: Account, to: Account) {
         if (from.currency == to.currency) {
-            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+            if (draft.fee > 0 && from.currency != Currency.TWD) (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
+            else if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
             if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
             return
         }
@@ -357,4 +363,5 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     cardId = cardId.takeIf { type != TransactionType.TRANSFER },
     consumptionCurrency = consumptionCurrency,
     twdAmount = twdAmount.takeIf { type != TransactionType.TRANSFER && cardId != null && consumptionCurrency != Currency.TWD },
+    fee = if (type == TransactionType.TRANSFER) fee else 0,
 )

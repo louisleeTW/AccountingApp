@@ -46,7 +46,8 @@ CREATE TABLE record (
     twd_amount INTEGER,
     reward INTEGER NOT NULL DEFAULT 0,
     reward_manual INTEGER NOT NULL DEFAULT 0,
-    reward_for_id TEXT
+    reward_for_id TEXT,
+    fee INTEGER NOT NULL DEFAULT 0
 );
 
 -- The line items of a record, in the order of adding (position 0, 1, ...). They go with their record: the repository
@@ -177,15 +178,16 @@ SELECT * FROM record ORDER BY rowid;
 insertRecordIfMissing:
 INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
     rate, amount_in, saved_at, store_id, receipt_discount, card_id, consumption_currency, twd_amount, reward, reward_manual,
-    reward_for_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    reward_for_id, fee)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
     recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at, store_id = :store_id,
     receipt_discount = :receipt_discount, card_id = :card_id, consumption_currency = :consumption_currency,
-    twd_amount = :twd_amount, reward = :reward, reward_manual = :reward_manual, reward_for_id = :reward_for_id
+    twd_amount = :twd_amount, reward = :reward, reward_manual = :reward_manual, reward_for_id = :reward_for_id,
+    fee = :fee
 WHERE id = :id;
 
 deleteRecord:
