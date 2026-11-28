@@ -7,6 +7,7 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.card.CardPaymentRepository
 import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.CardRewardPosting
 import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryRepository
@@ -16,6 +17,8 @@ import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
+import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.store.PastItem
 import com.accountingapp.domain.store.PastItems
 import com.accountingapp.domain.store.StoreRepository
@@ -24,6 +27,11 @@ import kotlin.time.Clock
 /**
  * Adds, edits, and deletes records. Balances are not checked; they can go negative.
  * [clock] gives the save time in milliseconds; each save gets a time later than every stored one, also when the clock stands still or goes back.
+ *
+ * A card expense keeps a reward, and the reward is posted to the reward account of the card (信用卡.md 回饋): an add, an edit,
+ * and a delete of the record also add, change, or delete the posted reward, in one [atomic] unit of writes. The posted reward
+ * of a cash reward is an income record that follows its card expense; an edit or a delete of that record alone is refused with
+ * [DomainError.RewardRecordLocked]. A reward on a points account is a points record of [pointsRecords].
  */
 class TransactionService(
     private val repository: TransactionRepository,
@@ -37,7 +45,23 @@ class TransactionService(
     private val cards: CardRepository = InMemoryCardRepository(),
     /** The card payments, whose add orders share one sequence with the records. The services of the app always give it. */
     private val payments: CardPaymentRepository = InMemoryCardPaymentRepository(),
+    /** The points records that a points reward is posted to. The services of the app always give it. */
+    pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
+    /** Runs the writes of one add, edit, or delete as one unit; the storage gives a database transaction. */
+    private val atomic: AtomicWrite = AtomicWrite.None,
 ) {
+    private val rewards = CardRewardPosting(
+        transactions = repository,
+        pointsRecords = pointsRecords,
+        accounts = accounts,
+        cards = cards,
+        categories = categories,
+        newTransactionId = { newId() },
+        nextTransactionOrder = { nextCreatedOrder() },
+        nextTransactionSavedAt = { nextSavedAt() },
+        clock = clock,
+    )
+
     fun get(id: String): Transaction? = repository.get(id)
 
     /** The records that are paid with the card (card expenses and card refunds) of every date, without their line items, in the order of adding. */
@@ -59,20 +83,36 @@ class TransactionService(
 
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
+        val outcome = rewards.decide(draft, original = null)
         val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
-        repository.save(transaction)
+            .copy(reward = outcome.reward, rewardManual = outcome.manual)
+        val posting = rewards.plan(transaction, previous = null)
+        atomic.run {
+            repository.save(transaction)
+            posting()
+        }
         return transaction
     }
 
-    /** The type cannot change. The record may keep an archived account or a disabled category that it already uses. */
+    /**
+     * The type cannot change. The record may keep an archived account or a disabled category that it already uses. A posted
+     * cash reward cannot be edited alone: the checks are the record is missing, the record is a posted reward, the type
+     * changed, then the checks of the values.
+     */
     fun edit(id: String, draft: TransactionDraft): Transaction {
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
+        if (original.isPostedReward) fail(DomainError.RewardRecordLocked)
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
+        val outcome = rewards.decide(draft, original)
         val transaction = draft.toTransaction(
             id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
-        )
-        repository.save(transaction)
+        ).copy(reward = outcome.reward, rewardManual = outcome.manual)
+        val posting = rewards.plan(transaction, previous = original)
+        atomic.run {
+            repository.save(transaction)
+            posting()
+        }
         return transaction
     }
 
@@ -102,9 +142,14 @@ class TransactionService(
         validate(draft, keepAccountIds, keepCategoryId, keepStoreId, keepCardId)
     }
 
+    /** Deletes the record and the reward that it posted. A posted cash reward cannot be deleted alone. */
     fun delete(id: String) {
-        repository.get(id) ?: fail(DomainError.TransactionNotFound)
-        repository.delete(id)
+        val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
+        if (original.isPostedReward) fail(DomainError.RewardRecordLocked)
+        atomic.run {
+            rewards.removeFor(id)
+            repository.delete(id)
+        }
     }
 
     /** One number above every record and every card payment, so that the two kinds can be sorted by the order of adding. */
@@ -121,7 +166,7 @@ class TransactionService(
 
     /**
      * The checks run in this order: the amount (in the currency of the account, or the consumption currency of a card
-     * record), the note, the account, the card, the line items, then the checks of the type.
+     * record), the note, the account, the card, the line items, the checks of the type, then the range of the reward.
      */
     private fun validate(
         draft: TransactionDraft,
@@ -152,6 +197,7 @@ class TransactionService(
                 checkExpenseOrIncomeCurrency(draft, requireNotNull(source))
             }
         }
+        rewards.checkRewardRange(draft)
     }
 
     /**

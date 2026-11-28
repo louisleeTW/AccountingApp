@@ -33,6 +33,7 @@ import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreRepository
+import com.accountingapp.domain.transaction.AtomicWrite
 import com.accountingapp.domain.transaction.ItemsNotRead
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
@@ -180,6 +181,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 card_id = transaction.cardId,
                 consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
                 twd_amount = transaction.twdAmount,
+                reward = transaction.reward,
+                reward_manual = transaction.rewardManual.toLong(),
+                reward_for_id = transaction.rewardForId,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -200,6 +204,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 card_id = transaction.cardId,
                 consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
                 twd_amount = transaction.twdAmount,
+                reward = transaction.reward,
+                reward_manual = transaction.rewardManual.toLong(),
+                reward_for_id = transaction.rewardForId,
             )
             if (transaction.lineItems !== ItemsNotRead) {
                 queries.deleteLineItemsOf(transaction.id)
@@ -244,9 +251,17 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         cardId = card_id,
         consumptionCurrency = consumption_currency?.let(Currency::valueOf) ?: Currency.TWD,
         twdAmount = twd_amount,
+        reward = reward,
+        rewardManual = reward_manual != 0L,
+        rewardForId = reward_for_id,
     )
 
     private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)
+}
+
+/** The writes of one call of the record service in one database transaction: an exception rolls back every one of them. */
+class SqlDelightAtomicWrite(private val database: AccountingDatabase) : AtomicWrite {
+    override fun <T> run(block: () -> T): T = database.transactionWithResult { block() }
 }
 
 class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository {
@@ -308,6 +323,7 @@ class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRec
                 origin = record.origin.name,
                 saved_at = record.savedAt,
                 created_order = record.createdOrder,
+                reward_for_id = record.rewardForId,
             )
             queries.updatePointsRecord(
                 id = record.id,
@@ -319,6 +335,7 @@ class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRec
                 origin = record.origin.name,
                 saved_at = record.savedAt,
                 created_order = record.createdOrder,
+                reward_for_id = record.rewardForId,
             )
         }
     }
@@ -337,6 +354,7 @@ class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRec
         origin = PointsRecordOrigin.valueOf(origin),
         savedAt = saved_at,
         createdOrder = created_order,
+        rewardForId = reward_for_id,
     )
 }
 

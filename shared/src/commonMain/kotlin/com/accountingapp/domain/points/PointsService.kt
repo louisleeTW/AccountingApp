@@ -3,7 +3,6 @@ package com.accountingapp.domain.points
 import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.fail
@@ -24,7 +23,7 @@ import kotlin.time.Clock
 class PointsService(
     private val records: PointsRecordRepository,
     private val accounts: AccountRepository,
-    private val newId: () -> String = SequentialIds("points-record") { records.getAll().map { it.id } },
+    private val newId: () -> String = { nextPointsRecordId(records) },
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     fun balanceOf(accountId: String): Long {
@@ -113,4 +112,15 @@ class PointsService(
     private companion object {
         const val MAX_NOTE_LENGTH = 100
     }
+}
+
+/**
+ * The next id of a points record: `points-record-` and the highest stored number plus one. It reads the repository on each
+ * call, so the service of the manual records and the posting of the card rewards never give the same id, whichever of them
+ * saved last.
+ */
+internal fun nextPointsRecordId(records: PointsRecordRepository): String {
+    val prefix = "points-record-"
+    val highest = records.getAll().mapNotNull { it.id.removePrefix(prefix).takeIf { _ -> it.id.startsWith(prefix) }?.toLongOrNull() }.maxOrNull() ?: 0L
+    return "$prefix${highest + 1}"
 }

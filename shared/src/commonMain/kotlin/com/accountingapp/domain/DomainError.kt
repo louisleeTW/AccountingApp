@@ -111,6 +111,15 @@ sealed class DomainError {
     /** A transfer has a card. A transfer has no payment method. */
     data object CardNotAllowed : DomainError()
 
+    /** The reward of a card expense is below 0 or above 999,999,999. */
+    data object RewardOutOfRange : DomainError()
+
+    /** An edit or a delete of a posted cash reward (a record that follows a card expense) alone. The user changes it only through the card expense. */
+    data object RewardRecordLocked : DomainError()
+
+    /** A cash reward has to be posted, and the fixed income category 信用卡回饋 does not exist. */
+    data object FixedCategoryMissing : DomainError()
+
     /** A record without a card has a consumption currency other than TWD. */
     data object ConsumptionCurrencyNotAllowed : DomainError()
 

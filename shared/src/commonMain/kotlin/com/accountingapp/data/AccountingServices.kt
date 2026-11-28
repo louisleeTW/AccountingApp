@@ -34,6 +34,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, stores = storeRepository, cards = cardRepository,
         payments = cardPaymentRepository,
+        pointsRecords = pointsRecordRepository, atomic = SqlDelightAtomicWrite(database),
     )
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
     val accounts = AccountService(

@@ -23,6 +23,8 @@ data class PointsRecord(
     val savedAt: Long,
     /** Creation order, the last tie-break of the list. */
     val createdOrder: Long,
+    /** Set only on a card reward: the id of the card expense that it follows. The user cannot edit or delete such a record alone. */
+    val rewardForId: String? = null,
 ) {
     /** The change of the balance: [points] for an increase, minus [points] for a decrease. */
     val signedPoints: Long get() = if (type == PointsRecordType.INCREASE) points else -points

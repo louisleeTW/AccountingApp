@@ -43,7 +43,10 @@ CREATE TABLE record (
     receipt_discount INTEGER NOT NULL DEFAULT 0,
     card_id TEXT,
     consumption_currency TEXT,
-    twd_amount INTEGER
+    twd_amount INTEGER,
+    reward INTEGER NOT NULL DEFAULT 0,
+    reward_manual INTEGER NOT NULL DEFAULT 0,
+    reward_for_id TEXT
 );
 
 -- The line items of a record, in the order of adding (position 0, 1, ...). They go with their record: the repository
@@ -75,7 +78,8 @@ CREATE TABLE budget (
     PRIMARY KEY (kind, target_id, month)
 );
 
--- The records of a points account. origin is MANUAL (typed by the user) or CARD_REWARD (posted by a card reward).
+-- The records of a points account. origin is MANUAL (typed by the user) or CARD_REWARD (posted by a card reward);
+-- reward_for_id is the card expense that a CARD_REWARD record follows, NULL for a MANUAL record.
 CREATE TABLE points_record (
     id TEXT NOT NULL PRIMARY KEY,
     account_id TEXT NOT NULL,
@@ -85,7 +89,8 @@ CREATE TABLE points_record (
     note TEXT NOT NULL,
     origin TEXT NOT NULL,
     saved_at INTEGER NOT NULL,
-    created_order INTEGER NOT NULL
+    created_order INTEGER NOT NULL,
+    reward_for_id TEXT
 );
 
 -- A credit card. reward_rate is in hundredths of a percent (150 is 1.5 %); closing_day, due_day, reward_rate and
@@ -171,15 +176,16 @@ SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
 INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
-    rate, amount_in, saved_at, store_id, receipt_discount, card_id, consumption_currency, twd_amount)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    rate, amount_in, saved_at, store_id, receipt_discount, card_id, consumption_currency, twd_amount, reward, reward_manual,
+    reward_for_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
     recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at, store_id = :store_id,
     receipt_discount = :receipt_discount, card_id = :card_id, consumption_currency = :consumption_currency,
-    twd_amount = :twd_amount
+    twd_amount = :twd_amount, reward = :reward, reward_manual = :reward_manual, reward_for_id = :reward_for_id
 WHERE id = :id;
 
 deleteRecord:
@@ -231,12 +237,12 @@ selectPointsRecordsOf:
 SELECT * FROM points_record WHERE account_id = ? ORDER BY rowid;
 
 insertPointsRecordIfMissing:
-INSERT OR IGNORE INTO points_record (id, account_id, type, points, date, note, origin, saved_at, created_order)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO points_record (id, account_id, type, points, date, note, origin, saved_at, created_order, reward_for_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updatePointsRecord:
 UPDATE points_record SET account_id = :account_id, type = :type, points = :points, date = :date, note = :note,
-    origin = :origin, saved_at = :saved_at, created_order = :created_order
+    origin = :origin, saved_at = :saved_at, created_order = :created_order, reward_for_id = :reward_for_id
 WHERE id = :id;
 
 deletePointsRecord:

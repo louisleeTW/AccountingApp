@@ -47,8 +47,8 @@ class PointsRecordStorageTest {
     }
 
     @Test
-    fun theCurrentSchemaIsFiveVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsAndTheCardRecords() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 5L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsSixVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsAndTheRewards() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 6L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -248,7 +248,7 @@ class PointsRecordStorageTest {
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 2L)
         val services = AccountingServices(database, today = { today })
 
-        assertEquals(14L, AccountingDatabase.Schema.version)
+        assertEquals(15L, AccountingDatabase.Schema.version)
         val account = services.accounts.get("account-4")!!
         assertEquals("哩", account.pointsUnit)
         assertEquals(1_200L, account.initialPoints)

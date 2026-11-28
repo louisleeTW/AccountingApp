@@ -61,7 +61,22 @@ data class Transaction(
      * Null for every other record; see [creditedTwd].
      */
     val twdAmount: Long? = null,
+    /**
+     * The reward of a card expense, 0 to 999,999,999, in the unit of the account that got it (New Taiwan dollars or points). 0 for
+     * every other record: a record without a card, a refund, a card expense without a rate, and one in the category 對帳調整.
+     */
+    val reward: Long = 0,
+    /** True when the user changed [reward] by hand: the form does not calculate it again for this record until the user asks. */
+    val rewardManual: Boolean = false,
+    /**
+     * Set only on the income record that a cash reward posted: the id of the card expense that it follows. The user cannot edit
+     * or delete such a record alone; it changes and goes with its card expense.
+     */
+    val rewardForId: String? = null,
 ) {
+    /** True for the income record that a cash reward posted. */
+    val isPostedReward: Boolean get() = rewardForId != null
+
     /**
      * 入帳金額: the TWD amount that a card record puts into the unpaid amount of its card, the reports, and the budgets.
      * It is [amount] for a card record in TWD, [twdAmount] for one in a foreign currency, and null for a record without a card.
@@ -168,4 +183,12 @@ data class TransactionDraft(
     val consumptionCurrency: Currency = Currency.TWD,
     /** With a card in a foreign currency: 入帳金額, 1 to 999,999,999; it is [amount] converted at [rate], or the amount that gives the rate. Otherwise null. */
     val twdAmount: Long? = null,
+    /**
+     * For a card expense: the reward that the user sees in the form (0 to 999,999,999). Null means that the service calculates
+     * it with the current rate of the card (a generated record, or an edit that carries no form value). Ignored for a record
+     * that has no reward (see [Transaction.reward]); still checked for its range.
+     */
+    val reward: Long? = null,
+    /** True when [reward] is a value that the user changed by hand. It is stored with the record. */
+    val rewardManual: Boolean = false,
 )
