@@ -509,7 +509,7 @@ class RecurringStatsTest {
     }
 
     @Test
-    fun theShareTextOfAZeroSharePartIsZeroPointZeroPercent() {
+    fun theShareTextShowsOneDecimalForEachShare() {
         assertEquals("0.0%", RecurringRingPart("A", 0, 0).shareText)
         assertEquals("0.3%", RecurringRingPart("手續費", 30, 3).shareText)
         assertEquals("12.5%", RecurringRingPart("A", 1, 125).shareText)

@@ -287,7 +287,7 @@ class RecurringListStatsTest {
     }
 
     @Test
-    fun theAmountOfATransferRuleDoesNotCountOnlyItsFee() {
+    fun onlyTheFeeOfATransferRuleCountsNotItsAmount() {
         create(transfer(amount = 10_000, fee = 30))
 
         val stats = stats()
