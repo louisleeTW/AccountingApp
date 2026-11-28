@@ -61,7 +61,23 @@ data class AddAccountForm(
 /** The options of the currency dropdown, in order. */
 val accountCurrencyOptions: List<Currency> = Currency.entries
 
-fun currencyOptionLabel(currency: Currency): String = if (currency == Currency.TWD) "TWD（新台幣）" else currency.name
+/** The text of an option of the currency dropdown: the code and the Chinese name of the currency, for example `USD（美元）`. */
+fun currencyOptionLabel(currency: Currency): String = "${currency.name}（${currencyChineseName(currency)}）"
+
+/** The Chinese name of a currency, as a user in Taiwan knows it. */
+fun currencyChineseName(currency: Currency): String = when (currency) {
+    Currency.TWD -> "新台幣"
+    Currency.USD -> "美元"
+    Currency.JPY -> "日圓"
+    Currency.EUR -> "歐元"
+    Currency.CNY -> "人民幣"
+    Currency.HKD -> "港幣"
+    Currency.KRW -> "韓元"
+    Currency.GBP -> "英鎊"
+    Currency.AUD -> "澳幣"
+    Currency.SGD -> "新加坡幣"
+    Currency.THB -> "泰銖"
+}
 
 /** The type options are enabled only when adding: the type cannot change after the account exists. */
 fun accountTypeEnabled(isEdit: Boolean): Boolean = !isEdit
