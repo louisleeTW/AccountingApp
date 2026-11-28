@@ -48,7 +48,8 @@ class AccountsScreenModel(private val service: AccountService) {
 
     /**
      * Maturity date (from the date picker) and interest rate are optional and are read only for a fixed deposit.
-     * For other types they are ignored, because the form hides them.
+     * For other types they are ignored, because the form hides them. A points account is added by
+     * [AccountFormModel], which has its unit and its initial points; this model refuses it.
      */
     fun add(
         name: String,
@@ -57,6 +58,7 @@ class AccountsScreenModel(private val service: AccountService) {
         maturityDate: CalendarDate? = null,
         interestRateText: String = "",
     ): AddAccountResult {
+        require(type != AccountType.POINTS) { "A points account is added by AccountFormModel." }
         val balance = when (val parsed = parseBalance(balanceText)) {
             is ParsedBalance.Value -> parsed.amount
             is ParsedBalance.Error -> return AddAccountResult.Invalid(parsed.error)

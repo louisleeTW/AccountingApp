@@ -399,6 +399,19 @@ class PointsAccountFormTest {
     }
 
     @Test
+    fun aHiddenInvalidRateOnEditOfANonFixedAccountDoesNotStopTheSave() {
+        val account = service.create("活存", AccountType.CURRENT, 10)
+
+        val outcome = model.update(
+            account.id,
+            AddAccountForm(name = "活存", type = AccountType.CURRENT, balanceText = "10", interestRateText = "200"),
+        )
+
+        assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(活存)已更新。"), outcome)
+        assertNull(service.get(account.id)!!.interestRate)
+    }
+
+    @Test
     fun aDuplicateNameOfAPointsAccountStaysOnTheFormWithTheNameMessage() {
         service.create("航空哩程", AccountType.CASH, 0)
 
