@@ -332,6 +332,59 @@ class BudgetStage4Test {
         assertEquals(315L, categoryRow(world.food.id).used)
     }
 
+    /**
+     * A card expense of USD 10.00 with the 入帳金額 [credited], saved straight into the repository. The service refuses a record whose
+     * rate and 入帳金額 disagree and one without a rate, so the budget rows must read the 入帳金額 of the record alone: with the rate 31.5
+     * a count by amount x rate gives 315 where the record holds 320.
+     */
+    private fun foreignCardExpense(
+        card: Card, account: Account, date: CalendarDate, category: Category, credited: Long, rate: String? = "31.5",
+    ): Transaction {
+        val record = Transaction(
+            id = "foreign-card-${world.transactionRepository.getAll().size}", type = TransactionType.EXPENSE, date = date, amount = 1_000,
+            accountId = account.id, categoryId = category.id, createdOrder = 100L + world.transactionRepository.getAll().size,
+            rate = rate?.let(ExchangeRate::parse), cardId = card.id, consumptionCurrency = Currency.USD, twdAmount = credited,
+        )
+        world.transactionRepository.save(record)
+        return record
+    }
+
+    @Test
+    fun aForeignCardExpenseCountsItsCreditedAmountWhenItDiffersFromTheAmountTimesTheRate() {
+        val bank = world.current("銀行", 0)
+        val card = world.card(bank, "玉山")
+        cardExpense(card, bank, 1_800, day(11, 8))
+        foreignCardExpense(card, bank, day(11, 12), world.food, credited = 320)
+
+        // USD 10.00 x 31.5 = 315, but the 入帳金額 of the record is 320
+        assertEquals(2_120L, accountRow(bank.id).used)
+        assertEquals(2_120L, categoryRow(world.food.id).used)
+    }
+
+    @Test
+    fun aCardExpenseOnAForeignAccountWithoutARateCountsItsCreditedAmountAndTheRowsCanBeRead() {
+        val bank = world.current("銀行", 0)
+        val cash = world.cash("現金", 0)
+        val usd = world.usd("美元", 0)
+        val card = world.card(bank, "玉山")
+        val transport = world.categories.add(CategoryType.EXPENSE, "交通")
+        accountBudget(usd, 1_000)
+        cardExpense(card, bank, 1_800, day(11, 8))
+        foreignCardExpense(card, bank, day(11, 12), world.food, credited = 320)
+        cardExpense(card, cash, 500, day(11, 15), transport)
+        val withoutRate = foreignCardExpense(card, usd, day(11, 16), transport, credited = 320, rate = null)
+
+        assertNull(withoutRate.rate)
+        val row = accountRow(usd.id)
+        assertEquals(1_000L, row.budget)
+        assertEquals(320L, row.used)
+        assertEquals(680L, row.remaining)
+        assertEquals(2_120L, accountRow(bank.id).used)
+        assertEquals(500L, accountRow(cash.id).used)
+        assertEquals(2_120L, categoryRow(world.food.id).used)
+        assertEquals(820L, categoryRow(transport.id).used)
+    }
+
     @Test
     fun aCardRefundIsIncomeAndCountsInNoBudget() {
         val bank = world.current("銀行", 0)
@@ -489,6 +542,19 @@ class BudgetStage4Test {
 
         assertEquals(100L, accountRow(bank.id).used)
         assertEquals(100L, categoryRow(adjustment.id).used)
+    }
+
+    @Test
+    fun aForeignCardAdjustmentExpenseOfAnotherAccountThanTheBoundOneCountsItsCreditedAmountForTheAccountOfTheRecordAndForTheAdjustment() {
+        val bank = world.current("銀行", 0)
+        val cash = world.cash("現金", 0)
+        val card = world.card(bank, "玉山")
+        foreignCardExpense(card, cash, day(11, 30), adjustment, credited = 320)
+
+        // USD 10.00 x 31.5 = 315, but the 入帳金額 is 320; the record account is 現金, not the bound account 銀行
+        assertEquals(320L, accountRow(cash.id).used)
+        assertEquals(0L, accountRow(bank.id).used)
+        assertEquals(320L, categoryRow(adjustment.id).used)
     }
 
     @Test
