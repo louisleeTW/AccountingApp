@@ -6,9 +6,12 @@ import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.FixedCategories
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.AmountParse
@@ -31,15 +34,28 @@ import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.domain.transaction.toTransaction
 
-enum class FormField { Account, ToAccount, Category, Store }
+enum class FormField { Account, ToAccount, Category, Store, Card }
 
-/** The accounts a form lists: the active ones and those in [keep], by name ascending (收支紀錄.md 可選的帳戶與分類). */
+/**
+ * The accounts a form lists: the active ones and those in [keep], by name ascending, never a points account (收支紀錄.md
+ * 可選的帳戶與分類; a points account takes no part in balances, reports, and budgets).
+ */
 private fun List<Account>.selectableAccounts(keep: Set<String>): List<Account> =
-    filter { !it.archived || it.id in keep }.sortedBy { it.name.lowercase() }
+    filter { !it.isPoints && (!it.archived || it.id in keep) }.sortedBy { it.name.lowercase() }
 
-/** The categories a form lists: the enabled ones and [keep], in creation order, not grouped (收支紀錄.md 可選的帳戶與分類). */
+/**
+ * The categories a form lists: the enabled ones and [keep]; the fixed categories first in the order 手續費, 信用卡回饋, 對帳調整,
+ * then the others in creation order, not grouped (收支紀錄.md 可選的帳戶與分類).
+ */
 private fun List<Category>.selectableCategories(keep: String?): List<Category> =
-    filter { it.enabled || it.id == keep }.sortedBy { it.createdOrder }
+    filter { it.enabled || it.id == keep }.sortedWith(compareBy({ FixedCategories.rankOf(it) ?: Int.MAX_VALUE }, { it.createdOrder }))
+
+/**
+ * The cards that the 付款方式 field offers for [accountId]: the active cards bound to the account, and the card [keep] (the card
+ * of the edited record, archived or bound to another account), by name ascending (收支紀錄.md 付款方式與信用卡).
+ */
+private fun List<Card>.selectableCards(accountId: String?, keep: String?): List<Card> =
+    filter { (!it.archived && it.boundAccountId == accountId) || it.id == keep }.sortedBy { it.name.lowercase() }
 
 /**
  * What the user typed and picked in the record form. [accountId] is the source account of a transfer. The amount is in
@@ -68,6 +84,12 @@ data class TransactionForm(
     val receiptDiscountText: String = RecordFormRules.RECEIPT_DISCOUNT_DEFAULT,
     /** The store of an expense or income, or null. A transfer has none. */
     val storeId: String? = null,
+    /** 付款方式: the card of an expense or income, or null for 帳戶扣款. A transfer has none. */
+    val cardId: String? = null,
+    /** 消費幣別 of a card record: the currency of the amount, the line items, and 整單折扣. TWD without a card. */
+    val consumptionCurrency: Currency = Currency.TWD,
+    /** 入帳金額 of a card record in a foreign currency, in TWD. Empty when the form shows no such field. */
+    val creditedText: String = "",
 ) {
     companion object {
         fun empty(today: CalendarDate) = TransactionForm(TransactionType.EXPENSE, today, "", null, null, null, "")
@@ -89,11 +111,13 @@ data class TransactionFormErrors(
     val receiptDiscount: String? = null,
     /** The form has items but an item field or 整單折扣 is not complete or valid, so there is no amount yet (the field shows `-`). */
     val amountPending: Boolean = false,
+    /** The message of 入帳金額 of a card record in a foreign currency. */
+    val credited: String? = null,
 ) {
     val canSave: Boolean
         get() = amount == null && account == null && toAccount == null && category == null && note == null &&
             amountIn == null && rate == null && !valueOutOfRange && lineItems.all { it.none } && receiptDiscount == null &&
-            !amountPending
+            !amountPending && credited == null
 }
 
 /**
@@ -172,6 +196,30 @@ object RecordStoreTexts {
     fun storeDisabledMessage(name: String) = "儲存失敗，商店($name)已停用，請重新選擇。"
 }
 
+/** The texts of the payment method, the consumption currency, and 入帳金額 of the record form (收支紀錄-新增編輯.md `表單`, `儲存`). */
+object RecordPaymentTexts {
+    const val PAYMENT_METHOD_LABEL = "付款方式 *"
+    const val ACCOUNT_DEBIT_LABEL = "帳戶扣款"
+    const val CONSUMPTION_CURRENCY_LABEL = "消費幣別 *"
+
+    /** The option of the consumption currency TWD; a foreign currency shows its code. */
+    const val TWD_LABEL = "新台幣"
+
+    /** The name of the amount field while the consumption currency is foreign. */
+    const val FOREIGN_AMOUNT_LABEL = "外幣金額 *"
+    const val CREDITED_LABEL = "入帳金額 *"
+    const val CREDITED_PLACEHOLDER = "請輸入入帳金額"
+    const val CREDITED_REQUIRED = "請輸入入帳金額。"
+    const val CREDITED_SUBJECT = "入帳金額"
+
+    /** The titles of the bottom sheets of the two drop-downs on a narrow screen. */
+    const val PAYMENT_METHOD_SHEET_TITLE = "選擇付款方式"
+    const val CONSUMPTION_CURRENCY_SHEET_TITLE = "選擇消費幣別"
+
+    /** The message of a save with a card that was archived after it was selected; [name] is the card name. */
+    fun cardArchivedMessage(name: String) = "儲存失敗，信用卡($name)已封存，請重新選擇。"
+}
+
 /** One line item as the screen draws it. A message of an empty field shows only after the user edited that field. */
 data class LineItemView(
     val key: Long,
@@ -224,8 +272,24 @@ internal typealias CurrencyOf = (String?) -> Currency?
  * What the accounts of a form mean for its currency fields (收支紀錄.md 幣別與金額, 匯率與新台幣價值, 跨幣別轉帳).
  * [fromCurrency] is the currency of [TransactionForm.accountId] and [toCurrency] that of the target account of a transfer.
  */
-internal class FormCurrencies(val type: TransactionType, val fromCurrency: Currency?, val toCurrency: Currency?) {
+internal class FormCurrencies(
+    val type: TransactionType,
+    val fromCurrency: Currency?,
+    val toCurrency: Currency?,
+    /** The expense or income is paid with a card: its amounts are in [consumptionCurrency], not in the currency of the account. */
+    val cardPayment: Boolean = false,
+    val consumptionCurrency: Currency = Currency.TWD,
+) {
     val transfer: Boolean = type == TransactionType.TRANSFER
+
+    /**
+     * The currency of 金額, the line items, and 整單折扣: the consumption currency of a card record, else the currency of the
+     * (source) account (收支紀錄.md 幣別與金額). Null before an account is chosen.
+     */
+    val amountCurrency: Currency? = if (cardPayment) consumptionCurrency else fromCurrency
+
+    /** A card record in a foreign currency has 匯率, 取得匯率, and 入帳金額 (收支紀錄.md 刷卡紀錄的消費幣別). */
+    val creditedField: Boolean = cardPayment && consumptionCurrency.isForeign
 
     /** A transfer between two different foreign currencies: not supported. */
     val unsupportedTransfer: Boolean = transfer && fromCurrency != null && toCurrency != null && fromCurrency != toCurrency &&
@@ -236,6 +300,7 @@ internal class FormCurrencies(val type: TransactionType, val fromCurrency: Curre
      * or a transfer between a TWD account and a foreign account.
      */
     val rateCurrency: Currency? = when {
+        cardPayment -> consumptionCurrency.takeIf { it.isForeign }
         !transfer -> fromCurrency?.takeIf { it.isForeign }
         fromCurrency == null || toCurrency == null || fromCurrency == toCurrency || unsupportedTransfer -> null
         fromCurrency.isForeign -> fromCurrency
@@ -392,6 +457,8 @@ internal object RecordFormRules {
         form.type,
         currencyOf(form.accountId),
         currencyOf(form.toAccountId.takeIf { form.type == TransactionType.TRANSFER }),
+        cardPayment = form.type != TransactionType.TRANSFER && form.cardId != null,
+        consumptionCurrency = form.consumptionCurrency,
     )
 
     /** The default text of 整單折扣, also the text while the form has no item. */
@@ -405,8 +472,8 @@ internal object RecordFormRules {
 
     /** With items the amount is calculated from them; else it is the text that the user typed. */
     fun amountCheck(form: TransactionForm, currencies: FormCurrencies): AmountCheck =
-        if (hasItems(form)) itemsAmountCheck(form, currencies.fromCurrency)
-        else checkAmountText(form.amountText, currencies.fromCurrency, AMOUNT_SUBJECT, AMOUNT_REQUIRED)
+        if (hasItems(form)) itemsAmountCheck(form, currencies.amountCurrency)
+        else checkAmountText(form.amountText, currencies.amountCurrency, AMOUNT_SUBJECT, AMOUNT_REQUIRED)
 
     /**
      * The calculated amount against the range of an amount. A calculation that does not fit in a 64-bit integer is above
@@ -428,9 +495,16 @@ internal object RecordFormRules {
     /** What the amount field shows: the calculation (`-` while there is none) with items, else the typed text. */
     fun amountFieldText(form: TransactionForm, currencies: FormCurrencies): String {
         if (!hasItems(form)) return form.amountText
-        val calculation = LineItemRules.calculate(form, currencies.fromCurrency) as? LineCalculation.Amount ?: return NO_VALUE
-        return MoneyFormat.plain(calculation.minor, requireNotNull(currencies.fromCurrency))
+        val calculation = LineItemRules.calculate(form, currencies.amountCurrency) as? LineCalculation.Amount ?: return NO_VALUE
+        return MoneyFormat.plain(calculation.minor, requireNotNull(currencies.amountCurrency))
     }
+
+    /**
+     * 入帳金額 of a card record in a foreign currency: a whole TWD amount from 1 to 999,999,999. An empty text gets
+     * [RecordPaymentTexts.CREDITED_REQUIRED]; the messages of a wrong format and of a value above the limit name 入帳金額.
+     */
+    fun creditedCheck(form: TransactionForm): AmountCheck =
+        checkAmountText(form.creditedText, Currency.TWD, RecordPaymentTexts.CREDITED_SUBJECT, RecordPaymentTexts.CREDITED_REQUIRED)
 
     fun amountInCheck(form: TransactionForm, currencies: FormCurrencies): AmountCheck {
         val target = currencies.toCurrency ?: Currency.TWD
@@ -443,8 +517,10 @@ internal object RecordFormRules {
         val amount = amountCheck(form, currencies)
         val rate = if (currencies.rateCurrency != null) checkRateText(form.rateText) else null
         val amountIn = if (currencies.crossTransfer) amountInCheck(form, currencies) else null
-        val valueOutOfRange = !currencies.transfer && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
-            twdValue(amount.minor, currencies.fromCurrency, rate.rate) == null
+        val credited = if (currencies.creditedField) creditedCheck(form) else null
+        // A card record in a foreign currency shows its TWD value as 入帳金額, with the message of that field.
+        val valueOutOfRange = !currencies.transfer && !currencies.creditedField && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
+            twdValue(amount.minor, currencies.amountCurrency, rate.rate) == null
         val withItems = hasItems(form)
         return TransactionFormErrors(
             amount = (amount as? AmountCheck.Invalid)?.message?.takeIf { it != AMOUNT_PENDING },
@@ -460,13 +536,14 @@ internal object RecordFormRules {
             amountIn = (amountIn as? AmountCheck.Invalid)?.message,
             rate = (rate as? RateCheck.Invalid)?.message,
             valueOutOfRange = valueOutOfRange,
-            lineItems = if (withItems) form.items.map { LineItemRules.check(it, currencies.fromCurrency).errors } else emptyList(),
+            lineItems = if (withItems) form.items.map { LineItemRules.check(it, currencies.amountCurrency).errors } else emptyList(),
             receiptDiscount = if (withItems) {
-                (LineItemRules.checkReceiptDiscount(form.receiptDiscountText, currencies.fromCurrency) as? NumberCheck.Invalid)?.message
+                (LineItemRules.checkReceiptDiscount(form.receiptDiscountText, currencies.amountCurrency) as? NumberCheck.Invalid)?.message
             } else {
                 null
             },
             amountPending = (amount as? AmountCheck.Invalid)?.message == AMOUNT_PENDING,
+            credited = (credited as? AmountCheck.Invalid)?.message,
         )
     }
 
@@ -481,7 +558,7 @@ internal object RecordFormRules {
     fun twdValueText(form: TransactionForm, currencies: FormCurrencies): String {
         val amount = amountCheck(form, currencies) as? AmountCheck.Valid ?: return NO_VALUE
         val rate = checkRateText(form.rateText) as? RateCheck.Valid ?: return NO_VALUE
-        val value = twdValue(amount.minor, currencies.fromCurrency, rate.rate) ?: return NO_VALUE
+        val value = twdValue(amount.minor, currencies.amountCurrency, rate.rate) ?: return NO_VALUE
         return MoneyFormat.format(value, Currency.TWD)
     }
 
@@ -492,9 +569,10 @@ internal object RecordFormRules {
         val currencies = currenciesOf(form, currencyOf)
         val rate = (checkRateText(form.rateText) as? RateCheck.Valid)?.rate.takeIf { currencies.rateCurrency != null }
         val amountIn = (amountInCheck(form, currencies) as? AmountCheck.Valid)?.minor.takeIf { currencies.crossTransfer }
-        val items = if (hasItems(form)) form.items.map { requireNotNull(LineItemRules.check(it, currencies.fromCurrency).item) } else emptyList()
+        val items = if (hasItems(form)) form.items.map { requireNotNull(LineItemRules.check(it, currencies.amountCurrency).item) } else emptyList()
         val receiptDiscount = if (items.isEmpty()) 0L else
-            (LineItemRules.checkReceiptDiscount(form.receiptDiscountText, currencies.fromCurrency) as NumberCheck.Value).minor
+            (LineItemRules.checkReceiptDiscount(form.receiptDiscountText, currencies.amountCurrency) as NumberCheck.Value).minor
+        val credited = (creditedCheck(form) as? AmountCheck.Valid)?.minor.takeIf { currencies.creditedField }
         return TransactionDraft(
             type = form.type,
             date = form.date,
@@ -508,11 +586,22 @@ internal object RecordFormRules {
             lineItems = items,
             receiptDiscount = receiptDiscount,
             storeId = form.storeId.takeIf { form.type != TransactionType.TRANSFER },
+            cardId = form.cardId.takeIf { currencies.cardPayment },
+            consumptionCurrency = form.consumptionCurrency.takeIf { currencies.cardPayment } ?: Currency.TWD,
+            twdAmount = credited,
         )
     }
 
-    /** The form of a stored record. The amounts show in the currency of their account, without separators. */
-    fun formOf(record: Transaction, fromCurrency: Currency, toCurrency: Currency?) = TransactionForm(
+    /**
+     * The form of a stored record. The amounts show in the record currency (the consumption currency of a card record, else
+     * the currency of the account, [fromCurrency]), without separators.
+     */
+    fun formOf(record: Transaction, accountCurrency: Currency, toCurrency: Currency?): TransactionForm {
+        val fromCurrency = record.recordCurrency(accountCurrency)
+        return formOfIn(record, fromCurrency, toCurrency)
+    }
+
+    private fun formOfIn(record: Transaction, fromCurrency: Currency, toCurrency: Currency?) = TransactionForm(
         type = record.type,
         date = record.date,
         amountText = MoneyFormat.plain(record.amount, fromCurrency),
@@ -533,17 +622,22 @@ internal object RecordFormRules {
         },
         receiptDiscountText = if (record.lineItems.isEmpty()) RECEIPT_DISCOUNT_DEFAULT else MoneyFormat.plain(record.receiptDiscount, fromCurrency),
         storeId = record.storeId,
+        cardId = record.cardId,
+        consumptionCurrency = record.consumptionCurrency,
+        creditedText = record.twdAmount?.let { MoneyFormat.plain(it, Currency.TWD) }.orEmpty(),
     )
 
     // Changes of the form. Each returns the new form with the dependent fields settled.
 
     /**
-     * Switching the type clears the accounts, the category, and the rate with its amount in; date, amount, and note stay.
+     * Switching the type clears the accounts, the category, the payment method with its consumption currency and 入帳金額,
+     * and the rate with its amount in; date, amount, and note stay.
      * A transfer has no line items and no store: they and 整單折扣 are cleared, and the amount stays as the last calculated
      * one. Between expense and income the items and the store stay.
      */
     fun switchType(form: TransactionForm, type: TransactionType) = form.copy(
         type = type, accountId = null, toAccountId = null, categoryId = null, rateText = "", amountInText = "", amountInOverflow = false,
+        cardId = null, consumptionCurrency = Currency.TWD, creditedText = "",
         items = form.items.takeIf { type != TransactionType.TRANSFER }.orEmpty(),
         receiptDiscountText = if (type == TransactionType.TRANSFER) RECEIPT_DISCOUNT_DEFAULT else form.receiptDiscountText,
         storeId = form.storeId.takeIf { type != TransactionType.TRANSFER },
@@ -561,11 +655,17 @@ internal object RecordFormRules {
         afterAccountChange(form, form.copy(toAccountId = id), currencyOf)
 
     /**
-     * 變更帳戶, from the top of the table: the rate and the amount in stay only when the form still asks for the rate of the same
-     * foreign currency (another account of one foreign currency). A change to two different foreign currencies, to one
-     * currency, to TWD, or to another foreign currency clears both. Entered amounts are never converted or changed.
+     * 變更帳戶, from the top of the table: a card payment goes back to 帳戶扣款 with the consumption currency TWD, and the rate and
+     * 入帳金額 are cleared (the same account chosen again is no change). Else the rate and the amount in stay only when the form
+     * still asks for the rate of the same foreign currency (another account of one foreign currency). A change to two different
+     * foreign currencies, to one currency, to TWD, or to another foreign currency clears both. Entered amounts are never
+     * converted or changed.
      */
     private fun afterAccountChange(old: TransactionForm, new: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
+        if (old.cardId != null && old.type != TransactionType.TRANSFER) {
+            if (old.accountId == new.accountId) return new
+            return new.copy(cardId = null, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+        }
         val before = currenciesOf(old, currencyOf).rateCurrency
         val after = currenciesOf(new, currencyOf).rateCurrency
         return if (after != null && after == before) new else new.copy(rateText = "", amountInText = "", amountInOverflow = false)
@@ -573,7 +673,7 @@ internal object RecordFormRules {
 
     /** A new amount (the amount out of a transfer): the amount in is calculated again when both it and the rate are valid. */
     fun withAmount(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm =
-        if (hasItems(form)) form else recalculateAmountIn(form.copy(amountText = text), currencyOf)
+        if (hasItems(form)) form else recalculateCredited(recalculateAmountIn(form.copy(amountText = text), currencyOf), currencyOf)
 
     // Line items. Each change gives the new form with the amount text settled on the last calculated amount.
 
@@ -590,7 +690,7 @@ internal object RecordFormRules {
      * are added. A form without an account has no currency and takes none.
      */
     fun addPastItems(form: TransactionForm, items: List<PastItem>, currencyOf: CurrencyOf): TransactionForm {
-        val currency = currenciesOf(form, currencyOf).fromCurrency ?: return form
+        val currency = currenciesOf(form, currencyOf).amountCurrency ?: return form
         if (form.type == TransactionType.TRANSFER) return form
         var key = form.items.maxOfOrNull { it.key } ?: 0L
         val added = items.take(LineItems.MAX_COUNT - form.items.size).map {
@@ -613,12 +713,15 @@ internal object RecordFormRules {
     fun withReceiptDiscount(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm =
         settle(form.copy(receiptDiscountText = text), currencyOf)
 
-    /** With items, the amount text takes the calculated amount whenever there is one, so that it is the last calculated amount. */
+    /**
+     * With items, the amount text takes the calculated amount whenever there is one, so that it is the last calculated amount;
+     * 入帳金額 of a card record follows the amount.
+     */
     private fun settle(form: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
         if (!hasItems(form)) return form
-        val currency = currenciesOf(form, currencyOf).fromCurrency
+        val currency = currenciesOf(form, currencyOf).amountCurrency
         val amount = LineItemRules.calculate(form, currency) as? LineCalculation.Amount ?: return form
-        return form.copy(amountText = MoneyFormat.plain(amount.minor, requireNotNull(currency)))
+        return recalculateCredited(form.copy(amountText = MoneyFormat.plain(amount.minor, requireNotNull(currency))), currencyOf)
     }
 
     /** The items as the screen draws them. A message of an empty field shows only for a field in [touched]. */
@@ -646,7 +749,66 @@ internal object RecordFormRules {
 
     /** A new rate: the amount in is calculated again when the amount out and the new rate are valid. */
     fun withRate(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm =
-        recalculateAmountIn(form.copy(rateText = text), currencyOf)
+        recalculateCredited(recalculateAmountIn(form.copy(rateText = text), currencyOf), currencyOf)
+
+    /**
+     * A new 入帳金額 of a card record in a foreign currency: the rate is calculated again (入帳金額 / foreign amount, 6 decimals,
+     * half up) when the foreign amount and 入帳金額 are both valid; else the rate stays. A rate that rounds to 0 shows 0 with
+     * its own message; a rate above the limit shows the limit message.
+     */
+    fun withCredited(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm {
+        val edited = form.copy(creditedText = text)
+        val currencies = currenciesOf(edited, currencyOf)
+        if (!currencies.creditedField) return edited
+        val amount = (amountCheck(edited, currencies) as? AmountCheck.Valid)?.minor ?: return edited
+        val credited = (creditedCheck(edited) as? AmountCheck.Valid)?.minor ?: return edited
+        val rate = try {
+            TwdConversion.rateOf(credited, amount, currencies.consumptionCurrency)
+        } catch (e: DomainException) {
+            return edited
+        }
+        return edited.copy(rateText = rate?.toString() ?: "0")
+    }
+
+    /**
+     * 入帳金額 of a card record in a foreign currency: foreign amount x rate, rounded half up to a whole TWD. A form that is no
+     * such record, or whose amount or rate is not valid, stays as it is. A result below 1 or above 999,999,999 stays in the
+     * field, with the message of the field.
+     */
+    private fun recalculateCredited(form: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
+        val currencies = currenciesOf(form, currencyOf)
+        if (!currencies.creditedField) return form
+        val amount = (amountCheck(form, currencies) as? AmountCheck.Valid)?.minor ?: return form
+        val rate = (checkRateText(form.rateText) as? RateCheck.Valid)?.rate ?: return form
+        val twd = twdValue(amount, currencies.consumptionCurrency, rate) ?: return form
+        return form.copy(creditedText = MoneyFormat.plain(twd, Currency.TWD))
+    }
+
+    // Payment method and consumption currency
+
+    /**
+     * 變更付款方式 (the options come from the model): from 帳戶扣款 to a card, the consumption currency is TWD, and the rate and
+     * 入帳金額 are empty; from a card to 帳戶扣款, the consumption currency, the rate, and 入帳金額 are cleared; from one card to
+     * another, everything stays. The entered amount, items, and store always stay (the new currency checks them again).
+     */
+    fun selectPaymentMethod(form: TransactionForm, cardId: String?, currencyOf: CurrencyOf): TransactionForm {
+        if (form.type == TransactionType.TRANSFER || cardId == form.cardId) return form
+        val next = if (cardId == null || form.cardId == null) {
+            form.copy(cardId = cardId, consumptionCurrency = Currency.TWD, rateText = "", creditedText = "")
+        } else {
+            form.copy(cardId = cardId)
+        }
+        return settle(next, currencyOf)
+    }
+
+    /**
+     * 變更消費幣別 of a card record: a new currency clears the rate and 入帳金額 and keeps the entered amount (the new currency
+     * checks it again). The same currency changes nothing. A record without a card has no consumption currency.
+     */
+    fun selectConsumptionCurrency(form: TransactionForm, currency: Currency, currencyOf: CurrencyOf): TransactionForm {
+        if (form.type == TransactionType.TRANSFER || form.cardId == null || currency == form.consumptionCurrency) return form
+        return settle(form.copy(consumptionCurrency = currency, rateText = "", creditedText = ""), currencyOf)
+    }
 
     /**
      * A new amount in: the rate is calculated again (TWD amount / foreign amount, 6 decimals, half up) when the amount out
@@ -705,6 +867,8 @@ class TransactionFormModel(
     private val balances: BalanceService,
     /** The stores of the save check; null for a form that has no store field. */
     private val stores: StoreService? = null,
+    /** The cards of the save check; null for a form that has no payment method field. */
+    private val cards: CardService? = null,
 ) {
     /** Active accounts, plus the accounts in [keep] (an edited record may keep its archived account). */
     fun accountOptions(keep: Set<String> = emptySet()): List<Account> =
@@ -755,6 +919,11 @@ class TransactionFormModel(
         val category = form.categoryId?.let(categories::get)
         if (category != null && !category.enabled && form.categoryId != original?.categoryId) {
             return SaveOutcome.Stay("儲存失敗，分類(${category.name})已停用，請重新選擇。", setOf(FormField.Category))
+        }
+        val cardId = form.cardId.takeIf { form.type != TransactionType.TRANSFER }
+        val card = cardId?.let { cards?.get(it) }
+        if (card != null && card.archived && cardId != original?.cardId) {
+            return SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage(card.name), setOf(FormField.Card))
         }
         val storeId = form.storeId
         val store = storeId?.let { stores?.get(it) }
@@ -839,7 +1008,7 @@ data class RecordDeleteState(val deleting: Boolean, val error: String?)
  * The fields whose required message shows while they are empty. The message shows only after the user typed in the field and left it
  * empty (the frame `stage-3 新增紀錄 轉帳 驗證錯誤 未填`); a form that nobody edited, or a field that the form cleared itself, shows none.
  */
-enum class RequiredInput { Amount, Rate, AmountIn }
+enum class RequiredInput { Amount, Rate, AmountIn, Credited }
 
 /** What the model holds. A change of any value gives the screen a new [RecordFormView]. */
 data class RecordFormState(
@@ -995,6 +1164,32 @@ data class RecordFormView(
     val pastItemsDisabledTitle: String? = null,
     val storePickerOpen: Boolean = false,
     val pastItemsOpen: Boolean = false,
+    /** 付款方式 shows for an expense or income whose account has an active card (on edit, also the card of the record). */
+    val showsPaymentMethod: Boolean = false,
+    val paymentMethodLabel: String = RecordPaymentTexts.PAYMENT_METHOD_LABEL,
+    /** 帳戶扣款 first (id [RecordFormModel.ACCOUNT_DEBIT_ID]), then the cards by name. Empty while the field does not show. */
+    val paymentMethodOptions: List<RecordOption> = emptyList(),
+    /** The id of the chosen option: [RecordFormModel.ACCOUNT_DEBIT_ID] or the id of the card. */
+    val paymentMethodId: String = RecordFormModel.ACCOUNT_DEBIT_ID,
+    /** The text of the chosen option: 帳戶扣款 or the name of the card. */
+    val paymentMethodName: String = RecordPaymentTexts.ACCOUNT_DEBIT_LABEL,
+    /** The field takes input: it is off while 取得匯率 runs. */
+    val paymentMethodEnabled: Boolean = true,
+    val paymentMethodSheetTitle: String = RecordPaymentTexts.PAYMENT_METHOD_SHEET_TITLE,
+    /** 消費幣別 shows while the payment method is a card. */
+    val showsConsumptionCurrency: Boolean = false,
+    val consumptionCurrencyLabel: String = RecordPaymentTexts.CONSUMPTION_CURRENCY_LABEL,
+    /** 新台幣 and the ten foreign currencies, as the currency list of an account; the id is the currency code. */
+    val consumptionCurrencyOptions: List<RecordOption> = emptyList(),
+    val consumptionCurrency: Currency = Currency.TWD,
+    val consumptionCurrencyEnabled: Boolean = true,
+    val consumptionCurrencySheetTitle: String = RecordPaymentTexts.CONSUMPTION_CURRENCY_SHEET_TITLE,
+    /** 入帳金額 shows for a card record in a foreign currency, in TWD. */
+    val showsCredited: Boolean = false,
+    val creditedLabel: String = RecordPaymentTexts.CREDITED_LABEL,
+    val creditedPlaceholder: String = RecordPaymentTexts.CREDITED_PLACEHOLDER,
+    val creditedCurrencyCode: String? = null,
+    val creditedError: String? = null,
 ) {
     val form: TransactionForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -1034,6 +1229,8 @@ sealed class RecordOptionsRead {
         val accounts: List<com.accountingapp.domain.account.Account>,
         val expenseCategories: List<Category>,
         val incomeCategories: List<Category>,
+        /** Every card, archived ones too: the options of 付款方式 are picked from them. */
+        val cards: List<Card> = emptyList(),
     ) : RecordOptionsRead()
 
     data object Failed : RecordOptionsRead()
@@ -1072,8 +1269,10 @@ class RecordFormModel(
     private val stores: StoreService? = null,
     /** The position of the 選擇商店 Dialog's distance order. */
     private val location: LocationSource = NoLocationSource,
+    /** The cards of 付款方式. Null: the form has no payment method field (a form of an earlier stage). */
+    private val cards: CardService? = null,
 ) {
-    private val base = TransactionFormModel(transactions, accounts, categories, balances, stores)
+    private val base = TransactionFormModel(transactions, accounts, categories, balances, stores, cards)
     private val transactions = transactions
     private val gate = ActionGate()
     private var original: Transaction? = null
@@ -1133,7 +1332,11 @@ class RecordFormModel(
             typeEnabled = typeEnabled,
             typeDisabledTitle = "建立後不可更改類型".takeIf { editId != null },
             dateLabel = "日期 *",
-            amountLabel = if (currencies.crossTransfer) "轉出金額 *" else "金額 *",
+            amountLabel = when {
+                currencies.crossTransfer -> "轉出金額 *"
+                currencies.creditedField -> RecordPaymentTexts.FOREIGN_AMOUNT_LABEL
+                else -> "金額 *"
+            },
             amountPlaceholder = "請輸入金額",
             accountLabel = if (transfer) "轉出帳戶 *" else "帳戶 *",
             accountPlaceholder = if (transfer) "請選擇轉出帳戶" else "請選擇帳戶",
@@ -1170,10 +1373,10 @@ class RecordFormModel(
                 MinimumDialogView(MINIMUM_TITLE, MINIMUM_BODY, it, MINIMUM_BACK_LABEL, MINIMUM_CONFIRM_LABEL)
             },
             deleteDialog = state.deleteDialog?.let {
-                DeleteDialogView(DELETE_TITLE, DELETE_BODY, DELETE_CANCEL_LABEL, DELETE_CONFIRM_LABEL, it.deleting, it.error)
+                DeleteDialogView(DELETE_TITLE, deleteBody, DELETE_CANCEL_LABEL, DELETE_CONFIRM_LABEL, it.deleting, it.error)
             },
-            amountCurrencyCode = currencies.fromCurrency?.name,
-            showsTwdValue = !transfer && currencies.rateCurrency != null,
+            amountCurrencyCode = currencies.amountCurrency?.name,
+            showsTwdValue = !transfer && !currencies.cardPayment && currencies.rateCurrency != null,
             twdValueText = RecordFormRules.twdValueText(state.form, currencies),
             showsRate = currencies.rateCurrency != null,
             rateUnitText = currencies.rateCurrency?.let { "1 ${it.name} = ? 新台幣" },
@@ -1193,8 +1396,8 @@ class RecordFormModel(
             amountEnabled = !withItems,
             amountDisabledTitle = LineItemTexts.AMOUNT_DISABLED_TITLE.takeIf { withItems },
             showsLineItems = !transfer,
-            lineItems = RecordFormRules.itemViews(state.form, currencies.fromCurrency, errors, state.touchedItemFields),
-            lineItemCurrencyCode = currencies.fromCurrency?.name,
+            lineItems = RecordFormRules.itemViews(state.form, currencies.amountCurrency, errors, state.touchedItemFields),
+            lineItemCurrencyCode = currencies.amountCurrency?.name,
             addLineItemEnabled = state.form.items.size < LineItems.MAX_COUNT,
             addLineItemDisabledTitle = LineItemTexts.MAX_ITEMS_TITLE.takeIf { state.form.items.size >= LineItems.MAX_COUNT },
             showsReceiptDiscount = withItems,
@@ -1219,6 +1422,23 @@ class RecordFormModel(
             pastItemsDisabledTitle = pastItemsDisabledTitle.takeIf { showsStoreField },
             storePickerOpen = state.storePickerOpen,
             pastItemsOpen = state.pastItemsOpen,
+            showsPaymentMethod = paymentCards.isNotEmpty(),
+            paymentMethodOptions = if (paymentCards.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(RecordOption(ACCOUNT_DEBIT_ID, RecordPaymentTexts.ACCOUNT_DEBIT_LABEL)) + paymentCards.map { RecordOption(it.id, it.name) }
+            },
+            paymentMethodId = state.form.cardId ?: ACCOUNT_DEBIT_ID,
+            paymentMethodName = state.form.cardId?.let { id -> snapshot?.cards?.firstOrNull { it.id == id }?.name }
+                ?: RecordPaymentTexts.ACCOUNT_DEBIT_LABEL,
+            paymentMethodEnabled = !state.fetchingRate,
+            showsConsumptionCurrency = currencies.cardPayment,
+            consumptionCurrencyOptions = if (currencies.cardPayment) CONSUMPTION_CURRENCY_OPTIONS else emptyList(),
+            consumptionCurrency = state.form.consumptionCurrency,
+            consumptionCurrencyEnabled = !state.fetchingRate,
+            showsCredited = currencies.creditedField,
+            creditedCurrencyCode = Currency.TWD.name.takeIf { currencies.creditedField },
+            creditedError = if (state.form.creditedText.isEmpty() && RequiredInput.Credited !in state.touched) null else errors.credited,
         )
     }
 
@@ -1283,6 +1503,7 @@ class RecordFormModel(
             accounts = accounts.list(includeArchived = true),
             expenseCategories = categoriesService.list(CategoryType.EXPENSE),
             incomeCategories = categoriesService.list(CategoryType.INCOME),
+            cards = cards?.list(includeArchived = true).orEmpty(),
         )
     } catch (e: Exception) {
         rethrowCancellation(e)
@@ -1440,6 +1661,7 @@ class RecordFormModel(
             if (old.amountText.isNotEmpty() && new.amountText.isEmpty()) add(RequiredInput.Amount)
             if (old.rateText.isNotEmpty() && new.rateText.isEmpty()) add(RequiredInput.Rate)
             if (old.amountInText.isNotEmpty() && new.amountInText.isEmpty()) add(RequiredInput.AmountIn)
+            if (old.creditedText.isNotEmpty() && new.creditedText.isEmpty()) add(RequiredInput.Credited)
         } - setOfNotNull(touch)
         return state.touched - clearedByForm + setOfNotNull(touch)
     }
@@ -1494,7 +1716,39 @@ class RecordFormModel(
     /** The amount in of a transfer: the rate is calculated again when both amounts are valid. */
     fun setAmountIn(text: String) = change(state.toAccountCleared, RequiredInput.AmountIn) { RecordFormRules.withAmountIn(it, text, currencyOf) }
 
+    /** The 入帳金額 of a card record in a foreign currency: the rate is calculated again when both amounts are valid. */
+    fun setCredited(text: String) = change(state.toAccountCleared, RequiredInput.Credited) { RecordFormRules.withCredited(it, text, currencyOf) }
+
     fun setNote(text: String) = change(state.toAccountCleared) { it.copy(note = text) }
+
+    // Payment method and consumption currency
+
+    /**
+     * The cards that 付款方式 offers: the active cards bound to the chosen account, and the card of the edited record while the form
+     * still has it chosen (after another choice the original leaves the options). Empty for a transfer and before an account is chosen.
+     */
+    private val paymentCards: List<Card>
+        get() {
+            if (state.form.type == TransactionType.TRANSFER) return emptyList()
+            val keep = original?.cardId?.takeIf { it == state.form.cardId }
+            return snapshot?.cards.orEmpty().selectableCards(state.form.accountId, keep)
+        }
+
+    /**
+     * 變更付款方式: [id] is [ACCOUNT_DEBIT_ID] or the id of an offered card; any other id changes nothing. The date, account, payment
+     * method, and currency fields take no input while 取得匯率 runs.
+     */
+    fun selectPaymentMethod(id: String) {
+        if (fieldsLocked) return
+        val cardId = if (id == ACCOUNT_DEBIT_ID) null else paymentCards.firstOrNull { it.id == id }?.id ?: return
+        change(state.toAccountCleared) { RecordFormRules.selectPaymentMethod(it, cardId, currencyOf) }
+    }
+
+    /** 變更消費幣別 of a card record: the rate and 入帳金額 are cleared, the entered amount stays. */
+    fun selectConsumptionCurrency(currency: Currency) {
+        if (fieldsLocked) return
+        change(state.toAccountCleared) { RecordFormRules.selectConsumptionCurrency(it, currency, currencyOf) }
+    }
 
     // Line items
 
@@ -1603,7 +1857,7 @@ class RecordFormModel(
      */
     fun openPastItems(): PastItemsModel? {
         val storeId = state.form.storeId
-        val currency = currencies.fromCurrency
+        val currency = currencies.amountCurrency
         if (!showsStoreField || !editable || state.storeOptions != LoadState.READY || storeId == null || currency == null) return null
         val room = LineItems.MAX_COUNT - state.form.items.size
         if (room <= 0) return null
@@ -1757,14 +2011,28 @@ class RecordFormModel(
                 form.storeId?.takeIf { FormField.Store in outcome.clear }?.let { disabledId ->
                     storeEntries = storeEntries.map { if (it.store.id == disabledId) it.copy(store = it.store.copy(enabled = false)) else it }
                 }
+                // A card that the save found archived is archived in the options too: it is not offered again.
+                form.cardId?.takeIf { FormField.Card in outcome.clear }?.let { archivedId ->
+                    snapshot = snapshot?.let { read ->
+                        read.copy(cards = read.cards.map { if (it.id == archivedId) it.copy(archived = true) else it })
+                    }
+                }
+                val clearsCard = FormField.Card in outcome.clear
+                val cleared = form.copy(
+                    accountId = form.accountId.takeUnless { FormField.Account in outcome.clear },
+                    toAccountId = form.toAccountId.takeUnless { FormField.ToAccount in outcome.clear },
+                    categoryId = form.categoryId.takeUnless { FormField.Category in outcome.clear },
+                    storeId = form.storeId.takeUnless { FormField.Store in outcome.clear },
+                    // 付款方式 goes back to 帳戶扣款; the consumption currency, the rate, and 入帳金額 go with the card.
+                    cardId = form.cardId.takeUnless { clearsCard },
+                    consumptionCurrency = if (clearsCard) Currency.TWD else form.consumptionCurrency,
+                    rateText = if (clearsCard) "" else form.rateText,
+                    creditedText = if (clearsCard) "" else form.creditedText,
+                )
                 next = next.copy(
-                    form = form.copy(
-                        accountId = form.accountId.takeUnless { FormField.Account in outcome.clear },
-                        toAccountId = form.toAccountId.takeUnless { FormField.ToAccount in outcome.clear },
-                        categoryId = form.categoryId.takeUnless { FormField.Category in outcome.clear },
-                        storeId = form.storeId.takeUnless { FormField.Store in outcome.clear },
-                    ),
+                    form = cleared,
                     saveError = outcome.message,
+                    touched = if (clearsCard) touchedAfter(form, cleared, null) else next.touched,
                 )
             }
             is SaveOutcome.ConfirmMinimum -> next = next.copy(minimumLines = outcome.lines)
@@ -1845,7 +2113,26 @@ class RecordFormModel(
         return outcome
     }
 
+    /** The sentence of the delete dialog follows the stored record: a card expense, a refund, or a record paid from the account. */
+    private val deleteBody: String
+        get() {
+            val stored = original
+            return when {
+                stored?.cardId == null -> DELETE_BODY
+                stored.type == TransactionType.EXPENSE -> DELETE_BODY_CARD_EXPENSE
+                else -> DELETE_BODY_REFUND
+            }
+        }
+
     companion object {
+        /** The id of the option 帳戶扣款 of 付款方式 (a card id is `card-` and a number). */
+        const val ACCOUNT_DEBIT_ID = "account-debit"
+
+        /** The options of 消費幣別: 新台幣, then the ten foreign currencies, in the order of [Currency]. */
+        private val CONSUMPTION_CURRENCY_OPTIONS: List<RecordOption> = Currency.entries.map {
+            RecordOption(it.name, if (it == Currency.TWD) RecordPaymentTexts.TWD_LABEL else it.name)
+        }
+
         const val DISCARD_TITLE = "捨棄變更"
         const val DISCARD_BODY = "尚有未儲存的變更，是否確認離開？"
         const val DISCARD_CANCEL_LABEL = "取消"
@@ -1858,6 +2145,8 @@ class RecordFormModel(
 
         const val DELETE_TITLE = "刪除"
         const val DELETE_BODY = "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。"
+        const val DELETE_BODY_CARD_EXPENSE = "是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算，該筆紀錄的回饋（若有）也會一併刪除。"
+        const val DELETE_BODY_REFUND = "是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算。"
         const val DELETE_CANCEL_LABEL = "取消"
         const val DELETE_CONFIRM_LABEL = "確認"
 
