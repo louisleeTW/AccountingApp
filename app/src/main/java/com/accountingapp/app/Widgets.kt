@@ -1263,14 +1263,22 @@ private val RADIO_OPTION_LINE_GAP = 8.dp
 @Composable
 fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
     val spec = tealFinanceSpinnerSpec(MaterialTheme.colorScheme, kind)
-    CircularProgressIndicator(
-        modifier = modifier.size(spec.box),
-        color = spec.arc,
-        strokeWidth = spec.ringWidth,
-        trackColor = spec.track,
-        strokeCap = spec.cap,
-        gapSize = spec.gap,
-    )
+    val ring = @Composable { size: Modifier ->
+        CircularProgressIndicator(
+            modifier = size.size(spec.box),
+            color = spec.arc,
+            strokeWidth = spec.ringWidth,
+            trackColor = spec.track,
+            strokeCap = spec.cap,
+            gapSize = spec.gap,
+        )
+    }
+    if (kind.container == kind.box) {
+        ring(modifier)
+    } else {
+        // A ring smaller than its frame sits in the middle of the container of the frame (the pick fields of the card form).
+        Box(modifier.size(kind.container), contentAlignment = Alignment.Center) { ring(Modifier) }
+    }
 }
 
 /**

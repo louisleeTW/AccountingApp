@@ -6,7 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KeyboardInsetTest {
-    private val forms = listOf(PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm)
+    private val forms = listOf(PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm, PageKind.CardForm)
 
     @Test
     fun theThreeFormsMoveAboveTheKeyboard() {

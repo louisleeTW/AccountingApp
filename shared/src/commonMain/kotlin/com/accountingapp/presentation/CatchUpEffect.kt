@@ -16,6 +16,7 @@ enum class PageKind(val reloadsAfterCatchUp: Boolean) {
     AccountForm(false),
     RecordForm(false),
     RecurringForm(false),
+    CardForm(false),
 }
 
 /**

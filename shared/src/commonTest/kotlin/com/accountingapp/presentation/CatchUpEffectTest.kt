@@ -15,7 +15,7 @@ class CatchUpEffectTest {
         PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget, PageKind.RecurringList,
         PageKind.PointsAccount, PageKind.CardPage,
     )
-    private val formPages = listOf(PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm)
+    private val formPages = listOf(PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm, PageKind.CardForm)
 
     private val generated = CatchUpOutcome("已補建 3 筆週期紀錄。", isError = false, reload = true)
     private val nothing = CatchUpOutcome(null, isError = false, reload = false)
@@ -23,7 +23,7 @@ class CatchUpEffectTest {
 
     @Test
     fun everyPageOfTheAppHasAKind() {
-        assertEquals(11, PageKind.entries.size)
+        assertEquals(12, PageKind.entries.size)
         assertEquals(listAndOverviewPages.toSet() + formPages.toSet(), PageKind.entries.toSet())
     }
 

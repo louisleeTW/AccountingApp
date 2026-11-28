@@ -122,6 +122,7 @@ fun AccountListScreen(
     onDialogChange: (Boolean) -> Unit = {},
     onOpenPoints: (String) -> Unit = {},
     onOpenCard: (String) -> Unit = {},
+    onAddCard: () -> Unit = {},
 ) {
     var showArchived by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<AccountListState?>(null) }
@@ -200,6 +201,11 @@ fun AccountListScreen(
                         Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 24.dp)) {
                             Icon(TealFinanceIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("新增帳戶", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                        // 新增信用卡 (frame 218:140): the outlined button beside 新增帳戶; with no room it goes to the next line.
+                        FormOutlinedButton(onClick = onAddCard, contentPadding = PaddingValues(horizontal = 24.dp)) {
+                            Icon(TealFinanceIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("新增信用卡", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

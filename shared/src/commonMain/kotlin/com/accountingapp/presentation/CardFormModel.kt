@@ -142,6 +142,10 @@ object CardFormTexts {
     /** The title of the `arrow_back` icon. */
     const val BACK_TITLE = "返回"
 
+    /** The titles of the bottom sheets of the two drop-downs (frames 200:215 and 200:263). */
+    const val BOUND_SHEET_TITLE = "選擇綁定帳戶"
+    const val REWARD_SHEET_TITLE = "選擇回饋帳戶"
+
     const val CASH_GROUP_TITLE = "新台幣帳戶"
     const val POINTS_GROUP_TITLE = "點數帳戶"
 

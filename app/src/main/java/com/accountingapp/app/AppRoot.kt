@@ -74,7 +74,7 @@ internal class MonthReturnSignal {
     }
 }
 
-private sealed class Page {
+internal sealed class Page {
     data class Main(val tab: Tab) : Page()
     data class AccountForm(val editId: String?) : Page()
     data class RecordForm(val editId: String?) : Page()
@@ -86,10 +86,12 @@ private sealed class Page {
     data class PointsAccount(val accountId: String) : Page()
     /** The card page, opened from a card row of the account list; it has no bottom bar (frames 198:29 and the others). */
     data class CardPage(val cardId: String) : Page()
+    /** The card add form ([editId] null) or edit form, opened from the account list or the card page; it has no bottom bar (frames 200:28 and the others). */
+    data class CardForm(val editId: String?) : Page()
 }
 
 /** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
-private fun Page.kind(): PageKind = when (this) {
+internal fun Page.kind(): PageKind = when (this) {
     is Page.Main -> when (tab) {
         Tab.Home -> PageKind.Home
         Tab.Accounts -> PageKind.AccountList
@@ -105,6 +107,7 @@ private fun Page.kind(): PageKind = when (this) {
     is Page.RecurringForm -> PageKind.RecurringForm
     is Page.PointsAccount -> PageKind.PointsAccount
     is Page.CardPage -> PageKind.CardPage
+    is Page.CardForm -> PageKind.CardForm
 }
 
 /**
@@ -184,7 +187,20 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun openFromCardPage(cardId: String, navigation: CardPageNavigation) {
         when (navigation) {
             is CardPageNavigation.Record -> { recordReturnCard = cardId; page = Page.RecordForm(navigation.recordId) }
-            is CardPageNavigation.Payment, CardPageNavigation.NewPayment, CardPageNavigation.EditCard -> Unit
+            // The edit form of the card; its end returns to the card page (信用卡-新增編輯.md 情境).
+            CardPageNavigation.EditCard -> { recordReturnCard = null; page = Page.CardForm(cardId) }
+            is CardPageNavigation.Payment, CardPageNavigation.NewPayment -> Unit
+        }
+    }
+    // The card form ends: the page before it shows again and reads again, with the message (an error or a success). The model can name the
+    // card page or the account list ([cardFormDestination]).
+    fun leaveCardForm(editId: String?, leave: CardFormLeave) {
+        leave.message?.let { say(it, leave.isError) }
+        reload++
+        monthReturn.onBackFromRecord(Tab.Accounts)
+        when (val destination = cardFormDestination(editId, leave.target)) {
+            CardFormDestination.AccountList -> { returnTab = Tab.Accounts; page = Page.Main(Tab.Accounts) }
+            is CardFormDestination.CardPage -> page = Page.CardPage(destination.cardId)
         }
     }
 
@@ -246,6 +262,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 onDialogChange = ::dialogChanged,
                                 onOpenPoints = { returnTab = Tab.Accounts; page = Page.PointsAccount(it) },
                                 onOpenCard = { returnTab = Tab.Accounts; page = Page.CardPage(it) },
+                                onAddCard = { returnTab = Tab.Accounts; page = Page.CardForm(null) },
                             )
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
@@ -271,6 +288,12 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             onNavigate = { openFromCardPage(current.cardId, it) },
                         )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
+                        is Page.CardForm -> CardFormScreen(
+                            app, current.editId, ::say,
+                            onLeave = { leaveCardForm(current.editId, it) },
+                            // The account form returns to the account list after a save or a cancel; the input of this form is not kept.
+                            onLink = ::openLink,
+                        )
                         is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)
                         is Page.RecurringList -> RecurringListScreen(
                             app, reload, ::say, ::dialogChanged,
