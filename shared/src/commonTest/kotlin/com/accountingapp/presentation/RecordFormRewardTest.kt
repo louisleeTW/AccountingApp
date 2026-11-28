@@ -625,6 +625,70 @@ class RecordFormRewardTest {
         assertEquals(RecordRewardTexts.REWARD_INVALID, m.view().rewardError)
     }
 
+    // 收支紀錄-新增編輯.md, 欄位「回饋」: "入帳金額...無效時，欄位為空，不顯示驗證訊息" holds for the value that the form calculated and
+    // for an empty field; the message of the amount shows, the field is empty, and it has no message of the reward.
+    @Test
+    fun anInvalidAmountShowsTheMessageOfTheAmountAndTheCalculatedRewardLeavesTheFieldEmptyWithoutAMessage() {
+        val m = f.cardForm(cardA, "1000")
+        assertEquals("10", m.view().rewardText)
+
+        m.setAmount("0")
+
+        val view = m.view()
+        assertEquals("金額須為大於 0 的整數。", view.amountError)
+        assertEquals("", view.rewardText)
+        assertNull(view.rewardError)
+        assertFalse(view.canSave)
+    }
+
+    @Test
+    fun anInvalidAmountAndAFieldTheUserClearedShowTheMessageOfTheAmountOnlyAndTheRequiredMessageComesBackWithTheValidAmount() {
+        val m = f.cardForm(cardA, "1000")
+        m.setReward("")
+        assertEquals(RecordRewardTexts.REWARD_REQUIRED, m.view().rewardError)
+
+        m.setAmount("0")
+
+        assertEquals("金額須為大於 0 的整數。", m.view().amountError)
+        assertNull(m.view().rewardError)
+        assertNull(m.beginSave())
+        m.setAmount("1000")
+        assertNull(m.view().amountError)
+        assertEquals(RecordRewardTexts.REWARD_REQUIRED, m.view().rewardError)
+    }
+
+    @Test
+    fun anInvalidCreditedAmountOfAForeignCardExpenseShowsTheMessageOfTheCreditedAmountAndNoMessageOfTheReward() {
+        val m = f.cardForm(cardA)
+        m.selectConsumptionCurrency(Currency.USD)
+        m.setAmount("20.00")
+        m.setRate("31.50")
+        assertEquals("6", m.view().rewardText)
+
+        m.setCredited("0")
+
+        val view = m.view()
+        assertEquals("入帳金額須為大於 0 的整數。", view.creditedError)
+        assertEquals("", view.rewardText)
+        assertNull(view.rewardError)
+        assertFalse(view.canSave)
+    }
+
+    // The value that the user typed is not a calculation of the form: it stays with its own message while the amount is not valid.
+    @Test
+    fun anInvalidAmountDoesNotHideTheMessageOfARewardThatTheUserTypedWrongAndTheMessageOfTheAmountShowsToo() {
+        val m = f.cardForm(cardA, "1000")
+        m.setReward("12.5")
+
+        m.setAmount("0")
+
+        val view = m.view()
+        assertEquals("金額須為大於 0 的整數。", view.amountError)
+        assertEquals("12.5", view.rewardText)
+        assertEquals(RecordRewardTexts.REWARD_INVALID, view.rewardError)
+        assertNull(m.beginSave())
+    }
+
     // ---- 點擊重新計算 ----
 
     @Test
@@ -1596,6 +1660,50 @@ class RecordFormRewardTest {
         assertFalse(m.view().showsReward)
         assertEquals("1000", form.amountText)
         assertEquals(0, f.transactionRepo.getAll().size)
+    }
+
+    // 收支紀錄-新增編輯.md 情境「點擊儲存」: the original card of a record may be archived (the exception of the row of a card archived
+    // before the save); the saved reward shows and is kept with its posted income.
+    @Test
+    fun editingASavedRewardOfARecordWhoseOriginalCardWasArchivedShowsTheSavedRewardAndSavesItWithItsPostedIncome() {
+        val cardC = f.card("卡C", "2")
+        val saved = f.savedExpense(cardC, 1_000)
+        assertEquals(20L, saved.reward)
+        f.cardService.archive(cardC.id)
+
+        val m = f.opened(saved.id)
+
+        val view = m.view()
+        assertTrue(view.showsReward)
+        assertEquals("20", view.rewardText)
+        assertNull(view.rewardError)
+        assertEquals(cardC.id, view.paymentMethodId)
+        val outcome = f.savedOk(m)
+        assertEquals("儲存成功，紀錄已更新。", outcome.message)
+        val purchase = f.stored(saved.id)
+        assertEquals(20L, purchase.reward)
+        assertEquals(cardC.id, purchase.cardId)
+        assertFalse(purchase.rewardManual)
+        assertEquals(20L, f.postedCash(saved.id).single().amount)
+        assertEquals(1, f.transactionRepo.getAll().count { it.rewardForId == saved.id })
+    }
+
+    @Test
+    fun aChangedAmountOfARecordWhoseOriginalCardWasArchivedCalculatesTheRewardAgainAndChangesThePostedIncomeInPlace() {
+        val cardC = f.card("卡C", "2")
+        val saved = f.savedExpense(cardC, 1_000)
+        val postedBefore = f.postedCash(saved.id).single()
+        f.cardService.archive(cardC.id)
+        val m = f.opened(saved.id)
+
+        m.setAmount("2000")
+
+        assertEquals("40", m.view().rewardText)
+        f.savedOk(m)
+        assertEquals(40L, f.stored(saved.id).reward)
+        val posted = f.postedCash(saved.id).single()
+        assertEquals(postedBefore.id, posted.id)
+        assertEquals(40L, posted.amount)
     }
 
     // ---- 儲存 an edit ----
