@@ -53,6 +53,9 @@ object CardPageTexts {
     const val ARCHIVE_FAILED = "封存失敗，請重新操作。"
     const val RESTORE_FAILED = "還原失敗，請重新操作。"
 
+    /** The summary line of a record card (摘要為分類、金額與備註): the category and the note, each as [NO_VALUE] when it has none. */
+    fun summary(category: String, note: String): String = "分類 $category · 備註 $note"
+
     fun archiveDialogBody(cardName: String): String =
         "是否確認封存此信用卡($cardName)？封存後不可編輯與繳款，也不能再用於新增紀錄，既有紀錄會保留。"
 

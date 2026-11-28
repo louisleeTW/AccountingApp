@@ -28,6 +28,12 @@ val TEAL_FINANCE_CARD_PAGE_VALUE_LINE: Dp = 24.dp
 val TEAL_FINANCE_CARD_PAGE_UNPAID_GAP: Dp = 2.dp
 val TEAL_FINANCE_CARD_PAGE_NAME_GAP: Dp = 8.dp
 
+/** The space between the label and the value of a detail line of the header card, when the value gives way (ellipsis) beside the label. */
+val TEAL_FINANCE_CARD_PAGE_LABEL_VALUE_GAP: Dp = 8.dp
+
+/** The space between the date and the type tag on the first line of a record card (node 198:64). */
+val TEAL_FINANCE_CARD_PAGE_RECORD_DATE_TAG_GAP: Dp = 8.dp
+
 /** The space between two items of the bar of the card page: back arrow and title, and the two icons at the end (node 198:30). */
 val TEAL_FINANCE_CARD_PAGE_BAR_END_PADDING: Dp = 8.dp
 val TEAL_FINANCE_CARD_PAGE_BAR_ICON_GAP: Dp = 16.dp

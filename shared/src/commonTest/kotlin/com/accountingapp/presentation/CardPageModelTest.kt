@@ -584,6 +584,12 @@ class CardPageModelTest {
     }
 
     @Test
+    fun theSummaryLineOfARecordCardNamesTheCategoryAndTheNote() {
+        assertEquals("分類 餐飲 · 備註 和朋友聚餐", CardPageTexts.summary("餐飲", "和朋友聚餐"))
+        assertEquals("分類 - · 備註 -", CardPageTexts.summary(CardPageTexts.NO_VALUE, CardPageTexts.NO_VALUE))
+    }
+
+    @Test
     fun theSerialNumberStartsAtOneInTheSortedOrder() {
         val card = world.card()
         world.expense(card, 100, CalendarDate(2026, 11, 1))

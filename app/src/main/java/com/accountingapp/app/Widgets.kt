@@ -175,6 +175,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_MIN_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SHADOW
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_VERTICAL
 import com.accountingapp.app.theme.tealFinanceSnackbarContainerColor
 import com.accountingapp.app.theme.tealFinanceSnackbarContentColor
 import com.accountingapp.app.theme.tealFinanceSnackbarShape
@@ -1594,6 +1597,25 @@ internal fun OutlineTag(text: String, colors: OutlineTagColors, modifier: Modifi
     ) {
         Text(text, style = tealFinanceOutlineTagTextStyle(MaterialTheme.typography), color = colors.text, maxLines = 1, softWrap = false)
     }
+}
+
+/**
+ * The tag 已封存 after the name of an archived account or card: a 1 dp outline, the muted text 12 Regular. [verticalPadding] is the space
+ * above and below the text line: 54 x 24 on the account card (frame 24:172), 54 x 22 on the card page and the card row (frame node 198:247).
+ */
+@Composable
+internal fun ArchivedTag(text: String, verticalPadding: Dp = TEAL_FINANCE_TAG_PADDING_VERTICAL) {
+    Text(
+        text,
+        Modifier
+            .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = verticalPadding)
+            .lineBox(TEAL_FINANCE_TAG_LINE),
+        style = MaterialTheme.typography.bodySmall,
+        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable

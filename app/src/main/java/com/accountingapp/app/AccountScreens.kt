@@ -21,9 +21,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_SUMMARY_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_LOADING_CARD_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT
-import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
-import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import androidx.compose.foundation.layout.heightIn
@@ -382,15 +379,7 @@ private fun AccountCard(row: AccountRow, onOpen: () -> Unit, onEdit: () -> Unit,
             AccountNameRow(content.name, content.warningHint, Modifier.heightIn(min = TEAL_FINANCE_ACCOUNT_NAME_LINE), nameColor = primary) {
                 content.archivedTag?.let { tag ->
                     // 54 x 24: the text line 18 with 9 and 3 around it (frame 24:172).
-                    Text(
-                        tag,
-                        Modifier
-                            .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
-                            .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_TAG_PADDING_VERTICAL)
-                            .lineBox(TEAL_FINANCE_TAG_LINE),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondary,
-                    )
+                    ArchivedTag(tag)
                 }
             }
             // The lines follow `bodyLines`: balance, the TWD value of a foreign account, then the summary (frames 70:2, 70:113, 212:114).

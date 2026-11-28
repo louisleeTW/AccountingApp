@@ -1,6 +1,5 @@
 package com.accountingapp.app
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +50,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_EMPTY_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_HEADER_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_LABEL_VALUE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_NAME_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_RECORD_DATE_TAG_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_NAME_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_PAGE_RECORD_AMOUNT_LINE
@@ -74,8 +75,6 @@ import com.accountingapp.app.theme.TEAL_FINANCE_CARD_ROW_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_ROW_NAME_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_ROW_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_ROW_PADDING_VERTICAL
-import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TealFinanceExtraColors
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.extraColors
@@ -106,13 +105,11 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * The texts of the card page that the frames draw and the document does not name as a field: the title of the bar, the label above the
- * record cards (窄版呈現: 紀錄以卡片清單呈現), and the summary line of a record card (摘要為分類、金額與備註; frame nodes 198:70, 198:63).
+ * record cards (窄版呈現: 紀錄以卡片清單呈現). The summary line of a record card is [CardPageTexts.summary] (frame nodes 198:70, 198:63).
  */
 internal object CardScreenTexts {
     const val TITLE = "信用卡"
     const val RECORD_LIST_LABEL = "紀錄清單"
-
-    fun summary(category: String, note: String): String = "分類 $category · 備註 $note"
 }
 
 /** The area under the bar: the spinner while the page loads, the content, or nothing (a page that failed to load is left at once). */
@@ -199,7 +196,7 @@ internal fun cardRecordCardContent(row: CardRecordRow): CardRecordCardContent = 
     dateText = row.dateText,
     typeText = row.typeText,
     kind = row.kind,
-    summary = CardScreenTexts.summary(row.categoryText, row.noteText),
+    summary = CardPageTexts.summary(row.categoryText, row.noteText),
     foreignAmountText = row.amountText.takeIf { row.secondAmountText != null },
     amountText = row.secondAmountText ?: row.amountText,
 )
@@ -425,7 +422,7 @@ fun CardPageScreen(
             when (parts.area) {
                 // Frame 198:321: the white circle with the spinner, centred under the bar, nothing else.
                 CardArea.Loading -> BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)
-                CardArea.Content -> CardPageContent(state, parts, actions)
+                CardArea.Content -> CardPageBody(state, parts, actions)
                 CardArea.Blank -> Unit
             }
             // Frame 199:589: the mask covers the content under the bar, with the spinner only.
@@ -464,7 +461,7 @@ private fun CardBarIcons(icons: List<CardPageAction>, actions: CardScreenActions
 
 /** The page under the bar: the header card, the button 繳款 of an active card, the label, and the record cards or the empty card. */
 @Composable
-private fun CardPageContent(state: CardPageState, parts: CardPageParts, actions: CardScreenActions) {
+private fun CardPageBody(state: CardPageState, parts: CardPageParts, actions: CardScreenActions) {
     val header = state.header ?: return
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -503,7 +500,7 @@ private fun CardHeaderCard(content: CardHeaderContent) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            content.archivedTag?.let { ArchivedTag(it) }
+            content.archivedTag?.let { ArchivedTag(it, TEAL_FINANCE_CARD_PAGE_TAG_PADDING_VERTICAL) }
         }
         CardDetailRow(content.boundAccountLabel, content.boundAccountName, valueEllipsis = true)
         HorizontalDivider(color = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme))
@@ -535,7 +532,7 @@ private fun CardDetailRow(label: String, value: String, valueEllipsis: Boolean) 
         )
         Text(
             value,
-            (if (valueEllipsis) Modifier.weight(1f, fill = false) else Modifier).padding(start = TEAL_FINANCE_CARD_PAGE_NAME_GAP).lineBox(TEAL_FINANCE_CARD_PAGE_VALUE_LINE),
+            (if (valueEllipsis) Modifier.weight(1f, fill = false) else Modifier).padding(start = TEAL_FINANCE_CARD_PAGE_LABEL_VALUE_GAP).lineBox(TEAL_FINANCE_CARD_PAGE_VALUE_LINE),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
@@ -543,22 +540,6 @@ private fun CardDetailRow(label: String, value: String, valueEllipsis: Boolean) 
             overflow = if (valueEllipsis) TextOverflow.Ellipsis else TextOverflow.Clip,
         )
     }
-}
-
-/** The tag 已封存 after the name of an archived card: a 1 dp outline, the muted text 12 Regular, 54 x 22 for three characters (frame node 198:247). */
-@Composable
-internal fun ArchivedTag(text: String) {
-    Text(
-        text,
-        Modifier
-            .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
-            .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_CARD_PAGE_TAG_PADDING_VERTICAL)
-            .lineBox(TEAL_FINANCE_TAG_LINE),
-        style = MaterialTheme.typography.bodySmall,
-        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-        maxLines = 1,
-        softWrap = false,
-    )
 }
 
 /** The button 繳款, as wide as the page and 40 high (frame node 198:61). */
@@ -604,7 +585,7 @@ private fun CardRecordCard(row: CardRecordRow, onClick: () -> Unit) {
     val secondary = tealFinanceSecondaryTextColor(scheme)
     Layout(
         content = {
-            Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_PAGE_NAME_GAP), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_PAGE_RECORD_DATE_TAG_GAP), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     content.dateText,
                     Modifier.lineBox(TEAL_FINANCE_CARD_PAGE_RECORD_TITLE_LINE),
@@ -704,7 +685,7 @@ internal fun CardSubRow(row: AccountCardRow, onOpen: () -> Unit) {
     ) {
         NameAndAmount(
             name = {
-                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_PAGE_NAME_GAP), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_ITEM_GAP), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         content.name,
                         Modifier.weight(1f, fill = false).lineBox(TEAL_FINANCE_CARD_ROW_NAME_LINE),
@@ -713,7 +694,7 @@ internal fun CardSubRow(row: AccountCardRow, onOpen: () -> Unit) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    content.archivedTag?.let { ArchivedTag(it) }
+                    content.archivedTag?.let { ArchivedTag(it, TEAL_FINANCE_CARD_PAGE_TAG_PADDING_VERTICAL) }
                 }
             },
             amount = {
