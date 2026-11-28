@@ -961,7 +961,7 @@ class CardFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settle()
         tap("新增信用卡")
         waitFor("名稱 *")
-        settle()
+        settleOptions()
     }
 
     @Test
@@ -1223,7 +1223,7 @@ class CardFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         tap("編輯")
         waitFor("編輯信用卡")
         waitFor("名稱 *")
-        settle()
+        settleOptions()
 
         val form = check("edit", Allowed(wraps = messages), tight)
         assertTrue(form.textsOf("玉山銀行活存帳戶").isNotEmpty())
@@ -1260,6 +1260,7 @@ class CardFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settle()
         tap("新增信用卡")
         waitFor("名稱 *")
+        settleOptions()
         type("名稱 *", "卡A")
         pick("綁定帳戶 *", "玉山銀行活存帳戶")
         type("回饋率", "1.5")
@@ -1297,7 +1298,7 @@ class CardFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settle()
         tap("新增信用卡")
         waitFor("名稱 *")
-        settle()
+        settleOptions()
 
         check("blank dark", Allowed(wraps = messages), tight)
     }

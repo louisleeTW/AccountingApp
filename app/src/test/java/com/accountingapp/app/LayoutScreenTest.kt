@@ -137,6 +137,20 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         compose.waitForIdle()
     }
 
+    /**
+     * Waits until a form has read its options: no loading ring is on the screen. A form shows its fields at once and reads the options
+     * (the bound account, the default amount, the hint) afterwards off the main thread, with the ring in its pick field meanwhile; it draws
+     * no text 載入中, so [settle] alone returns before the read ends. The ring is drawn from the first frame of the form, so the wait
+     * cannot pass before the read began.
+     */
+    protected fun settleOptions() {
+        compose.waitForIdle()
+        waitUntil("no loading ring is on the screen") {
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        settle()
+    }
+
     /** Waits until no text [text] is on the screen. */
     protected fun waitUntilGone(text: String) {
         waitUntil("no text [$text] is on the screen") { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }

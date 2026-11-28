@@ -1154,7 +1154,7 @@ class PaymentFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         openCardPage(cardName, dark)
         tap("繳款")
         waitFor("金額 *")
-        settle()
+        settleOptions()
     }
 
     private fun openEditForm() {
@@ -1162,7 +1162,7 @@ class PaymentFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         tap("2026/11/15")
         waitFor("編輯繳款")
         waitFor("金額 *")
-        settle()
+        settleOptions()
     }
 
     @Test
