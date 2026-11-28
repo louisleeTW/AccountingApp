@@ -113,6 +113,9 @@ internal class CardRewardPosting(
         return planChange(posted, purchase)
     }
 
+    /** The income record of the cash reward that follows the card expense [purchaseId], or null when it has none (also for a points reward). */
+    fun postedCashRecordOf(purchaseId: String): Transaction? = transactions.getAll().firstOrNull { it.rewardForId == purchaseId }
+
     /** The deletion of the posted reward of a record that is deleted. It does nothing when the record has none. */
     fun removeFor(purchaseId: String) {
         findPosted(purchaseId)?.let { remover(it)() }

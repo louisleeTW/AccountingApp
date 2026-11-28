@@ -207,6 +207,30 @@ sealed class DomainError {
 
     /** A rule of the cycle 每 N 天 has no N, or an N that is not an integer from 2 to 365. */
     data object RecurringIntervalInvalid : DomainError()
+
+    /** A reconciliation call names a points account, which is no object of the reconciliation. */
+    data object ReconciliationObjectInvalid : DomainError()
+
+    /** A reconciliation write for a month after the month of today. */
+    data object ReconciliationMonthInFuture : DomainError()
+
+    /** The actual amount of a reconciliation is below -999,999,999 or above 999,999,999 (with .99 more for a decimal currency). */
+    data object ReconciliationActualOutOfRange : DomainError()
+
+    /** An actual amount or an adjustment for a month that is reconciled already. */
+    data object ReconciliationAlreadyReconciled : DomainError()
+
+    /** A cancel of a month that is not reconciled. */
+    data object ReconciliationNotReconciled : DomainError()
+
+    /** An adjustment of a difference of 0: there is nothing to adjust. */
+    data object ReconciliationNoDifference : DomainError()
+
+    /** An adjustment whose difference is not the difference of the month now (also when the month has no actual amount). */
+    data object ReconciliationDifferenceChanged : DomainError()
+
+    /** An adjustment of a difference above 999,999,999 whole units. */
+    data object ReconciliationDifferenceTooLarge : DomainError()
 }
 
 class DomainException(val error: DomainError) : RuntimeException(error.toString())

@@ -105,8 +105,8 @@ class RecurringCardStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheCardAndTheConsumptionCurrencyOfTheRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsElevenVersionsAboveStage3AndHoldsTheCardAndTheConsumptionCurrencyOfTheRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 11L, AccountingDatabase.Schema.version)
     }
 
     @Test

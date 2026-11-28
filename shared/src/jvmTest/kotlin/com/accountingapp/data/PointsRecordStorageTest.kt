@@ -47,8 +47,8 @@ class PointsRecordStorageTest {
     }
 
     @Test
-    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRuleAndTheFeeOfTheRecurringRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsElevenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRuleAndTheFeeOfTheRecurringRuleAndTheReconciliationTable() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 11L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -248,7 +248,7 @@ class PointsRecordStorageTest {
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 2L)
         val services = AccountingServices(database, today = { today })
 
-        assertEquals(19L, AccountingDatabase.Schema.version)
+        assertEquals(20L, AccountingDatabase.Schema.version)
         val account = services.accounts.get("account-4")!!
         assertEquals("哩", account.pointsUnit)
         assertEquals(1_200L, account.initialPoints)

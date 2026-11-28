@@ -56,7 +56,7 @@ internal fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int
 }
 
 /**
- * Runs `ensureFixedCategories` on a file of schema version 10 to 18, as the app of that schema did. The services of the current
+ * Runs `ensureFixedCategories` on a file of schema version 10 to 19, as the app of that schema did. The services of the current
  * schema read the columns of the recurring rule that a later version added (the interval of 每 N 天, the card, the consumption
  * currency, and the fee of a transfer rule), which such a file has not, so each column that is missing exists only for the call.
  */

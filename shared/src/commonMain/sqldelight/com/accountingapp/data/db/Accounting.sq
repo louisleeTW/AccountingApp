@@ -143,6 +143,18 @@ CREATE TABLE recurring_rule (
     fee INTEGER NOT NULL DEFAULT 0
 );
 
+-- The reconciliation of one object in one month (每月對帳). kind is ACCOUNT or CARD, month is yyyy-MM, status is UNRECONCILED or
+-- RECONCILED; the actual amount is in the smallest unit of the currency of the object; reconcile_date is NULL while the month never was reconciled.
+CREATE TABLE reconciliation (
+    kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    actual_amount INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    reconcile_date TEXT,
+    PRIMARY KEY (kind, target_id, month)
+);
+
 selectAccount:
 SELECT * FROM account WHERE id = ?;
 
@@ -312,3 +324,20 @@ WHERE id = :id;
 
 deleteRecurringRule:
 DELETE FROM recurring_rule WHERE id = ?;
+
+selectReconciliation:
+SELECT * FROM reconciliation WHERE kind = ? AND target_id = ? AND month = ?;
+
+selectAllReconciliations:
+SELECT * FROM reconciliation ORDER BY rowid;
+
+selectReconciliationsOfMonth:
+SELECT * FROM reconciliation WHERE month = ? ORDER BY rowid;
+
+insertReconciliationIfMissing:
+INSERT OR IGNORE INTO reconciliation (kind, target_id, month, actual_amount, status, reconcile_date)
+VALUES (?, ?, ?, ?, ?, ?);
+
+updateReconciliation:
+UPDATE reconciliation SET actual_amount = :actual_amount, status = :status, reconcile_date = :reconcile_date
+WHERE kind = :kind AND target_id = :target_id AND month = :month;

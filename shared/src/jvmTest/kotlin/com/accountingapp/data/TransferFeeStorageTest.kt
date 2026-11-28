@@ -72,8 +72,8 @@ class TransferFeeStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsExactlyTenVersionsAboveStage3() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsExactlyElevenVersionsAboveStage3() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 11L, AccountingDatabase.Schema.version)
     }
 
     @Test

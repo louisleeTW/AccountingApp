@@ -53,8 +53,8 @@ data class RecurringSaveResult(val rule: RecurringRule, val generated: Int)
  * Every write of a rule and every catch-up run holds one lock ([writes]) while it reads and saves, so a write that the
  * user makes during a run waits for the run and reads the rules as the run saved them.
  *
- * A rule with a card generates a card expense of that card with its reward (信用卡.md 回饋); the records and their rewards of one
- * run are saved in one unit of writes ([atomic]). A card that is archived blocks the rule like an archived account does.
+ * A rule with a card generates a card expense of that card with its reward (信用卡.md 回饋); the records, their rewards, and the reset
+ * of the reconciled months that they affect (每月對帳.md 紀錄變更與對帳狀態) of one run are saved in one unit of writes ([atomic]). A card that is archived blocks the rule like an archived account does.
  */
 class RecurringService(
     private val rules: RecurringRuleRepository,
@@ -244,12 +244,14 @@ class RecurringService(
         return RecurringSaveResult(saved, 1)
     }
 
-    /** Saves the records, the rewards that they post, and the rules as one unit: when a write fails, none of them is kept. */
+    /** Saves the records, the rewards that they post, the reset of the reconciled months, and the rules as one unit: when a write fails, none of them is kept. */
     private fun saveRecords(records: List<Transaction>, updated: List<RecurringRule>) {
         val postRewards = transactions.planRewards(records)
+        val resetReconciliation = transactions.planReconciliationReset(records)
         atomic.run {
             rules.saveAll(records, updated)
             postRewards()
+            resetReconciliation()
         }
     }
 

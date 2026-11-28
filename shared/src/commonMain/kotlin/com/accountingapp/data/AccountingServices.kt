@@ -11,6 +11,8 @@ import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.PointsService
+import com.accountingapp.domain.reconciliation.ReconciliationService
+import com.accountingapp.domain.reconciliation.ReconciliationStatusTracker
 import com.accountingapp.domain.recurring.RecurringService
 import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.systemToday
@@ -31,12 +33,17 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val cardRepository = SqlDelightCardRepository(database)
     private val cardPaymentRepository = SqlDelightCardPaymentRepository(database)
 
+    private val reconciliationRepository = SqlDelightReconciliationRepository(database)
+
     private val atomicWrite = SqlDelightAtomicWrite(database)
+
+    /** Sets a reconciled month back to not reconciled when a record or a payment of it is added, changed, deleted, or generated. */
+    private val reconciliationReset = ReconciliationStatusTracker(reconciliationRepository, accountRepository)
 
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, stores = storeRepository, cards = cardRepository,
         payments = cardPaymentRepository,
-        pointsRecords = pointsRecordRepository, atomic = atomicWrite,
+        pointsRecords = pointsRecordRepository, atomic = atomicWrite, reconciliation = reconciliationReset,
     )
     val recurring = RecurringService(
         recurringRepository, transactions, accountRepository, categoryRepository, cards = cardRepository, atomic = atomicWrite,
@@ -48,7 +55,10 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
         cards = cardRepository,
     )
     val cards = CardService(cardRepository, accountRepository, beforeUnarchive = { recurring.onCardRestored(it, today()) })
-    val cardPayments = CardPaymentService(cardPaymentRepository, cardRepository, accountRepository, records = transactionRepository)
+    val cardPayments = CardPaymentService(
+        cardPaymentRepository, cardRepository, accountRepository, records = transactionRepository, reconciliation = reconciliationReset,
+        atomic = atomicWrite,
+    )
     val cardUnpaid = CardUnpaidService(cardRepository, transactionRepository, cardPaymentRepository)
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
     val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository, cardPaymentRepository)
@@ -56,6 +66,10 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val monthly = MonthlyService(transactionRepository, categoryRepository, accountRepository, storeRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
     val stores = StoreService(storeRepository, transactionRepository)
+    val reconciliation = ReconciliationService(
+        reconciliationRepository, accountRepository, cardRepository, categoryRepository, transactionRepository, cardPaymentRepository,
+        pointsRecordRepository, transactions, atomic = atomicWrite,
+    )
 
     /** The work of the first open of the process: the initial categories, then the fixed categories. */
     fun prepareOnFirstOpen() {

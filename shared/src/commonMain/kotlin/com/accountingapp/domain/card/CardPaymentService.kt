@@ -6,6 +6,8 @@ import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.reconciliation.ReconciliationReset
+import com.accountingapp.domain.transaction.AtomicWrite
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionRepository
 import kotlin.time.Clock
@@ -24,6 +26,10 @@ class CardPaymentService(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** The records, whose add orders share one sequence with the payments. The services of the app always give it. */
     private val records: TransactionRepository = InMemoryTransactionRepository(),
+    /** Told of each stored change, in the same unit of writes: the card and the deduct account of the month go back to not reconciled. */
+    private val reconciliation: ReconciliationReset = ReconciliationReset.None,
+    /** Runs the write of a payment and the reset of the reconciled months as one unit; the storage gives a database transaction. */
+    private val atomic: AtomicWrite = AtomicWrite.None,
 ) {
     fun get(id: String): CardPayment? = repository.get(id)
 
@@ -34,7 +40,10 @@ class CardPaymentService(
     fun add(cardId: String, draft: CardPaymentDraft): CardPayment {
         check(cardId, draft)
         val payment = draft.toPayment(id = newId(), cardId = cardId, createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
-        repository.save(payment)
+        atomic.run {
+            repository.save(payment)
+            reconciliation.afterPaymentChange(listOf(payment))
+        }
         return payment
     }
 
@@ -46,13 +55,19 @@ class CardPaymentService(
         val original = repository.get(id) ?: fail(DomainError.PaymentNotFound)
         check(original.cardId, draft, original)
         val payment = draft.toPayment(id = id, cardId = original.cardId, createdOrder = original.createdOrder, savedAt = nextSavedAt())
-        repository.save(payment)
+        atomic.run {
+            repository.save(payment)
+            reconciliation.afterPaymentChange(listOf(original, payment))
+        }
         return payment
     }
 
     fun delete(id: String) {
-        repository.get(id) ?: fail(DomainError.PaymentNotFound)
-        repository.delete(id)
+        val original = repository.get(id) ?: fail(DomainError.PaymentNotFound)
+        atomic.run {
+            repository.delete(id)
+            reconciliation.afterPaymentChange(listOf(original))
+        }
     }
 
     /**

@@ -26,6 +26,11 @@ import com.accountingapp.domain.points.PointsRecord
 import com.accountingapp.domain.points.PointsRecordOrigin
 import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordType
+import com.accountingapp.domain.reconciliation.ReconciliationEntry
+import com.accountingapp.domain.reconciliation.ReconciliationKey
+import com.accountingapp.domain.reconciliation.ReconciliationRepository
+import com.accountingapp.domain.reconciliation.ReconciliationStatus
+import com.accountingapp.domain.reconciliation.ReconciliationTarget
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringRuleRepository
@@ -46,6 +51,7 @@ import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Line_item as LineItemRow
 import com.accountingapp.data.db.Points_record as PointsRecordRow
 import com.accountingapp.data.db.Record as RecordRow
+import com.accountingapp.data.db.Reconciliation as ReconciliationRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 import com.accountingapp.data.db.Store as StoreRow
 
@@ -575,6 +581,59 @@ class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepositor
             amount = (setting as? BudgetSetting.Amount)?.amount,
         )
     }
+}
+
+/** The kind of the object in the column `kind` of the table `reconciliation`. */
+private const val KIND_ACCOUNT = "ACCOUNT"
+private const val KIND_CARD = "CARD"
+
+class SqlDelightReconciliationRepository(database: AccountingDatabase) : ReconciliationRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(key: ReconciliationKey): ReconciliationEntry? =
+        queries.selectReconciliation(key.target.kind(), key.target.id, key.month.toIsoText()).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<ReconciliationEntry> = queries.selectAllReconciliations().executeAsList().map { it.toDomain() }
+
+    override fun getOfMonth(month: YearMonth): List<ReconciliationEntry> =
+        queries.selectReconciliationsOfMonth(month.toIsoText()).executeAsList().map { it.toDomain() }
+
+    override fun save(entry: ReconciliationEntry) {
+        val key = entry.key
+        queries.transaction {
+            queries.insertReconciliationIfMissing(
+                kind = key.target.kind(),
+                target_id = key.target.id,
+                month = key.month.toIsoText(),
+                actual_amount = entry.actualAmount,
+                status = entry.status.name,
+                reconcile_date = entry.reconcileDate?.isoText(),
+            )
+            queries.updateReconciliation(
+                kind = key.target.kind(),
+                target_id = key.target.id,
+                month = key.month.toIsoText(),
+                actual_amount = entry.actualAmount,
+                status = entry.status.name,
+                reconcile_date = entry.reconcileDate?.isoText(),
+            )
+        }
+    }
+
+    private fun ReconciliationTarget.kind(): String = when (this) {
+        is ReconciliationTarget.OfAccount -> KIND_ACCOUNT
+        is ReconciliationTarget.OfCard -> KIND_CARD
+    }
+
+    private fun ReconciliationRow.toDomain() = ReconciliationEntry(
+        key = ReconciliationKey(
+            target = if (kind == KIND_CARD) ReconciliationTarget.OfCard(target_id) else ReconciliationTarget.OfAccount(target_id),
+            month = parseYearMonth(month),
+        ),
+        actualAmount = actual_amount,
+        status = ReconciliationStatus.valueOf(status),
+        reconcileDate = reconcile_date?.let(::parseIsoDate),
+    )
 }
 
 private fun Boolean.toLong(): Long = if (this) 1L else 0L

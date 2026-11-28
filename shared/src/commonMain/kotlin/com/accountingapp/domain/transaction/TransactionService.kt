@@ -19,6 +19,7 @@ import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordRepository
+import com.accountingapp.domain.reconciliation.ReconciliationReset
 import com.accountingapp.domain.store.PastItem
 import com.accountingapp.domain.store.PastItems
 import com.accountingapp.domain.store.StoreRepository
@@ -49,6 +50,11 @@ class TransactionService(
     pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
     /** Runs the writes of one add, edit, or delete as one unit; the storage gives a database transaction. */
     private val atomic: AtomicWrite = AtomicWrite.None,
+    /**
+     * Told of each change that is stored, in the same unit of writes, so that the reconciled months that the change affects go back to
+     * not reconciled (每月對帳.md 紀錄變更與對帳狀態). The services of the app always give it.
+     */
+    private val reconciliation: ReconciliationReset = ReconciliationReset.None,
 ) {
     private val rewards = CardRewardPosting(
         transactions = repository,
@@ -90,6 +96,7 @@ class TransactionService(
         atomic.run {
             repository.save(transaction)
             posting()
+            reconciliation.afterRecordChange(listOfNotNull(transaction, rewards.postedCashRecordOf(transaction.id)))
         }
         return transaction
     }
@@ -109,9 +116,12 @@ class TransactionService(
             id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
         ).copy(reward = outcome.reward, rewardManual = outcome.manual)
         val posting = rewards.plan(transaction, previous = original)
+        val postedBefore = rewards.postedCashRecordOf(id)
         atomic.run {
             repository.save(transaction)
             posting()
+            // The record before and after, and the cash reward before and after: the month and the object are checked on both sides.
+            reconciliation.afterRecordChange(listOfNotNull(original, postedBefore, transaction, rewards.postedCashRecordOf(id)))
         }
         return transaction
     }
@@ -143,6 +153,14 @@ class TransactionService(
     }
 
     /**
+     * The reset of the reconciled months that [records] (built by [prepareRecurring]) affect, as one function that the caller runs after it
+     * saved the records and posted the rewards, in the same unit of writes. A cash reward counts with its card expense.
+     */
+    fun planReconciliationReset(records: List<Transaction>): () -> Unit = {
+        reconciliation.afterRecordChange(records + records.mapNotNull { rewards.postedCashRecordOf(it.id) })
+    }
+
+    /**
      * Checks the values of a draft as [add] does. The accounts of [keepAccountIds], the category [keepCategoryId], the
      * store [keepStoreId] and the card [keepCardId] may be archived or disabled, because the thing that is edited already uses them.
      */
@@ -160,9 +178,11 @@ class TransactionService(
     fun delete(id: String) {
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
         if (original.isPostedReward) fail(DomainError.RewardRecordLocked)
+        val postedBefore = rewards.postedCashRecordOf(id)
         atomic.run {
             rewards.removeFor(id)
             repository.delete(id)
+            reconciliation.afterRecordChange(listOfNotNull(original, postedBefore))
         }
     }
 

@@ -77,8 +77,8 @@ class RecurringFeeStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheFeeColumnOfTheRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsElevenVersionsAboveStage3AndHoldsTheFeeColumnOfTheRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 11L, AccountingDatabase.Schema.version)
     }
 
     @Test
