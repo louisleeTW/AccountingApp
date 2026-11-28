@@ -893,8 +893,8 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         compose.waitUntil(15_000) { audit().controlsOf(label).isEmpty() }
     }
 
-    private fun openPage(name: String) {
-        open()
+    private fun openPage(name: String, dark: Boolean = false) {
+        open(dark)
         tab("帳戶")
         waitFor(name)
         settle()
@@ -1241,14 +1241,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             s.cards.create(CardDraft("卡A", account.id, initialUnpaid = 2_000))
             s.cards.create(CardDraft("卡B", account.id, initialUnpaid = 5_000))
         }
-        open()
-        tab("帳戶")
-        waitFor("卡B")
-        settle()
-
-        tap("卡B")
-        waitFor("紀錄清單")
-        settle()
+        openPage("卡B")
         val second = audit()
         assertEquals(1, second.textsOf("卡B").size, "the name of the second card")
         assertTrue(second.textsOf("卡A").isEmpty(), "the page of the first card shows")
@@ -1288,13 +1281,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
     private fun assertColoursOfTheCardPage(dark: Boolean, background: Color, surface: Color) {
         seed { seedCards(it) }
-        open(dark)
-        tab("帳戶")
-        waitFor("卡A")
-        settle()
-        tap("卡A")
-        waitFor("紀錄清單")
-        settle()
+        openPage("卡A", dark)
 
         // The same texts under both schemes.
         val page = audit()

@@ -21,10 +21,10 @@ class CardPageThemeOnlyTest {
     /** The search terms of the rule; `Color.Transparent` and `Color.Unspecified` are allowed. */
     private val literals = mapOf(
         "a colour from hex" to Regex("""Color\(\s*0x"""),
-        "a colour from a number" to Regex("""Color\(\s*\d"""),
+        "a colour from a number or a named channel" to Regex("""Color\(\s*(\d|\.\d|red\s*=|green\s*=|blue\s*=|alpha\s*=)"""),
         "a named colour that is not Transparent or Unspecified" to Regex("""\bColor\.(?!Transparent\b|Unspecified\b)\w+"""),
         "a font size" to Regex("""fontSize"""),
-        "a number in sp" to Regex("""\d\s*\.sp\b"""),
+        "a number in sp or em" to Regex("""[\d)]\w*\s*\.(sp|em)\b"""),
         "a text unit" to Regex("""TextUnit"""),
         "a font family" to Regex("""[fF]ontFamily"""),
     )
@@ -45,6 +45,38 @@ class CardPageThemeOnlyTest {
         }
 
         assertEquals(emptyList(), found, "literal colour, font size, or font family in the card page:\n${found.joinToString("\n")}")
+    }
+
+    /** The terms have to find a literal in each of its forms, else the scan above lets a literal pass; theme references stay free. */
+    @Test
+    fun theSearchTermsFindALiteralInEachOfItsFormsAndLetThemeReferencesPass() {
+        val literalLines = listOf(
+            "val a = Color(0xFF123456)",
+            "val a = Color(255)",
+            "val a = Color(red = 1f, green = 0f, blue = 0f)",
+            "val a = Color( red = 1f, green = 0f, blue = 0f)",
+            "val a = Color.Red",
+            "val a = TextStyle(fontSize = 12.sp)",
+            "style.copy(lineHeight = 48.sp)",
+            "style.copy(lineHeight = 48f.sp)",
+            "style.copy(lineHeight = 1.5.em)",
+            "style.copy(lineHeight = (48).sp)",
+            "style.copy(lineHeight = TextUnit.Unspecified)",
+            "val a = FontFamily.Serif",
+        )
+        val themeLines = listOf(
+            "typography.headlineLarge",
+            "MaterialTheme.colorScheme.onSurface",
+            "color = Color.Transparent",
+            "color = Color.Unspecified",
+            "val shape = RoundedCornerShape(16.dp)",
+        )
+
+        val missed = literalLines.filter { line -> literals.values.none { it.containsMatchIn(line) } }
+        val wrong = themeLines.filter { line -> literals.values.any { it.containsMatchIn(line) } }
+
+        assertEquals(emptyList(), missed, "literal lines that no term finds")
+        assertEquals(emptyList(), wrong, "theme lines that a term reports")
     }
 
     @Test
