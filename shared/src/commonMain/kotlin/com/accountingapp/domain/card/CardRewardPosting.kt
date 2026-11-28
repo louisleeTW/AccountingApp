@@ -116,6 +116,26 @@ internal class CardRewardPosting(
     /** The income record of the cash reward that follows the card expense [purchaseId], or null when it has none (also for a points reward). */
     fun postedCashRecordOf(purchaseId: String): Transaction? = transactions.getAll().firstOrNull { it.rewardForId == purchaseId }
 
+    /**
+     * The income record of the cash reward that [plan] leaves for [purchase] (the record as it will be stored) after a save, or null when the
+     * save leaves none: a reward of 0, a points reward, or a card without a reward account. It reads and writes nothing. The record has no
+     * id and no category, so a caller can tell the account and the date that the reward moves to (the reminder for a reconciled month).
+     */
+    fun cashRecordAfter(purchase: Transaction, previous: Transaction?): Transaction? {
+        if (purchase.reward == 0L) return null
+        val posted = previous?.let { findPosted(purchase.id) }
+        if (previous != null && posted != null && previous.cardId == purchase.cardId) {
+            return (posted as? Posted.Cash)?.record?.copy(date = purchase.date, amount = purchase.reward)
+        }
+        val card = purchase.cardId?.let(cards::get) ?: return null
+        val account = card.rewardAccountId?.let(accounts::get) ?: return null
+        if (account.isPoints) return null
+        return Transaction(
+            id = "", type = TransactionType.INCOME, date = purchase.date, amount = purchase.reward, accountId = account.id,
+            createdOrder = 0, rewardForId = purchase.id,
+        )
+    }
+
     /** The deletion of the posted reward of a record that is deleted. It does nothing when the record has none. */
     fun removeFor(purchaseId: String) {
         findPosted(purchaseId)?.let { remover(it)() }

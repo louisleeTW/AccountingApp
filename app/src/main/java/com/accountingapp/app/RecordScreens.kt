@@ -289,7 +289,7 @@ fun TransactionFormScreen(
             when (val result = current.finishSave(outcome)) {
                 is SaveOutcome.Saved -> onDone(result.message, false)
                 is SaveOutcome.GoBack -> onDone(result.message, true)
-                is SaveOutcome.Stay, is SaveOutcome.ConfirmMinimum -> changed()
+                is SaveOutcome.Stay, is SaveOutcome.ConfirmMinimum, is SaveOutcome.ConfirmReconciled -> changed()
             }
         }
     }
@@ -328,7 +328,7 @@ fun TransactionFormScreen(
             when (val result = current.finishDelete(outcome)) {
                 is DeleteOutcome.Deleted -> onDone(result.message, false)
                 is DeleteOutcome.GoBack -> onDone(result.message, true)
-                is DeleteOutcome.Failed -> changed()
+                is DeleteOutcome.Failed, is DeleteOutcome.ConfirmReconciled -> changed()
             }
         }
     }

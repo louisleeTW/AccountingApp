@@ -18,6 +18,7 @@ import com.accountingapp.domain.money.AmountParse
 import com.accountingapp.domain.money.AmountProblem
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.parseAmount
+import com.accountingapp.domain.reconciliation.ReconciliationService
 
 /** The fields of the payment form that can show a validation message. */
 enum class PaymentField { Amount, Account, Note }
@@ -78,6 +79,8 @@ data class PaymentFormState(
     val deleteDialog: RecordDeleteState? = null,
     val touched: Set<PaymentField> = emptySet(),
     val message: UserMessage? = null,
+    /** The reminder for a reconciled month while it is open (after a save or a delete that touches such a month), else null. */
+    val reconciled: ReconciledReminder? = null,
 )
 
 /**
@@ -105,6 +108,8 @@ data class PaymentFormView(
     val deleteEnabled: Boolean,
     val minimumDialog: MinimumDialogView?,
     val deleteDialog: DeleteDialogView?,
+    /** The reminder for a reconciled month (over the form, or over the delete dialog), or null when it is closed. */
+    val reconciledDialog: ReconciledDialogView? = null,
 ) {
     val form: PaymentForm get() = state.form
     val cardName: String get() = state.cardName
@@ -219,12 +224,16 @@ sealed class PaymentOptionsRead {
     data object Failed : PaymentOptionsRead()
 }
 
-/** The values of one save, taken when the user taps 儲存 or 仍要儲存 ([minimumConfirmed]). [amount] is the parsed amount of [form]. */
+/**
+ * The values of one save, taken when the user taps 儲存 or 仍要儲存 ([minimumConfirmed] of the minimum balance dialog, [reconciledConfirmed] of
+ * the reminder for a reconciled month). [amount] is the parsed amount of [form].
+ */
 data class PaymentSaveRequest(
     val form: PaymentForm,
     val entry: PaymentFormEntry,
     val amount: Long,
     val minimumConfirmed: Boolean,
+    val reconciledConfirmed: Boolean = false,
 )
 
 sealed class PaymentSaveOutcome {
@@ -233,6 +242,9 @@ sealed class PaymentSaveOutcome {
 
     /** Nothing was saved: the save lowers these accounts below their minimum balance. The screen asks the user first. */
     data class ConfirmMinimum(val lines: List<MinimumBalanceLine>) : PaymentSaveOutcome()
+
+    /** Nothing was saved: the payment touches these objects in a reconciled month. The screen asks the user first (after the minimum balance). */
+    data class ConfirmReconciled(val lines: List<ReconciledLine>) : PaymentSaveOutcome()
 
     /** Return to [returnTo] (it reloads) and show [message] as an error. */
     data class GoBack(val message: String, val returnTo: PaymentFormOrigin) : PaymentSaveOutcome()
@@ -244,6 +256,9 @@ sealed class PaymentSaveOutcome {
 sealed class PaymentDeleteOutcome {
     /** The dialog closes; return to [returnTo] (it reloads) and show [message] as a success. */
     data class Deleted(val message: String, val returnTo: PaymentFormOrigin) : PaymentDeleteOutcome()
+
+    /** Nothing was deleted: the payment touches these objects in a reconciled month. The delete dialog stays open and the screen asks first. */
+    data class ConfirmReconciled(val lines: List<ReconciledLine>) : PaymentDeleteOutcome()
 
     /** The dialog closes; return to [returnTo] (it reloads) and show [message] as an error. */
     data class GoBack(val message: String, val returnTo: PaymentFormOrigin) : PaymentDeleteOutcome()
@@ -259,7 +274,8 @@ sealed class PaymentDeleteOutcome {
  * `finish...` calls that apply a result, run on the main thread.
  *
  * [today] gives the date of today: the default date of an add, and the day of the unpaid amount of the default amount.
- * The reminder for a reconciled month (a row of the save table and of the delete table) is not part of this model.
+ * [reconciliation] gives the reminder for a reconciled month (a row of the save table and of the delete table): the payment touches its
+ * card and its deduct account, before and after an edit. Null: the form shows no such reminder.
  */
 class PaymentFormModel(
     private val payments: CardPaymentService,
@@ -270,8 +286,12 @@ class PaymentFormModel(
     private val today: () -> CalendarDate,
     private val entry: PaymentFormEntry,
     private val origin: PaymentFormOrigin = PaymentFormOrigin.CardPage,
+    private val reconciliation: ReconciliationService? = null,
 ) {
     private val gate = ActionGate()
+
+    /** Whether the minimum balance dialog was confirmed for the save that runs: the reminder for a reconciled month keeps it. */
+    private var minimumConfirmedOfSave = false
 
     /** True after an outcome that leaves the form (a save or a delete that ended or went back): no later action starts. */
     private var left = false
@@ -336,6 +356,7 @@ class PaymentFormModel(
                 error = it.error,
             )
         },
+        reconciledDialog = state.reconciled?.view(),
     )
 
     // Entry
@@ -468,7 +489,8 @@ class PaymentFormModel(
 
     // Edits of the form
 
-    private val anyDialogOpen: Boolean get() = state.discardDialogOpen || state.minimumLines != null || state.deleteDialog != null
+    private val anyDialogOpen: Boolean
+        get() = state.discardDialogOpen || state.minimumLines != null || state.deleteDialog != null || state.reconciled != null
 
     private val editable: Boolean get() = !state.saving && !state.entryLoading && !anyDialogOpen
 
@@ -577,13 +599,15 @@ class PaymentFormModel(
         val amount = parsedAmount ?: return null
         if (!canSave || anyDialogOpen || !gate.tryStart()) return null
         state = state.copy(saving = true, message = null)
+        minimumConfirmedOfSave = false
         return PaymentSaveRequest(state.form, entry, amount, minimumConfirmed = false)
     }
 
     /**
      * Saves by the scenarios of the page document, from the top, and the first match ends it: the payment is gone
      * (edit), the card is archived (add), the chosen account is archived since the choice and is not the account of the
-     * payment, the minimum balance dialog (unless [PaymentSaveRequest.minimumConfirmed]), a failed write, then the success.
+     * payment, the minimum balance dialog (unless [PaymentSaveRequest.minimumConfirmed]), the reminder for a reconciled month
+     * (unless [PaymentSaveRequest.reconciledConfirmed]), a failed write, then the success.
      */
     fun performSave(request: PaymentSaveRequest): PaymentSaveOutcome = try {
         saveBy(request)
@@ -615,6 +639,12 @@ class PaymentFormModel(
         if (!request.minimumConfirmed) {
             val lines = balances.minimumBalanceBreachesOfPayment(original, accountId, request.amount).map(::minimumBalanceLineOf)
             if (lines.isNotEmpty()) return PaymentSaveOutcome.ConfirmMinimum(lines)
+        }
+        if (!request.reconciledConfirmed && reconciliation != null) {
+            // The payment before and after an edit: the month, the card, and the deduct account are checked on both sides.
+            val after = CardPayment(original?.id.orEmpty(), cardId, request.amount, draft.date, accountId, draft.note, createdOrder = 0, savedAt = 0)
+            val lines = reconciliation.reconciledByPayments(listOfNotNull(original, after)).map(::reconciledLineOf)
+            if (lines.isNotEmpty()) return PaymentSaveOutcome.ConfirmReconciled(lines)
         }
         try {
             if (original == null) payments.add(cardId, draft) else payments.edit(original.id, draft)
@@ -650,7 +680,7 @@ class PaymentFormModel(
                 is PaymentSaveOutcome.GoBack -> ActionOutcome.Failure(outcome.message, retryable = false)
                 is PaymentSaveOutcome.Stay -> ActionOutcome.Failure(outcome.message, retryable = true)
                 // The form stays and the user decides in the dialog, so the gate opens again.
-                is PaymentSaveOutcome.ConfirmMinimum -> ActionOutcome.Failure("", retryable = true)
+                is PaymentSaveOutcome.ConfirmMinimum, is PaymentSaveOutcome.ConfirmReconciled -> ActionOutcome.Failure("", retryable = true)
             },
         )
         var next = state.copy(saving = false)
@@ -670,6 +700,8 @@ class PaymentFormModel(
                 next = next.copy(form = form, touched = touched, message = post(outcome.message))
             }
             is PaymentSaveOutcome.ConfirmMinimum -> next = next.copy(minimumLines = outcome.lines)
+            is PaymentSaveOutcome.ConfirmReconciled ->
+                next = next.copy(reconciled = ReconciledReminder(outcome.lines, forDelete = false, minimumConfirmed = minimumConfirmedOfSave))
             is PaymentSaveOutcome.Saved, is PaymentSaveOutcome.GoBack -> Unit
         }
         state = next
@@ -694,7 +726,44 @@ class PaymentFormModel(
         val amount = parsedAmount ?: return null
         if (!gate.tryStart()) return null
         state = state.copy(minimumLines = null, saving = true, message = null)
+        minimumConfirmedOfSave = true
         return PaymentSaveRequest(state.form, entry, amount, minimumConfirmed = true)
+    }
+
+    // Reminder for a reconciled month
+
+    /**
+     * 返回 in the reminder: the reminder closes. After a save the form stays with its input and nothing is saved; after a delete the
+     * delete dialog is the one that shows again and the payment stays.
+     */
+    fun tapReconciledBack() {
+        if (state.reconciled != null && !state.saving) state = state.copy(reconciled = null)
+    }
+
+    /**
+     * 仍要儲存 in the reminder of a save: the reminder closes and the mask covers the form. The request saves without asking the reminder
+     * again (and keeps the confirmation of the minimum balance dialog), by the same scenarios as 儲存. Null when the reminder of a save is
+     * not open or a save runs.
+     */
+    fun tapReconciledSaveAnyway(): PaymentSaveRequest? {
+        val reminder = state.reconciled?.takeIf { !it.forDelete } ?: return null
+        if (left || state.saving) return null
+        val amount = parsedAmount ?: return null
+        if (!gate.tryStart()) return null
+        state = state.copy(reconciled = null, saving = true, message = null)
+        return PaymentSaveRequest(state.form, entry, amount, reminder.minimumConfirmed, reconciledConfirmed = true)
+    }
+
+    /**
+     * 仍要刪除 in the reminder of a delete: the reminder closes and the mask covers the delete dialog. Returns the id of the payment to
+     * delete; the delete runs with `reconciledConfirmed` true ([performDelete]). Null when the reminder of a delete is not open or a delete runs.
+     */
+    fun tapReconciledDeleteAnyway(): String? {
+        if (left || state.reconciled?.forDelete != true) return null
+        val current = entry as? PaymentFormEntry.Edit ?: return null
+        if (!gate.tryStart()) return null
+        state = state.copy(reconciled = null, deleteDialog = RecordDeleteState(deleting = true, error = null))
+        return current.paymentId
     }
 
     // Delete
@@ -709,7 +778,7 @@ class PaymentFormModel(
     /** 取消 in the delete dialog. False while the delete runs. */
     fun cancelDelete(): Boolean {
         val dialog = state.deleteDialog ?: return false
-        if (dialog.deleting) return false
+        if (dialog.deleting || state.reconciled != null) return false
         state = state.copy(deleteDialog = null)
         return true
     }
@@ -722,18 +791,29 @@ class PaymentFormModel(
         if (left) return null
         val dialog = state.deleteDialog ?: return null
         val current = entry as? PaymentFormEntry.Edit ?: return null
-        if (dialog.deleting || !gate.tryStart()) return null
+        if (dialog.deleting || state.reconciled != null || !gate.tryStart()) return null
         state = state.copy(deleteDialog = RecordDeleteState(deleting = true, error = null))
         return current.paymentId
     }
 
     /**
-     * Deletes by the scenarios of the page document, from the top, and the first match ends it: the payment is gone, a
-     * failed write, then the success. A delete shows no minimum balance dialog, because it raises the balance.
+     * Deletes by the scenarios of the page document, from the top, and the first match ends it: the payment is gone, the reminder for a
+     * reconciled month (unless [reconciledConfirmed], which the delete that [tapReconciledDeleteAnyway] started sets), a failed write, then
+     * the success. A delete shows no minimum balance dialog, because it raises the balance.
      */
-    fun performDelete(id: String): PaymentDeleteOutcome = try {
-        payments.delete(id)
-        PaymentDeleteOutcome.Deleted(PaymentFormTexts.DELETE_SUCCESS, returnTo)
+    fun performDelete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome = try {
+        val reminder = if (reconciledConfirmed || reconciliation == null) {
+            emptyList()
+        } else {
+            val stored = payments.get(id) ?: throw DomainException(DomainError.PaymentNotFound)
+            reconciliation.reconciledByPayments(listOf(stored)).map(::reconciledLineOf)
+        }
+        if (reminder.isNotEmpty()) {
+            PaymentDeleteOutcome.ConfirmReconciled(reminder)
+        } else {
+            payments.delete(id)
+            PaymentDeleteOutcome.Deleted(PaymentFormTexts.DELETE_SUCCESS, returnTo)
+        }
     } catch (e: DomainException) {
         if (e.error == DomainError.PaymentNotFound) PaymentDeleteOutcome.GoBack(PaymentFormTexts.DELETE_PAYMENT_GONE, returnTo)
         else deleteFailedOutcome()
@@ -747,17 +827,24 @@ class PaymentFormModel(
 
     /** Applies the outcome: a failure keeps the dialog open with its message; the other outcomes close it. */
     fun finishDelete(outcome: PaymentDeleteOutcome): PaymentDeleteOutcome {
-        if (outcome !is PaymentDeleteOutcome.Failed) left = true
+        if (outcome is PaymentDeleteOutcome.Deleted || outcome is PaymentDeleteOutcome.GoBack) left = true
         gate.finish(
             when (outcome) {
                 is PaymentDeleteOutcome.Deleted -> ActionOutcome.Success(outcome.message)
                 is PaymentDeleteOutcome.GoBack -> ActionOutcome.Failure(outcome.message, retryable = false)
                 is PaymentDeleteOutcome.Failed -> ActionOutcome.Failure(outcome.message, retryable = true)
+                // The delete dialog stays and the user decides in the reminder, so the gate opens again.
+                is PaymentDeleteOutcome.ConfirmReconciled -> ActionOutcome.Failure("", retryable = true)
             },
         )
-        state = state.copy(
-            deleteDialog = (outcome as? PaymentDeleteOutcome.Failed)?.let { RecordDeleteState(deleting = false, error = it.message) },
-        )
+        state = when (outcome) {
+            is PaymentDeleteOutcome.ConfirmReconciled -> state.copy(
+                deleteDialog = RecordDeleteState(deleting = false, error = null),
+                reconciled = ReconciledReminder(outcome.lines, forDelete = true),
+            )
+            is PaymentDeleteOutcome.Failed -> state.copy(deleteDialog = RecordDeleteState(deleting = false, error = outcome.message))
+            is PaymentDeleteOutcome.Deleted, is PaymentDeleteOutcome.GoBack -> state.copy(deleteDialog = null)
+        }
         return outcome
     }
 

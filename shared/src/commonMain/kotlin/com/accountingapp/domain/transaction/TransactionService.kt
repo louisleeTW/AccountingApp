@@ -2,6 +2,7 @@ package com.accountingapp.domain.transaction
 
 import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
@@ -175,6 +176,33 @@ class TransactionService(
         keepCardId: String? = null,
     ) {
         validate(draft, keepAccountIds, keepCategoryId, keepStoreId, keepCardId)
+    }
+
+    /**
+     * The records that a save of [draft] touches, for the reminder of a reconciled month (每月對帳.md 紀錄變更與對帳狀態): the stored record
+     * and its posted cash reward before, then the record and its cash reward after the save ([id] null for an add). The records after the
+     * save are not stored: the reward is the one that the save would keep. Nothing is written. A record that is gone and a posted cash
+     * reward (which the save refuses) give none.
+     */
+    fun recordsAffectedBySave(id: String?, draft: TransactionDraft): List<Transaction> {
+        val original = id?.let { repository.get(it) ?: return emptyList() }
+        if (original?.isPostedReward == true) return emptyList()
+        val outcome = try {
+            rewards.decide(draft, original)
+        } catch (e: DomainException) {
+            // The save itself refuses a draft that the reward cannot be decided for; the reminder takes no reward for it.
+            CardRewardPosting.Outcome(0, false)
+        }
+        val after = draft.toTransaction(id = id.orEmpty(), createdOrder = original?.createdOrder ?: 0)
+            .copy(reward = outcome.reward, rewardManual = outcome.manual)
+        return listOfNotNull(original, id?.let(rewards::postedCashRecordOf), after, rewards.cashRecordAfter(after, original))
+    }
+
+    /** The records that a delete of [id] touches: the record and its posted cash reward. None when the record is gone or is a posted reward. */
+    fun recordsAffectedByDelete(id: String): List<Transaction> {
+        val original = repository.get(id) ?: return emptyList()
+        if (original.isPostedReward) return emptyList()
+        return listOfNotNull(original, rewards.postedCashRecordOf(id))
     }
 
     /** Deletes the record and the reward that it posted. A posted cash reward cannot be deleted alone. */

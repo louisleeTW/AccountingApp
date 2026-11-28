@@ -53,6 +53,30 @@ class ReconciliationService(
     private val atomic: AtomicWrite = AtomicWrite.None,
 ) {
     private val balances = BalanceService(accounts, transactionRecords, pointsRecords, payments)
+    private val tracker = ReconciliationStatusTracker(repository, accounts)
+
+    /**
+     * The objects and months that a change of [records] touches (the table of 每月對帳.md 紀錄變更與對帳狀態, for the records before and after a
+     * change) and that are reconciled now, for the reminder before a save or a delete of a user. Sorted by name without regard to letter
+     * case, then by month, then an account before a card. Nothing is written.
+     */
+    fun reconciledByRecords(records: List<Transaction>): List<ReconciledObject> =
+        reconciledAmong(records.flatMapTo(linkedSetOf()) { tracker.keysOf(it) })
+
+    /** The same for [payments] (a payment touches its card and its deduct account). */
+    fun reconciledByPayments(payments: List<CardPayment>): List<ReconciledObject> =
+        reconciledAmong(payments.flatMapTo(linkedSetOf()) { tracker.keysOf(it) })
+
+    private fun reconciledAmong(keys: Set<ReconciliationKey>): List<ReconciledObject> = keys
+        .filter { repository.get(it)?.status == ReconciliationStatus.RECONCILED }
+        .mapNotNull { key ->
+            val name = when (val target = key.target) {
+                is ReconciliationTarget.OfAccount -> accounts.get(target.id)?.name
+                is ReconciliationTarget.OfCard -> cards.get(target.id)?.name
+            }
+            name?.let { ReconciledObject(key, it) }
+        }
+        .sortedWith(compareBy({ it.name.lowercase() }, { it.key.month }, { it.key.target is ReconciliationTarget.OfCard }, { it.key.target.id }))
 
     /** The lines of [month]: the accounts first, then the cards, each group by name without regard to letter case. */
     fun rows(month: YearMonth): List<ReconciliationRow> {
@@ -252,6 +276,9 @@ class ReconciliationService(
         if (month > today.yearMonth) fail(DomainError.ReconciliationMonthInFuture)
     }
 }
+
+/** One object in a reconciled month that a change touches, with the name that the reminder shows. */
+data class ReconciledObject(val key: ReconciliationKey, val name: String)
 
 /** The records of a list, read only: the book amount of a month is calculated from the records up to its comparison date. */
 private class ListTransactions(private val records: List<Transaction>) : TransactionRepository {
