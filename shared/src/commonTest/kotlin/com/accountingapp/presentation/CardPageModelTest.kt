@@ -1529,6 +1529,8 @@ class CardPageModelTest {
     @Test
     fun scenarioRestoreRow3TheRewardAccountIsArchivedEndsTheMaskStaysWithoutReloadAndNamesTheAccount() {
         val rewardAccount = world.accounts.create("回饋戶", AccountType.CURRENT, 0)
+        // A card expense with a reward posts the reward as an income record of the fixed category 回饋.
+        world.categories.ensureFixedCategories()
         val card = world.card(rewardRate = "1.5", rewardAccount = rewardAccount)
         world.expense(card, 100, CalendarDate(2026, 11, 1))
         world.archiveCard(card)
