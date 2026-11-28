@@ -1,6 +1,5 @@
 package com.accountingapp.data
 
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.accountingapp.data.db.AccountingDatabase
@@ -531,11 +530,3 @@ class CardRewardStorageTest {
         assertEquals(1_800L, reopened.cardUnpaid.of("card-1", today).unpaid)
     }
 }
-
-/** The number of rows of [table] that satisfy [condition] (written by the test, never by a user). */
-private fun rowCountWhere(driver: SqlDriver, table: String, condition: String): Long =
-    driver.executeQuery(
-        null, "SELECT COUNT(*) FROM $table WHERE $condition",
-        { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L) },
-        0,
-    ).value

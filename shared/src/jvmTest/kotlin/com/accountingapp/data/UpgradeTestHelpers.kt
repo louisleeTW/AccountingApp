@@ -33,6 +33,14 @@ internal fun rowCount(driver: SqlDriver, table: String): Long =
         0,
     ).value
 
+/** The number of rows of [table] that satisfy [condition] (written by the test, never by a user). */
+internal fun rowCountWhere(driver: SqlDriver, table: String, condition: String): Long =
+    driver.executeQuery(
+        null, "SELECT COUNT(*) FROM $table WHERE $condition",
+        { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L) },
+        0,
+    ).value
+
 /**
  * Writes the file as the app of schema version `STAGE3_SCHEMA_VERSION + versionsAboveStage3` left it: the stage-3 file,
  * migrated by that many versions, with `user_version` set, and [block] writes what that app stored.

@@ -656,7 +656,7 @@ class TransferFeeTest {
         val expense = monthly.categoryTotals(YearMonth(2026, 11), CategoryType.EXPENSE).total
         val income = monthly.categoryTotals(YearMonth(2026, 11), CategoryType.INCOME).total
 
-        assertTrue(expense != 1_000L && expense != 1_015L)
+        assertEquals(0L, expense)
         assertEquals(0L, income)
     }
 
