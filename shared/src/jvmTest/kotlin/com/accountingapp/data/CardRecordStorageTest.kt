@@ -5,10 +5,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.accountingapp.data.db.AccountingDatabase
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.budget.BudgetSetting
-import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardPaymentDraft
 import com.accountingapp.domain.card.CardPaymentRepository
@@ -17,7 +14,6 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.errorOf
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
-import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
@@ -319,24 +315,6 @@ class CardRecordStorageTest {
     }
 
     // ---- the upgrade of an installed database ----
-
-    private fun assertStage3RowsKept(services: AccountingServices, database: AccountingDatabase) {
-        val stage3Accounts = services.accounts.list(includeArchived = true).filter { it.id in listOf("account-1", "account-2", "account-3") }.sortedBy { it.id }
-        assertEquals(listOf("錢包", "美元", "定存"), stage3Accounts.map { it.name })
-        assertEquals(listOf(500L, 5_000L, 10_000L), stage3Accounts.map { it.initialBalance })
-        val categories = SqlDelightCategoryRepository(database).getAll().associateBy { it.id }
-        assertEquals(listOf("餐飲", "薪資", "交通"), listOf("category-1", "category-2", "category-5").map { categories.getValue(it).name })
-        assertTrue(listOf("category-3", "category-4").all { it in categories })
-        val records = SqlDelightTransactionRepository(database).getAll()
-        assertEquals(listOf("record-1", "record-2", "record-3", "record-4", "record-5"), records.map { it.id })
-        assertEquals(listOf(300L, 30L, 3_000L, 400L, 1_000L), records.map { it.amount })
-        assertEquals(listOf("便當", "飲料"), services.transactions.get("record-1")!!.lineItems.map { it.name })
-        assertEquals("全聯", services.stores.get("store-1")!!.name)
-        assertEquals(mapOf(YearMonth(2026, 11) to BudgetSetting.Amount(3_000)), SqlDelightBudgetRepository(database).settingsOf(BudgetTarget.account("account-1")))
-        assertEquals(mapOf(YearMonth(2026, 11) to BudgetSetting.Amount(500)), SqlDelightBudgetRepository(database).settingsOf(BudgetTarget.category("category-3")))
-        assertEquals(listOf("rule-2", "rule-1"), services.recurring.list().map { it.id })
-        assertEquals(RecurringState.PAUSED, services.recurring.get("rule-2")!!.state)
-    }
 
     private fun assertStage3RecordsAreAccountDebitRecords(services: AccountingServices) {
         for (id in listOf("record-1", "record-2", "record-3", "record-4", "record-5")) {

@@ -6,12 +6,16 @@ import com.accountingapp.domain.Names
 data class FixedCategory(val type: CategoryType, val name: String)
 
 object FixedCategories {
+    const val FEE = "手續費"
+    const val CARD_REWARD = "信用卡回饋"
+    const val RECONCILIATION_ADJUSTMENT = "對帳調整"
+
     /** The fixed categories in the order that a list shows them: 手續費, 信用卡回饋, 對帳調整 (expense), 對帳調整 (income). */
     val ALL: List<FixedCategory> = listOf(
-        FixedCategory(CategoryType.EXPENSE, "手續費"),
-        FixedCategory(CategoryType.INCOME, "信用卡回饋"),
-        FixedCategory(CategoryType.EXPENSE, "對帳調整"),
-        FixedCategory(CategoryType.INCOME, "對帳調整"),
+        FixedCategory(CategoryType.EXPENSE, FEE),
+        FixedCategory(CategoryType.INCOME, CARD_REWARD),
+        FixedCategory(CategoryType.EXPENSE, RECONCILIATION_ADJUSTMENT),
+        FixedCategory(CategoryType.INCOME, RECONCILIATION_ADJUSTMENT),
     )
 
     /** True when [name] (trimmed, ignoring letter case) is a fixed name of [type]. */

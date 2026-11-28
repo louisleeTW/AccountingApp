@@ -744,6 +744,62 @@ class CardRewardTest {
     }
 
     @Test
+    fun aManualRewardStaysWhenTheCardChangesToAnotherCardAndThePostedRewardMovesToTheNewCard() {
+        val cardB = world.card("卡B", "2", world.pointsB)
+        val record = world.add(cashCard, 1_000, reward = 50, manual = true)
+
+        val edited = world.transactions.edit(record.id, world.expense(cardB, 1_000))
+
+        assertEquals(50L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertTrue(world.transactions.get(record.id)!!.rewardManual)
+        assertTrue(world.postedCash(record.id).isEmpty())
+        assertEquals(50L, world.postedPoints(record.id).single().points)
+        assertEquals(1_000L, world.balance(world.rewardBank))
+        assertEquals(50L, world.pointsBalance(world.pointsB))
+    }
+
+    @Test
+    fun aManualRewardOfZeroStaysWhenTheCardChangesToAnotherCardAndPostsNothing() {
+        val cardB = world.card("卡B", "2", world.rewardCash)
+        val record = world.add(cashCard, 1_000, reward = 0, manual = true)
+
+        val edited = world.transactions.edit(record.id, world.expense(cardB, 1_000))
+
+        assertEquals(0L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertTrue(world.postedCash(record.id).isEmpty())
+    }
+
+    @Test
+    fun aManualRewardOfZeroKeepsTheMarkWhenTheCardLostItsRateAndNothingIsPosted() {
+        val record = world.add(cashCard, 1_000, reward = 0, manual = true)
+        world.setRate(cashCard, null, null)
+
+        val kept = world.transactions.edit(record.id, world.expense(cashCard, 1_000))
+
+        assertEquals(0L, kept.reward)
+        assertTrue(kept.rewardManual)
+        assertTrue(world.transactions.get(record.id)!!.rewardManual)
+        assertTrue(world.postedCash(record.id).isEmpty())
+    }
+
+    @Test
+    fun aManualRewardOfZeroStaysZeroWhenTheCardGetsItsRateBackAndTheAmountChanges() {
+        val record = world.add(cashCard, 1_000, reward = 0, manual = true)
+        world.setRate(cashCard, null, null)
+        world.transactions.edit(record.id, world.expense(cashCard, 1_000))
+        world.setRate(cashCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, world.expense(cashCard, 2_000))
+
+        assertEquals(0L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertTrue(world.postedCash(record.id).isEmpty())
+        assertEquals(1_000L, world.balance(world.rewardBank))
+    }
+
+    @Test
     fun aPostedRewardKeepsItsAccountAndUnitWhenTheCardChangesItsRewardAccountToAPointsAccount() {
         val record = world.add(cashCard, 1_000)
         world.setRate(cashCard, "1.5", world.pointsB)

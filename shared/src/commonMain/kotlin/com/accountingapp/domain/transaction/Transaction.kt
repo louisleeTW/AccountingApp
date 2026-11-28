@@ -184,9 +184,10 @@ data class TransactionDraft(
     /** With a card in a foreign currency: 入帳金額, 1 to 999,999,999; it is [amount] converted at [rate], or the amount that gives the rate. Otherwise null. */
     val twdAmount: Long? = null,
     /**
-     * For a card expense: the reward that the user sees in the form (0 to 999,999,999). Null means that the service calculates
-     * it with the current rate of the card (a generated record, or an edit that carries no form value). Ignored for a record
-     * that has no reward (see [Transaction.reward]); still checked for its range.
+     * For a card expense: the reward that the user sees in the form (0 to 999,999,999). Null means that the form carries no
+     * value: a new record, a generated record, or another payment method gets the calculation with the current rate of the
+     * card; an edit keeps the saved reward (always for a manual one, for another one while the card and 入帳金額 are the same).
+     * Ignored for a record that has no reward (see [Transaction.reward]); still checked for its range.
      */
     val reward: Long? = null,
     /** True when [reward] is a value that the user changed by hand. It is stored with the record. */

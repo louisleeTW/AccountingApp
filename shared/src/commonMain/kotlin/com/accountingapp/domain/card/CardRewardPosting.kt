@@ -4,6 +4,7 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.FixedCategories
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.points.PointsRecord
@@ -11,6 +12,8 @@ import com.accountingapp.domain.points.PointsRecordOrigin
 import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.points.nextPointsRecordId
+import com.accountingapp.domain.points.nextPointsRecordOrder
+import com.accountingapp.domain.points.nextPointsRecordSavedAt
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionRepository
@@ -57,10 +60,11 @@ internal class CardRewardPosting(
      * The reward of [draft]; the record service has checked its form value ([checkRewardRange]) before. Then:
      * - only an expense with a card has a reward; a refund, a record without a card, and a card expense in the category
      *   対帳調整 have none (0);
-     * - a card with a rate gives the form value; when the draft has none, an edit of the same card keeps the saved value (always
-     *   for a manual one; for another one while 入帳金額 is the same), else the calculation with the rate of the card now;
-     * - a card without a rate gives none, except for the record that has a posted reward and keeps the same card: it keeps the
-     *   saved value, or takes the form value.
+     * - a card with a rate gives the form value; when the draft has none, an edit keeps the saved value of a manual reward
+     *   (also for another card), and of another reward while the card and 入帳金額 are the same; else the calculation with
+     *   the rate of the card now;
+     * - a card without a rate gives none, except for the record that keeps the same card and either is manual or has a posted
+     *   reward: it keeps the saved value, or takes the form value.
      */
     fun decide(draft: TransactionDraft, original: Transaction?): Outcome {
         val formValue = draft.reward
@@ -70,17 +74,20 @@ internal class CardRewardPosting(
         if (isReconciliationAdjustment(draft.categoryId)) return NONE
         val rate = card.rewardRate
         if (rate == null || card.rewardAccountId == null) {
-            val kept = original != null && original.cardId == cardId && findPosted(original.id) != null
-            if (!kept) return NONE
-            return if (formValue != null) Outcome(formValue, draft.rewardManual) else Outcome(original.reward, original.rewardManual)
+            val sameCard = original?.takeIf { it.cardId == cardId }
+            if (sameCard != null && formValue == null && sameCard.rewardManual) return Outcome(sameCard.reward, true)
+            if (sameCard == null || findPosted(sameCard.id) == null) return NONE
+            return if (formValue != null) Outcome(formValue, draft.rewardManual) else Outcome(sameCard.reward, sameCard.rewardManual)
         }
         if (formValue != null) return Outcome(formValue, draft.rewardManual)
         // An edit that carries no value shows the saved reward: a change of the rate of the card does not touch it, and a
-        // manual value stays until the user asks for the calculation. Only a new record, another card or payment method, a
-        // record that had no reward because of its category, or a changed 入帳金額 of a record that is not manual is calculated.
-        if (original != null && original.type == TransactionType.EXPENSE && original.cardId == cardId && !isReconciliationAdjustment(original.categoryId)) {
-            if (original.rewardManual) return Outcome(original.reward, true)
-            if (original.creditedTwd == creditedOf(draft)) return Outcome(original.reward, false)
+        // manual value stays until the user asks for the calculation, whatever 入帳金額 or card the edit gives. Only a new
+        // record, a record that was not a card expense or had no reward because of its category, or a changed card
+        // or 入帳金額 of a record that is not manual is calculated.
+        val savedExpense = original?.takeIf { it.type == TransactionType.EXPENSE && !isReconciliationAdjustment(it.categoryId) }
+        if (savedExpense != null) {
+            if (savedExpense.rewardManual) return Outcome(savedExpense.reward, true)
+            if (savedExpense.cardId == cardId && savedExpense.creditedTwd == creditedOf(draft)) return Outcome(savedExpense.reward, false)
         }
         return Outcome(CardReward.calculate(creditedOf(draft), rate), manual = false)
     }
@@ -142,13 +149,13 @@ internal class CardRewardPosting(
                         note = "",
                         origin = PointsRecordOrigin.CARD_REWARD,
                         savedAt = nextPointsSavedAt(),
-                        createdOrder = (pointsRecords.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
+                        createdOrder = nextPointsRecordOrder(pointsRecords),
                         rewardForId = purchase.id,
                     ),
                 )
             }
         }
-        val category = categories.getAll().firstOrNull { it.fixed && it.type == CategoryType.INCOME && it.name == REWARD_CATEGORY }
+        val category = categories.getAll().firstOrNull { it.fixed && it.type == CategoryType.INCOME && it.name == FixedCategories.CARD_REWARD }
             ?: fail(DomainError.FixedCategoryMissing)
         return {
             transactions.save(
@@ -182,11 +189,11 @@ internal class CardRewardPosting(
         transactions.getAll().firstOrNull { it.rewardForId == purchaseId }?.let { Posted.Cash(it) }
             ?: pointsRecords.getAll().firstOrNull { it.rewardForId == purchaseId }?.let { Posted.Points(it) }
 
-    private fun nextPointsSavedAt(): Long = maxOf(clock(), (pointsRecords.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
+    private fun nextPointsSavedAt(): Long = nextPointsRecordSavedAt(pointsRecords, clock)
 
     private fun isReconciliationAdjustment(categoryId: String?): Boolean {
         val category = categoryId?.let(categories::get) ?: return false
-        return category.fixed && category.type == CategoryType.EXPENSE && category.name == ADJUSTMENT_CATEGORY
+        return category.fixed && category.type == CategoryType.EXPENSE && category.name == FixedCategories.RECONCILIATION_ADJUSTMENT
     }
 
     /** 入帳金額 of the draft in New Taiwan dollars: the amount for TWD, else the credited amount that the draft carries. */
@@ -196,7 +203,5 @@ internal class CardRewardPosting(
     private companion object {
         val NONE = Outcome(0, false)
         val NOTHING: () -> Unit = {}
-        const val REWARD_CATEGORY = "信用卡回饋"
-        const val ADJUSTMENT_CATEGORY = "對帳調整"
     }
 }

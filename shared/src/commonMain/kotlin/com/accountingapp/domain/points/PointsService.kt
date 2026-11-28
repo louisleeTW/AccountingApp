@@ -51,7 +51,7 @@ class PointsService(
             note = note,
             origin = PointsRecordOrigin.MANUAL,
             savedAt = nextSavedAt(),
-            createdOrder = (records.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1,
+            createdOrder = nextPointsRecordOrder(records),
         )
         checkBalance(account, all, all + record)
         records.save(record)
@@ -107,7 +107,7 @@ class PointsService(
         }
     }
 
-    private fun nextSavedAt(): Long = maxOf(clock(), (records.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
+    private fun nextSavedAt(): Long = nextPointsRecordSavedAt(records, clock)
 
     private companion object {
         const val MAX_NOTE_LENGTH = 100
@@ -121,6 +121,15 @@ class PointsService(
  */
 internal fun nextPointsRecordId(records: PointsRecordRepository): String {
     val prefix = "points-record-"
-    val highest = records.getAll().mapNotNull { it.id.removePrefix(prefix).takeIf { _ -> it.id.startsWith(prefix) }?.toLongOrNull() }.maxOrNull() ?: 0L
+    val highest = records.getAll()
+        .mapNotNull { record -> if (record.id.startsWith(prefix)) record.id.removePrefix(prefix).toLongOrNull() else null }
+        .maxOrNull() ?: 0L
     return "$prefix${highest + 1}"
 }
+
+/** The next creation order of a points record: the highest stored order plus one. */
+internal fun nextPointsRecordOrder(records: PointsRecordRepository): Long = (records.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
+
+/** The next save time of a points record: the clock, or one more than the latest stored save time when the clock has not moved. */
+internal fun nextPointsRecordSavedAt(records: PointsRecordRepository, clock: () -> Long): Long =
+    maxOf(clock(), (records.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
