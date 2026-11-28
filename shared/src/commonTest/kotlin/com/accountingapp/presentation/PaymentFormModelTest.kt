@@ -2148,15 +2148,77 @@ class PaymentFormModelTest {
     // ---- the gate after the screen draws the new state ----
 
     @Test
-    fun theScreenCanOpenTheGateAgainAfterItDrewTheStateAfterASuccessThatDidNotLeave() {
+    fun aSaveThatLeftTheFormStartsNoSecondSaveAfterTheScreenDrewTheState() {
         val model = readyAdd()
         model.setAmount("700")
-        saveOf(model)
+        assertIs<PaymentSaveOutcome.Saved>(saveOf(model))
         assertNull(model.beginSave())
 
         model.screenShowsNewState()
 
-        assertNotNull(model.beginSave())
+        assertNull(model.beginSave())
+        assertNull(model.tapMinimumConfirm())
+        assertEquals(1, storedPayments().size)
+        assertEquals(700, storedPayments().single().amount)
+        assertEquals(9_300, world.balances.balanceOf(bank.id))
+    }
+
+    @Test
+    fun aSaveThatWentBackStartsNothingAfterTheScreenDrewTheState() {
+        val payment = stored()
+        val model = readyEdit(payment)
+        model.setAmount("700")
+        world.paymentRepository.delegate.delete(payment.id)
+        assertIs<PaymentSaveOutcome.GoBack>(saveOf(model))
+
+        model.screenShowsNewState()
+
+        assertNull(model.beginSave())
+        assertFalse(model.tapDelete())
+        assertNull(model.beginDelete())
+        assertEquals(0, storedPayments().size)
+    }
+
+    @Test
+    fun aDeleteThatLeftTheFormStartsNothingAfterTheScreenDrewTheState() {
+        val payment = stored()
+        val model = readyEdit(payment)
+        assertIs<PaymentDeleteOutcome.Deleted>(deleteOf(model))
+
+        model.screenShowsNewState()
+
+        assertNull(model.beginSave())
+        assertFalse(model.tapDelete())
+        assertNull(model.beginDelete())
+        assertEquals(0, storedPayments().size)
+    }
+
+    @Test
+    fun aDeleteThatWentBackStartsNothingAfterTheScreenDrewTheState() {
+        val payment = stored()
+        val model = readyEdit(payment)
+        world.paymentRepository.delegate.delete(payment.id)
+        assertIs<PaymentDeleteOutcome.GoBack>(deleteOf(model))
+
+        model.screenShowsNewState()
+
+        assertNull(model.beginSave())
+        assertFalse(model.tapDelete())
+        assertNull(model.beginDelete())
+    }
+
+    @Test
+    fun aFailedSaveThatStaysStillOpensTheGateAfterTheScreenDrewTheState() {
+        val model = readyAdd()
+        model.setAmount("700")
+        world.paymentRepository.failSave = true
+        assertIs<PaymentSaveOutcome.Stay>(saveOf(model))
+        world.paymentRepository.failSave = false
+
+        model.screenShowsNewState()
+
+        assertIs<PaymentSaveOutcome.Saved>(saveOf(model))
+        assertEquals(1, storedPayments().size)
     }
 }
 

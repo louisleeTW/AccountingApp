@@ -272,6 +272,10 @@ class PaymentFormModel(
     private val origin: PaymentFormOrigin = PaymentFormOrigin.CardPage,
 ) {
     private val gate = ActionGate()
+
+    /** True after an outcome that leaves the form (a save or a delete that ended or went back): no later action starts. */
+    private var left = false
+
     private var initialForm = PaymentForm(amountText = "", date = today(), accountId = null, note = "")
     private var snapshot: PaymentOptionsRead.Loaded? = null
 
@@ -569,6 +573,7 @@ class PaymentFormModel(
      * a dialog is open, a save runs, or a save already ended and the screen is leaving.
      */
     fun beginSave(): PaymentSaveRequest? {
+        if (left) return null
         val amount = parsedAmount ?: return null
         if (!canSave || anyDialogOpen || !gate.tryStart()) return null
         state = state.copy(saving = true, message = null)
@@ -644,6 +649,7 @@ class PaymentFormModel(
      * minimum balance outcome opens the dialog.
      */
     fun finishSave(outcome: PaymentSaveOutcome): PaymentSaveOutcome {
+        if (outcome is PaymentSaveOutcome.Saved || outcome is PaymentSaveOutcome.GoBack) left = true
         gate.finish(
             when (outcome) {
                 is PaymentSaveOutcome.Saved -> ActionOutcome.Success(outcome.message)
@@ -690,7 +696,7 @@ class PaymentFormModel(
      * scenarios as 儲存. Null when the dialog is not open or a save runs.
      */
     fun tapMinimumConfirm(): PaymentSaveRequest? {
-        if (state.minimumLines == null || state.saving) return null
+        if (left || state.minimumLines == null || state.saving) return null
         val amount = parsedAmount ?: return null
         if (!gate.tryStart()) return null
         state = state.copy(minimumLines = null, saving = true, message = null)
@@ -701,7 +707,7 @@ class PaymentFormModel(
 
     /** The click on 刪除 (an edit only): the delete dialog opens. */
     fun tapDelete(): Boolean {
-        if (entry !is PaymentFormEntry.Edit || state.entryLoading || state.saving || anyDialogOpen) return false
+        if (left || entry !is PaymentFormEntry.Edit || state.entryLoading || state.saving || anyDialogOpen) return false
         state = state.copy(deleteDialog = RecordDeleteState(deleting = false, error = null))
         return true
     }
@@ -719,6 +725,7 @@ class PaymentFormModel(
      * of the payment to delete, or null when nothing starts.
      */
     fun beginDelete(): String? {
+        if (left) return null
         val dialog = state.deleteDialog ?: return null
         val current = entry as? PaymentFormEntry.Edit ?: return null
         if (dialog.deleting || !gate.tryStart()) return null
@@ -752,6 +759,7 @@ class PaymentFormModel(
 
     /** Applies the outcome: a failure keeps the dialog open with its message; the other outcomes close it. */
     fun finishDelete(outcome: PaymentDeleteOutcome): PaymentDeleteOutcome {
+        if (outcome !is PaymentDeleteOutcome.Failed) left = true
         gate.finish(
             when (outcome) {
                 is PaymentDeleteOutcome.Deleted -> ActionOutcome.Success(outcome.message)
@@ -765,8 +773,13 @@ class PaymentFormModel(
         return outcome
     }
 
-    /** The screen drew the state after a save or a delete that did not leave the form: the next tap can start an action. */
-    fun screenShowsNewState() = gate.screenShowsNewState()
+    /**
+     * The screen drew the state after a save or a delete that stayed on the form: the next tap can start an action.
+     * After an outcome that leaves the form the gate stays closed.
+     */
+    fun screenShowsNewState() {
+        if (!left) gate.screenShowsNewState()
+    }
 
     companion object {
         /** The page title for an add or an edit form; the screen needs it before the model exists. */
