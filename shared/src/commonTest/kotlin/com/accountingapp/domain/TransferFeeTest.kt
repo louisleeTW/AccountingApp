@@ -293,13 +293,67 @@ class TransferFeeTest {
         assertEquals(DomainError.FeeOutOfRange, errorOf { transactions.add(transfer(jpy, jpy2, 1, fee = 1_000_000_000, rateText = "0.2150")) })
     }
 
+    // D-97 and the field 手續費 say "0 to 999,999,999" with the decimals of the currency: the upper limit is 999,999,999.00 in
+    // every currency, not the amount limit 999,999,999.99 (decision of the manager, QA round 1, INVAL-001).
     @Test
-    fun theFeeOfADecimalForeignCurrencyIsAtMost999999999Point99InCents() {
+    fun theFeeOfADecimalForeignCurrencyIsAtMost999999999Point00InCents() {
         val usd = foreign("美元", Currency.USD, 0)
         val usd2 = foreign("美元二", Currency.USD, 0)
 
-        assertEquals(99_999_999_999L, transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_999, rateText = "31.80")).fee)
+        assertEquals(99_999_999_900L, transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_900, rateText = "31.80")).fee)
+        assertEquals(DomainError.FeeOutOfRange, errorOf { transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_901, rateText = "31.80")) })
+        assertEquals(DomainError.FeeOutOfRange, errorOf { transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_999, rateText = "31.80")) })
         assertEquals(DomainError.FeeOutOfRange, errorOf { transactions.add(transfer(usd, usd2, 1, fee = 100_000_000_000, rateText = "31.80")) })
+    }
+
+    @Test
+    fun aRefusedUsdFeeAbove999999999Point00SavesNoRecordAndKeepsTheBalances() {
+        val usdA = foreign("美元甲", Currency.USD, 50_000)
+        val usdB = foreign("美元乙", Currency.USD, 50_000)
+
+        val error = errorOf { transactions.add(transfer(usdA, usdB, 1_000, fee = 99_999_999_901, rateText = "31.80")) }
+
+        assertEquals(DomainError.FeeOutOfRange, error)
+        assertTrue(transactionRepo.getAll().isEmpty())
+        assertEquals(50_000L, balanceOf(usdA))
+        assertEquals(50_000L, balanceOf(usdB))
+    }
+
+    @Test
+    fun aNegativeUsdFeeIsRefusedAndSavesNoRecord() {
+        val usdA = foreign("美元甲", Currency.USD, 50_000)
+        val usdB = foreign("美元乙", Currency.USD, 50_000)
+
+        val error = errorOf { transactions.add(transfer(usdA, usdB, 1_000, fee = -1, rateText = "31.80")) }
+
+        assertEquals(DomainError.FeeOutOfRange, error)
+        assertTrue(transactionRepo.getAll().isEmpty())
+        assertEquals(50_000L, balanceOf(usdA))
+        assertEquals(50_000L, balanceOf(usdB))
+    }
+
+    @Test
+    fun anEditToAUsdFeeAbove999999999Point00IsRefusedAndKeepsTheStoredFee() {
+        val usdA = foreign("美元甲", Currency.USD, 50_000)
+        val usdB = foreign("美元乙", Currency.USD, 50_000)
+        val saved = transactions.add(transfer(usdA, usdB, 1_000, fee = 150, rateText = "31.80"))
+
+        val error = errorOf { transactions.edit(saved.id, transfer(usdA, usdB, 1_000, fee = 99_999_999_901, rateText = "31.80")) }
+
+        assertEquals(DomainError.FeeOutOfRange, error)
+        assertEquals(150L, transactions.get(saved.id)!!.fee)
+        assertEquals(50_000L - 1_000L - 150L, balanceOf(usdA))
+    }
+
+    @Test
+    fun anEditToTheLargestUsdFee999999999Point00IsAccepted() {
+        val usdA = foreign("美元甲", Currency.USD, 50_000)
+        val usdB = foreign("美元乙", Currency.USD, 50_000)
+        val saved = transactions.add(transfer(usdA, usdB, 1_000, fee = 150, rateText = "31.80"))
+
+        transactions.edit(saved.id, transfer(usdA, usdB, 1_000, fee = 99_999_999_900, rateText = "31.80"))
+
+        assertEquals(99_999_999_900L, transactions.get(saved.id)!!.fee)
     }
 
     @Test
@@ -318,9 +372,35 @@ class TransferFeeTest {
         val usd = foreign("美元", Currency.USD, 0)
         val usd2 = foreign("美元二", Currency.USD, 0)
 
-        val saved = transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_999, rateText = "9999.999999"))
+        // 999,999,999 x 9,999.999999 = 9,999,999,989,000.000001, rounded half up.
+        val saved = transactions.add(transfer(usd, usd2, 1, fee = 99_999_999_900, rateText = "9999.999999"))
 
-        assertEquals(9_999_999_998_900L, balances.feeTwdValueOf(saved))
+        assertEquals(9_999_999_989_000L, balances.feeTwdValueOf(saved))
+    }
+
+    @Test
+    fun theLargestTwdFeeIsNotCutAtTheBalancesAndKeepsItsTwdValue() {
+        val zero = twd("零", 0)
+        val cash = twd("現金", 0)
+
+        val saved = transactions.add(transfer(zero, cash, 1, fee = 999_999_999))
+
+        assertEquals(-1_000_000_000L, balanceOf(zero))
+        assertEquals(1L, balanceOf(cash))
+        assertEquals(999_999_999L, balances.feeTwdValueOf(saved))
+    }
+
+    @Test
+    fun theLargestUsdFeeIsNotCutAtTheBalancesOfTheTwoUsdAccounts() {
+        val usdA = foreign("美元甲", Currency.USD, 0)
+        val usdB = foreign("美元乙", Currency.USD, 0)
+
+        val saved = transactions.add(transfer(usdA, usdB, 100, fee = 99_999_999_900, rateText = "9999.999999"))
+
+        assertEquals(99_999_999_900L, saved.fee)
+        assertEquals(-100_000_000_000L, balanceOf(usdA))
+        assertEquals(100L, balanceOf(usdB))
+        assertEquals(9_999_999_989_000L, balances.feeTwdValueOf(saved))
     }
 
     // ---- A fee only on a transfer ----

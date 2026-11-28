@@ -6,6 +6,9 @@ import com.accountingapp.domain.Amounts
 object AmountLimits {
     /** 999,999,999 for an integer currency, 999,999,999.99 for a decimal currency. */
     fun maxInput(currency: Currency): Long = Amounts.MAX_INPUT * currency.minorPerUnit + (currency.minorPerUnit - 1)
+
+    /** The fee of a transfer (D-97): 999,999,999 whole units in every currency, with no decimals above it. */
+    fun maxFee(currency: Currency): Long = Amounts.MAX_INPUT * currency.minorPerUnit
 }
 
 enum class AmountProblem {

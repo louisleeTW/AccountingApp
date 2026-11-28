@@ -190,7 +190,7 @@ class TransactionService(
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
                 if (draft.storeId != null) fail(DomainError.StoreNotAllowed)
-                if (draft.fee !in 0..AmountLimits.maxInput(requireNotNull(source).currency)) fail(DomainError.FeeOutOfRange)
+                if (draft.fee !in 0..AmountLimits.maxFee(requireNotNull(source).currency)) fail(DomainError.FeeOutOfRange)
                 checkTransferCurrencies(draft, requireNotNull(source), requireNotNull(accounts.get(requireNotNull(draft.toAccountId))))
             }
             TransactionType.EXPENSE, TransactionType.INCOME -> {
