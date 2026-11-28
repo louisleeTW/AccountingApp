@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -124,10 +125,10 @@ class PointsAccountWriteFailureTest {
     @Test
     fun aCancelledSaveIsNotAFailureAndIsThrownAgain() {
         val cancelling = object : AccountRepository by InMemoryAccountRepository() {
-            override fun save(account: Account) = throw kotlinx.coroutines.CancellationException("cancelled")
+            override fun save(account: Account) = throw CancellationException("cancelled")
         }
 
-        assertFailsWith<kotlinx.coroutines.CancellationException> {
+        assertFailsWith<CancellationException> {
             AccountFormModel(AccountService(cancelling)).create(addForm)
         }
     }
