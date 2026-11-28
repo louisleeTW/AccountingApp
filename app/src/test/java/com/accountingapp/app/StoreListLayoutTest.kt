@@ -73,11 +73,11 @@ class StoreListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("add dialog", tight = setOf("新增商店", "名稱 *", "位置", "使用目前位置", "備註", "取消", "儲存"), top = true)
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
     }
 
     @Test
-    fun theEditDialogOfAStoreWithALocationShowsBothLocationButtonsOnOneRow() {
+    fun theEditDialogOfAStoreWithALocationShowsBothLocationButtonsWithTheirLabelsOnOneLine() {
         seed { seedLongest(it, today) }
         openList()
         tap("編輯")
@@ -90,8 +90,12 @@ class StoreListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             top = true,
         )
 
-        assertOneRow("location buttons", page.control("使用目前位置").rect, page.control("清除位置").rect)
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+        // The two buttons leave 8 of the dialog width at font scale 1.0: they are on one row there, and 清除位置 is on a second row
+        // with a larger font. The label of each button takes one line with every font (the check above).
+        if (designFont) assertOneRow("location buttons", page.control("使用目前位置").rect, page.control("清除位置").rect)
+        assertEquals(1, page.text("清除位置").lines)
+        assertEquals(1, page.text("使用目前位置").lines)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
     }
 
     @Test
@@ -108,6 +112,6 @@ class StoreListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             top = true,
         )
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
     }
 }

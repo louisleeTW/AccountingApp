@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -82,6 +83,7 @@ import com.accountingapp.app.theme.tealFinanceBudgetDialogHeight
 import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.presentation.DialogButtonLook
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.sp
 
 private fun today(): CalendarDate = LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) }
 
@@ -326,19 +328,35 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
     }
 }
 
+/** The smallest size of a label or an amount of a budget card that does not fit in its column, and the step between two sizes. */
+private val BUDGET_SUMMARY_MIN_TEXT_SIZE = 8.sp
+private val BUDGET_SUMMARY_TEXT_STEP = 0.5.sp
+
 @Composable
 private fun SummaryColumn(label: String, value: String, valueColor: Color, modifier: Modifier, large: Boolean = false) {
-    // Label box 18 and value box 24 (27 for the remaining amount) for any text (frames 19:46 to 19:54).
+    // Label box 18 and value box 24 (27 for the remaining amount) for any text (frames 19:46 to 19:54). A label or an amount that
+    // is wider than its column (a long amount, a large system font) is drawn in a smaller size, so it shows whole on one line: an
+    // amount that ends with an ellipsis reads as another amount.
+    val labelStyle = MaterialTheme.typography.bodySmall
+    val valueStyle = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge
     Column(modifier, verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_BUDGET_SUMMARY_GAP)) {
-        SecondaryText(label, Modifier.lineBox(TEAL_FINANCE_BUDGET_LABEL_LINE))
+        Text(
+            label,
+            Modifier.lineBox(TEAL_FINANCE_BUDGET_LABEL_LINE),
+            style = labelStyle,
+            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = BUDGET_SUMMARY_MIN_TEXT_SIZE, maxFontSize = labelStyle.fontSize, stepSize = BUDGET_SUMMARY_TEXT_STEP),
+        )
         Text(
             value,
             Modifier.lineBox(if (large) TEAL_FINANCE_BUDGET_REMAINING_LINE else TEAL_FINANCE_BUDGET_VALUE_LINE),
-            style = if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            style = valueStyle,
             fontWeight = FontWeight.Bold,
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = BUDGET_SUMMARY_MIN_TEXT_SIZE, maxFontSize = valueStyle.fontSize, stepSize = BUDGET_SUMMARY_TEXT_STEP),
         )
     }
 }

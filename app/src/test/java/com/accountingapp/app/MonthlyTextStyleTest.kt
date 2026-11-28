@@ -2,6 +2,7 @@ package com.accountingapp.app
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.accountingapp.app.theme.TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE
@@ -13,6 +14,7 @@ import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 /**
  * The text styles of the month list, from the Figma text layers of frames 102:2 and 102:186 (get_design_context): each text has the
@@ -94,12 +96,34 @@ class MonthlyTextStyleTest {
     }
 
     @Test
-    fun aOneLineTextIsExactlyItsLineBox() {
-        assertEquals(Modifier.exactLineBox(22.dp), Modifier.monthTextBox(MonthTextRole.AmountFirst, MonthLineCount()))
-        assertEquals(Modifier.exactLineBox(17.dp), Modifier.monthTextBox(MonthTextRole.Label, MonthLineCount()))
+    fun aOneLineTextIsExactlyItsLineBoxAtFontScaleOneAndHigherWithALargerFont() {
+        // 1 px per dp, font scale 1.0: the box is the line box of the frame.
+        val design = Density(1f, 1f)
+        assertEquals(22, design.monthTextOneLineBoxHeightPx(MonthTextRole.AmountFirst))
+        assertEquals(17, design.monthTextOneLineBoxHeightPx(MonthTextRole.Label))
         for (role in MonthTextRole.entries.filter { !it.wraps }) {
-            assertEquals(Modifier.exactLineBox(role.lineBox), Modifier.monthTextBox(role, MonthLineCount()), "box of $role")
+            assertEquals(with(design) { role.lineBox.roundToPx() }, design.monthTextOneLineBoxHeightPx(role), "box of $role at font scale 1.0")
+            // A smaller font does not make the box lower than the line box of the frame.
+            assertEquals(with(design) { role.lineBox.roundToPx() }, Density(1f, 0.85f).monthTextOneLineBoxHeightPx(role), "box of $role at font scale 0.85")
+            // A larger font: the box is the line height of the style, so the glyphs do not go into the next line.
+            val large = Density(1f, 2f)
+            assertEquals(with(large) { role.lineHeight.roundToPx() }, large.monthTextOneLineBoxHeightPx(role), "box of $role at font scale 2.0")
+            assertTrue(large.monthTextOneLineBoxHeightPx(role) > design.monthTextOneLineBoxHeightPx(role), "box of $role grows with the font")
         }
+        // At 3 px per dp and font scale 1.0 the box is the line box in pixels.
+        assertEquals(66, Density(3f, 1f).monthTextOneLineBoxHeightPx(MonthTextRole.AmountFirst))
+    }
+
+    @Test
+    fun theLinesOfAWrappedTextThatAreFartherApartThanTheLineHeightMakeTheBoxHigher() {
+        // One line has no distance between baselines.
+        assertEquals(0, monthTextLineGrowthPx(lineCount = 1, baselineSpanPx = 0f, lineHeightPx = 19))
+        // Three lines at the line height: 2 x 19 between the first and the last baseline, no growth.
+        assertEquals(0, monthTextLineGrowthPx(lineCount = 3, baselineSpanPx = 38f, lineHeightPx = 19))
+        // Three lines that are 20.3 apart (a CJK font with a large system font): 40.6 - 38 = 2.6, rounded up.
+        assertEquals(3, monthTextLineGrowthPx(lineCount = 3, baselineSpanPx = 40.6f, lineHeightPx = 19))
+        // Lines that are closer than the line height never make the box lower.
+        assertEquals(0, monthTextLineGrowthPx(lineCount = 3, baselineSpanPx = 30f, lineHeightPx = 19))
     }
 
     @Test

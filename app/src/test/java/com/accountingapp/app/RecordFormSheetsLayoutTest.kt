@@ -78,7 +78,7 @@ class RecordFormSheetsLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val dialog = check("add store dialog", tight = setOf("名稱 *", "位置", "使用目前位置", "備註", "儲存"), top = true)
 
-        assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("儲存").rect)
     }
 
     @Test

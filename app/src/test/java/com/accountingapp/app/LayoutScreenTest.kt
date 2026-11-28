@@ -13,9 +13,12 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
@@ -96,6 +99,11 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     protected fun tap(label: String, index: Int = 0) {
         val matcher: SemanticsMatcher = hasClickAction() and (hasText(label) or hasContentDescription(label))
         val nodes = compose.onAllNodes(matcher)
+        // A list draws only the rows that show: a row below the window comes into it first.
+        if (nodes.fetchSemanticsNodes().size <= index) {
+            runCatching { compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(matcher) }
+            compose.waitForIdle()
+        }
         val count = nodes.fetchSemanticsNodes().size
         if (count <= index) error("No control [$label] number $index on the screen. Controls: ${audit().controls.map { it.label }}")
         // A part of a form that is below the window comes into it first (a list has no such part: it draws only what shows).

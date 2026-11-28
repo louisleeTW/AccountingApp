@@ -63,6 +63,6 @@ class BudgetLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             top = true,
         )
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
     }
 }

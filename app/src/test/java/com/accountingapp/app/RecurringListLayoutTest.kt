@@ -29,7 +29,8 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val edit = page.controlsOf("編輯").first().rect
         val pause = page.controlsOf("暫停").first().rect
         val delete = page.controlsOf("刪除").first().rect
-        assertOneRow("card title row", page.textsOf("支出").first().laidOut, page.text("USD 10.99").laidOut, page.textsOf("啟用中").first().laidOut, edit)
+        // With the largest font the state tag is on a second line of the title row.
+        if (!largestFont) assertOneRow("card title row", page.textsOf("支出").first().laidOut, page.text("USD 10.99").laidOut, page.textsOf("啟用中").first().laidOut, edit)
         assertEquals(edit.left, pause.left)
         assertEquals(edit.left, delete.left)
         assertTrue(edit.bottom <= pause.top && pause.bottom <= delete.top, "the action buttons are one above the other")
@@ -66,7 +67,7 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             top = true,
         )
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
     }
 
     @Test

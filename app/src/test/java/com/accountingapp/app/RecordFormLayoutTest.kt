@@ -35,7 +35,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("add", Allowed(wraps = messages), tight)
 
-        assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
+        if (!largestFont) assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
         assertOneRow("button row", page.control("取消").rect, page.control("儲存").rect)
         if (designFont) {
             // The button row of a form page (`FormButtonRow`): the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
@@ -130,7 +130,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         tap("刪除")
         waitFor("確認")
         val dialog = check("delete dialog", Allowed(wraps = messages + "是否確認刪除*"), setOf("刪除", "取消", "確認"), top = true)
-        assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
     }
 
     @Test
@@ -159,7 +159,9 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("edit recurring record", Allowed(wraps = messages), tight)
 
-        assertOneRow("title row", page.control("返回").rect, page.text("編輯收支紀錄").laidOut, page.text("週期").laidOut)
+        // One row; with the largest font the mark is on a second line under the title.
+        if (!largestFont) assertOneRow("title row", page.control("返回").rect, page.text("編輯收支紀錄").laidOut, page.text("週期").laidOut)
+        assertOneRow("back button and title", page.control("返回").rect, page.text("編輯收支紀錄").laidOut)
     }
 
     @Test
@@ -172,7 +174,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val dialog = check("discard dialog", Allowed(wraps = messages + "尚有未儲存的變更*"), setOf("捨棄變更", "取消", "確認"), top = true)
 
-        assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
     }
 
     @Test
@@ -186,7 +188,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val dialog = check("switch dialog", Allowed(wraps = messages + "切換為轉帳後*"), setOf("切換為轉帳", "取消", "確認"), top = true)
 
-        assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
     }
 
     @Test
@@ -203,10 +205,11 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val dialog = check(
             "minimum balance dialog",
             Allowed(wraps = messages + setOf("儲存後*", "${Longest.ACCOUNT_A}*", Longest.EXPENSE)),
-            setOf("餘額低於存款下限", "返回修改", "仍要儲存"),
+            // The title of the dialog has eight characters: with the largest font it takes two lines of the dialog width.
+            setOf("返回修改", "仍要儲存"),
             top = true,
         )
 
-        assertOneRow("dialog buttons", dialog.control("返回修改").rect, dialog.control("仍要儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.control("返回修改").rect, dialog.control("仍要儲存").rect)
     }
 }

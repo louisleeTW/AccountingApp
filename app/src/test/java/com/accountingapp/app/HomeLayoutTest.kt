@@ -18,7 +18,9 @@ class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("typical", tight = tight)
 
-        assertOneRow("title row", page.textsOf("首頁").first().laidOut, page.control("週期紀錄").rect, page.control("商店").rect)
+        // One row; with the largest font the two buttons are on a second line under the title.
+        if (!largestFont) assertOneRow("title row", page.textsOf("首頁").first().laidOut, page.control("週期紀錄").rect, page.control("商店").rect)
+        assertOneRow("buttons of the title row", page.control("週期紀錄").rect, page.control("商店").rect)
         if (designFont) {
             // The sizes that `HomeScreen` draws at font scale 1.0: the button 新增紀錄 is as wide as the content (16 from each edge) and 40 high.
             assertEquals(phone.widthDp - 32f, page.control("新增紀錄").rect.width)

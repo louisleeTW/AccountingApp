@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -464,7 +466,12 @@ internal fun StoreFormDialog(
     }
 }
 
-/** 位置 (frame 93:309): the label 21, the value 24, then the buttons 40 high, 8 apart; 清除位置 shows only while a location is set. */
+/**
+ * 位置 (frame 93:309): the label 21, the value 24, then the buttons 40 high, 8 apart; 清除位置 shows only while a location is set.
+ * The two buttons leave 8 of the dialog width at font scale 1.0, so with a larger system font 清除位置 goes to the next line and
+ * each label stays on one line.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocationBlock(state: StoreFormState, onLocate: () -> Unit, onClear: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_TYPE_LABEL_GAP)) {
@@ -481,7 +488,12 @@ private fun LocationBlock(state: StoreFormState, onLocate: () -> Unit, onClear: 
             color = if (state.location != null) MaterialTheme.colorScheme.onSurface else tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
         DrawnControlSizes {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 FormOutlinedButton(
                     onClick = onLocate,
                     enabled = state.canUseLocation,

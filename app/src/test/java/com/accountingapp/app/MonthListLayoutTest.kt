@@ -60,11 +60,20 @@ class MonthListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         openMonth()
 
         // The title and the summary lines of a record card wrap by whole lines (`MonthTextRole.CardTitle`, `MonthTextRole.Summary`).
-        check(
+        // The name of a category in a table takes one line and ends with an ellipsis; an amount always shows whole.
+        val page = check(
             "longest",
-            Allowed(wraps = setOf("${Longest.ACCOUNT_A} → *", Longest.EXPENSE, Longest.EXPENSE_2, Longest.INCOME, "商店 *", Longest.ACCOUNT_A, Longest.ACCOUNT_B, Longest.ACCOUNT_USD)),
+            Allowed(
+                wraps = setOf("${Longest.ACCOUNT_A} → *", Longest.EXPENSE, Longest.EXPENSE_2, Longest.INCOME, "商店 *", Longest.ACCOUNT_A, Longest.ACCOUNT_B, Longest.ACCOUNT_USD),
+                ellipsis = setOf(Longest.EXPENSE, Longest.EXPENSE_2, Longest.INCOME),
+            ),
             tight,
         )
+
+        val name = page.texts.first { it.text == Longest.EXPENSE && it.ellipsis }
+        assertEquals(1, name.lines, "the longest category name of a table takes one line")
+        val amount = page.texts.first { it.ink.top < name.ink.bottom && it.ink.bottom > name.ink.top && it.ink.left >= name.ink.right }
+        assertTrue(!amount.cut, "the amount [${amount.text}] of the row shows whole")
     }
 
     @Test

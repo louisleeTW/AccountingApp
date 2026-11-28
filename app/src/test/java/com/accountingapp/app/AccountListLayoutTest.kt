@@ -32,7 +32,8 @@ class AccountListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("typical", tight = tight)
 
-        assertOneRow("page action row", page.text("顯示已封存").laidOut, page.control("新增帳戶").rect)
+        // One row; with the largest font the button is on a second line under the toggle.
+        if (!largestFont) assertOneRow("page action row", page.text("顯示已封存").laidOut, page.control("新增帳戶").rect)
         assertOneRow("card actions", page.controlsOf("編輯").first().rect, page.controlsOf("封存").first().rect)
         if (designFont) {
             // Frames 24:11, 24:17, 70:2: the button is 130 x 40; a TWD card is 102 high, a foreign card 125, and the cards are 12 apart.
@@ -63,7 +64,7 @@ class AccountListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("archive dialog", Allowed(ellipsis = Longest.ACCOUNT_NAMES, wraps = setOf("是否確認封存此帳戶*", "定存 · *")), setOf("封存", "取消", "確認"), top = true)
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
     }
 
     @Test

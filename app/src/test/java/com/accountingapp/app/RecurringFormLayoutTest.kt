@@ -34,7 +34,7 @@ class RecurringFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("add", Allowed(wraps = messages), tight)
 
-        assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
+        if (!largestFont) assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
         assertOneRow("button row", page.control("取消").rect, page.control("儲存").rect)
         if (designFont) {
             // The button row of a form page (`FormButtonRow`): the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
@@ -106,6 +106,6 @@ class RecurringFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val dialog = check("discard dialog", Allowed(wraps = messages + "尚有未儲存的變更*"), setOf("捨棄變更", "取消", "確認"), top = true)
 
-        assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("確認").rect)
     }
 }

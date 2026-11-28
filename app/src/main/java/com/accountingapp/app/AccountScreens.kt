@@ -2,6 +2,8 @@ package com.accountingapp.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -100,6 +102,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_LIST_PAGE_PADDING
 import com.accountingapp.app.theme.tealFinanceAccountCardHeight
 
 /** Account list. Layout of the `stage-2 ` and `stage-3 ` frames of account management: top bar, page actions, account cards, archive dialog. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountListScreen(
     app: AppContainer,
@@ -163,13 +166,15 @@ fun AccountListScreen(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.fillMaxSize().padding(TEAL_FINANCE_LIST_PAGE_PADDING), Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
                 // The row is 40 high in the layout (frames 24:6, 24:7, 24:11): toggle top 76 and button top 72; touch targets stay 48.
+                // With a large system font the button goes to a second line when the row has no room for it.
                 DrawnControlSizes {
-                    Row(
+                    FlowRow(
                         Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_PAGE_ACTION_ROW_HEIGHT),
-                        Arrangement.spacedBy(8.dp),
-                        Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Switch(
                                 checked = showArchived,
                                 onCheckedChange = { showArchived = it },
@@ -241,7 +246,8 @@ internal fun Modifier.cardModifier(): Modifier = this
 
 @Composable
 internal fun EmptyCard(message: String) {
-    Box(Modifier.cardModifier().height(96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
+    // 96 high; higher when the text needs more lines with a large system font.
+    Box(Modifier.cardModifier().heightIn(min = 96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
 }

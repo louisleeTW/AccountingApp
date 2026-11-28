@@ -56,7 +56,7 @@ class CategoryLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("add dialog", tight = setOf("新增分類", "類型 *", "支出", "收入", "名稱 *", "取消", "儲存"), top = true)
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
     }
 
     @Test
@@ -68,7 +68,7 @@ class CategoryLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("rename dialog", Allowed(ellipsis = setOf(Longest.EXPENSE, Longest.EXPENSE_2)), setOf("改名", "名稱 *", "取消", "儲存"), top = true)
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
     }
 
     @Test
@@ -85,6 +85,6 @@ class CategoryLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
             top = true,
         )
 
-        assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
     }
 }
