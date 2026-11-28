@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The worked examples of the specification of the stage-4 home (首頁總覽-首頁.md 計算規則, 純資料, 補建週期紀錄; 信用卡.md 未繳金額,
@@ -136,6 +137,10 @@ class HomeStage4ExamplesTest {
 
         val holdOn = page.view(holdLoading = true)
         val holdOff = page.view(holdLoading = false)
+        assertFalse(model.state.loading)
+        // The return to the foreground starts a reload: the page is loading again, and the earlier content stays.
+        model.beginLoad()
+        assertTrue(model.state.loading)
         val returned = model.state.view(holdLoading = false)
 
         assertEquals(HomeBody.Loading, holdOn.body)
@@ -143,7 +148,8 @@ class HomeStage4ExamplesTest {
         assertEquals(listOf("NT$ 10,000", "NT$ 1,343", "NT$ 8,657"), listOf(holdOff.totalText, holdOff.creditCardUnpaidText, holdOff.netAssetsText))
         assertEquals(listOf("活存"), (holdOff.body as HomeBody.Accounts).rows.map { it.name })
         assertEquals(holdOff, returned)
-        assertFalse(model.state.loading)
+        assertTrue(returned.body is HomeBody.Accounts)
+        assertEquals(listOf("NT$ 10,000", "NT$ 1,343", "NT$ 8,657"), listOf(returned.totalText, returned.creditCardUnpaidText, returned.netAssetsText))
     }
 
     @Test
