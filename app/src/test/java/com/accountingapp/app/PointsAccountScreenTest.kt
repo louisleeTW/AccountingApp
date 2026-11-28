@@ -99,6 +99,7 @@ class PointsAccountScreenTest {
         val screen: PointsScreenState,
         val shown: MutableList<Pair<String, Boolean>>,
         val leaves: MutableList<String>,
+        val job: Job,
     ) {
         val page get() = screen.page
         val dialog get() = assertNotNull(page.recordDialog)
@@ -139,10 +140,32 @@ class PointsAccountScreenTest {
         val shown = mutableListOf<Pair<String, Boolean>>()
         val leaves = mutableListOf<String>()
         val screen = PointsScreenState(POINTS_PAGE_ENTERING, { text, isError -> shown += text to isError }) { leaves += it }
-        val actions = PointsScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
+        val job = Job()
+        val actions = PointsScreenActions(screen, CoroutineScope(job + Dispatchers.Unconfined), runner)
         runBlocking { actions.enter { PointsAccountPageModel(account.id, points, accounts, { today }, memory) } }
-        return Harness(actions, screen, shown, leaves)
+        return Harness(actions, screen, shown, leaves, job)
     }
+
+    /** An entry that waits at the gate of its runner for the read: the screen is in the loading state until the gate is complete. */
+    private class GatedEntry(val screen: PointsScreenState, val entering: Job, val runner: GatedRunner, val shown: List<Pair<String, Boolean>>) {
+        fun open() {
+            runner.gate!!.complete(Unit)
+            runBlocking { entering.join() }
+        }
+    }
+
+    private fun gatedEntry(account: Account, memory: PointsPageMemory = PointsPageMemory()): GatedEntry {
+        val runner = GatedRunner().also { it.gate = CompletableDeferred() }
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val screen = PointsScreenState(POINTS_PAGE_ENTERING, { text, isError -> shown += text to isError }) {}
+        val actions = PointsScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
+        val entering = CoroutineScope(Job() + Dispatchers.Unconfined).launch {
+            actions.enter { PointsAccountPageModel(account.id, points, accounts, { today }, memory) }
+        }
+        return GatedEntry(screen, entering, runner, shown)
+    }
+
+    private fun recordOf(account: Account, note: String): PointsRecord = recordStore.getOf(account.id).first { it.note == note }
 
     private fun Harness.typePoints(text: String) = actions.setPointsText(text)
 
@@ -243,20 +266,11 @@ class PointsAccountScreenTest {
         val account = frameAccount()
         val memory = PointsPageMemory()
         page(account, memory = memory)
-        val runner = GatedRunner()
-        runner.gate = CompletableDeferred()
+        val entry = gatedEntry(account, memory)
 
-        val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = PointsScreenState(POINTS_PAGE_ENTERING, { text, isError -> shown += text to isError }) {}
-        val actions = PointsScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
-        val entering = CoroutineScope(Job() + Dispatchers.Unconfined).launch {
-            actions.enter { PointsAccountPageModel(account.id, points, accounts, { today }, memory) }
-        }
-
-        val whileLoading = pointsPageParts(screen.page)
-        runner.gate!!.complete(Unit)
-        runBlocking { entering.join() }
-        val afterLoading = pointsPageParts(screen.page)
+        val whileLoading = pointsPageParts(entry.screen.page)
+        entry.open()
+        val afterLoading = pointsPageParts(entry.screen.page)
 
         assertEquals(PointsTable.Loading, whileLoading.table)
         assertEquals("2,434 點", whileLoading.balanceText)
@@ -267,17 +281,10 @@ class PointsAccountScreenTest {
     @Test
     fun theFirstEntryDrawsNoBalanceCardAndNoButtonsWhileItLoads() {
         val account = frameAccount()
-        val runner = GatedRunner()
-        runner.gate = CompletableDeferred()
-        val screen = PointsScreenState(POINTS_PAGE_ENTERING, { _, _ -> }) {}
-        val actions = PointsScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
-        val entering = CoroutineScope(Job() + Dispatchers.Unconfined).launch {
-            actions.enter { PointsAccountPageModel(account.id, points, accounts, { today }, PointsPageMemory()) }
-        }
+        val entry = gatedEntry(account)
 
-        val parts = pointsPageParts(screen.page)
-        runner.gate!!.complete(Unit)
-        runBlocking { entering.join() }
+        val parts = pointsPageParts(entry.screen.page)
+        entry.open()
 
         assertEquals(PointsTable.Loading, parts.table)
         assertNull(parts.balanceText)
@@ -407,7 +414,7 @@ class PointsAccountScreenTest {
     @Test
     fun theEditIconOfADecreaseOpensTheDialogFilledWithTheRecord() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "兌換機票折抵" }
+        val record = recordOf(account, "兌換機票折抵")
         val page = page(account)
 
         page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
@@ -422,7 +429,7 @@ class PointsAccountScreenTest {
     @Test
     fun theEditIconOfAnIncreaseOpensTheDialogWithTheTitleOfAnIncrease() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
 
         page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
@@ -433,7 +440,7 @@ class PointsAccountScreenTest {
     @Test
     fun theDeleteIconOpensTheDeleteDialog() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "生日禮" }
+        val record = recordOf(account, "生日禮")
         val page = page(account)
 
         page.actions.onRowAction(PointsRecordAction.DELETE, record.id)
@@ -471,6 +478,76 @@ class PointsAccountScreenTest {
         assertEquals("增加點數", page.dialog.title)
     }
 
+    @Test
+    fun aTapOnAddAfterTheTapBeforeItEndedOpensTheDialogAgain() {
+        val page = page(frameAccount())
+        page.actions.openAdd(PointsRecordType.INCREASE)
+        page.actions.cancelRecordDialog()
+
+        page.actions.openAdd(PointsRecordType.DECREASE)
+
+        assertEquals("減少點數", page.dialog.title)
+    }
+
+    // --- an error or a cancel in a handler ---
+
+    @Test
+    fun aCancelledEntryShowsNoMessage() {
+        val entry = gatedEntry(frameAccount())
+
+        entry.entering.cancel()
+        runBlocking { entry.entering.join() }
+
+        assertEquals(emptyList(), entry.shown)
+    }
+
+    @Test
+    fun aCancelledTapShowsNoMessage() {
+        val runner = GatedRunner()
+        val page = page(frameAccount(), runner)
+        runner.gate = CompletableDeferred()
+        page.actions.openAdd(PointsRecordType.INCREASE)
+
+        page.job.cancel()
+        runBlocking { page.job.children.forEach { it.join() } }
+
+        assertEquals(emptyList(), page.shown)
+        assertNull(page.page.recordDialog)
+    }
+
+    @Test
+    fun aCancelledSaveShowsNoMessage() {
+        val runner = GatedRunner()
+        val page = page(frameAccount(), runner)
+        page.actions.openAdd(PointsRecordType.INCREASE)
+        page.typePoints("50")
+        runner.gate = CompletableDeferred()
+        page.actions.saveRecord()
+
+        page.job.cancel()
+        runBlocking { page.job.children.forEach { it.join() } }
+
+        assertEquals(emptyList(), page.shown)
+    }
+
+    @Test
+    fun aTapWhoseCallThrowsShowsTheQueryFailureOnceKeepsThePageAndALaterTapWorks() {
+        var fail = false
+        val page = page(frameAccount(), object : InlineRunner() {
+            override suspend fun <T> run(block: () -> T): T = if (fail) error("the database failed") else block()
+        })
+        val rowsBefore = page.page.rows
+
+        fail = true
+        page.actions.openAdd(PointsRecordType.INCREASE)
+        fail = false
+        page.actions.openAdd(PointsRecordType.INCREASE)
+
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), page.shown)
+        assertEquals("增加點數", page.dialog.title)
+        assertEquals(rowsBefore, page.page.rows)
+    }
+
     // --- the taps that find a changed page (frames 214:726, 214:859, 214:992, 214:1112, 214:1245) ---
 
     @Test
@@ -489,7 +566,7 @@ class PointsAccountScreenTest {
     @Test
     fun aTapOnEditOfAnArchivedAccountReloadsAndShowsTheArchivedError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         accounts.archive(account.id)
 
@@ -502,7 +579,7 @@ class PointsAccountScreenTest {
     @Test
     fun aTapOnEditOfARecordThatIsGoneReloadsTheRowsAndShowsTheMissingError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         recordStore.delete(record.id)
 
@@ -515,7 +592,7 @@ class PointsAccountScreenTest {
     @Test
     fun aTapOnDeleteOfAnArchivedAccountReloadsAndShowsTheArchivedError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         accounts.archive(account.id)
 
@@ -528,7 +605,7 @@ class PointsAccountScreenTest {
     @Test
     fun aTapOnDeleteOfARecordThatIsGoneReloadsTheRowsAndShowsTheMissingError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         recordStore.delete(record.id)
 
@@ -542,7 +619,7 @@ class PointsAccountScreenTest {
     @Test
     fun anArchivedAccountAndAMissingRecordShowTheArchivedMessage() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         accounts.archive(account.id)
         recordStore.delete(record.id)
@@ -620,7 +697,7 @@ class PointsAccountScreenTest {
     @Test
     fun savingAnEditClosesTheDialogReloadsTheRowsAndShowsTheUpdateMessage() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
         page.typePoints("600")
@@ -696,7 +773,7 @@ class PointsAccountScreenTest {
     @Test
     fun anEditSaveOfARecordThatIsGoneClosesTheDialogAndShowsTheMissingError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "活動贈點" }
+        val record = recordOf(account, "活動贈點")
         val page = page(account)
         page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
         page.typePoints("600")
@@ -718,11 +795,14 @@ class PointsAccountScreenTest {
         page.typePoints("50")
         runner.gate = CompletableDeferred()
 
+        val callsBefore = runner.calls
         page.actions.saveRecord()
         val whileSaving = page.dialog
         page.actions.saveRecord()
+        val writesStarted = runner.calls - callsBefore
         runner.gate!!.complete(Unit)
 
+        assertEquals(1, writesStarted)
         assertTrue(whileSaving.saving)
         assertEquals(SaveButtonLook.SAVING, whileSaving.saveLook)
         assertFalse(whileSaving.canCancel)
@@ -785,7 +865,7 @@ class PointsAccountScreenTest {
     // --- the delete dialog (frames 215:1564, 215:1636, 215:1712, 215:1786, 215:1444) ---
 
     private fun deleting(account: Account, note: String, runner: BlockingRunner = InlineRunner()): Harness {
-        val record = recordStore.getOf(account.id).first { it.note == note }
+        val record = recordOf(account, note)
         return page(account, runner).also { it.actions.onRowAction(PointsRecordAction.DELETE, record.id) }
     }
 
@@ -857,7 +937,7 @@ class PointsAccountScreenTest {
     @Test
     fun aDeleteOfARecordThatIsGoneClosesTheDialogAndShowsTheMissingError() {
         val account = frameAccount()
-        val record = recordStore.getOf(account.id).first { it.note == "生日禮" }
+        val record = recordOf(account, "生日禮")
         val page = deleting(account, "生日禮")
         recordStore.delete(record.id)
 
@@ -874,12 +954,15 @@ class PointsAccountScreenTest {
         val page = deleting(account, "生日禮", runner)
         runner.gate = CompletableDeferred()
 
+        val callsBefore = runner.calls
         page.actions.confirmDelete()
         val whileDeleting = assertNotNull(page.page.deleteDialog)
         page.actions.confirmDelete()
+        val writesStarted = runner.calls - callsBefore
         page.actions.cancelDelete()
         runner.gate!!.complete(Unit)
 
+        assertEquals(1, writesStarted)
         assertTrue(whileDeleting.saving)
         assertEquals(DialogButtonLook.BUSY, whileDeleting.buttonLook)
         assertEquals(listOf("刪除成功，點數紀錄已被刪除。" to false), page.shown)

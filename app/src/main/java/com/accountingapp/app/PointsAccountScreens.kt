@@ -36,9 +36,6 @@ import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_BALANCE_LINE
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_END
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_START
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LINE_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_NAME_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_SUMMARY_LINE
@@ -69,7 +66,6 @@ import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 /** The table area under the balance card: what it draws for a state of the page. */
 internal enum class PointsTable { Loading, Empty, Rows, Nothing }
@@ -192,26 +188,12 @@ internal class PointsScreenActions(
 ) {
     private var model: PointsAccountPageModel? = null
 
-    /** True while a tap that reads first (add, edit, delete) runs: a second tap does nothing. */
-    private var working = false
+    /** The guarded launches of the page; an error that no model caught shows the query failure. */
+    private val guard = GuardedLaunch(scope) { screen.failed(hasModel = model != null) }
 
-    private fun failed() {
-        working = false
-        screen.failed(hasModel = model != null)
-    }
+    private fun failed() = guard.failed()
 
-    private fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) {
-        scope.launch {
-            try {
-                block()
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            } finally {
-                after()
-            }
-        }
-    }
+    private fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) = guard.launch(after, block)
 
     /**
      * Enters the page: [create] makes the model on the first call (it opens the database), then the page shows the loading state
@@ -230,9 +212,7 @@ internal class PointsScreenActions(
 
     private fun tap(run: suspend (PointsAccountPageModel) -> Unit) {
         val m = model ?: return
-        if (working || !m.acceptsTaps) return
-        working = true
-        launchGuarded(after = { working = false }) { run(m) }
+        guard.tap(m.acceptsTaps) { run(m) }
     }
 
     // --- the page ---
@@ -381,12 +361,7 @@ fun PointsAccountScreen(
 @Composable
 private fun BalanceCard(label: String, balance: String) {
     Row(
-        Modifier.cardModifier().padding(
-            start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
-            end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
-            top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-            bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-        ),
+        Modifier.cardModifier().accountCardPadding(),
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_ACCOUNT_LINE_GAP)) {
             Text(
@@ -415,12 +390,7 @@ private fun PointsRecordCard(row: PointsRecordRow, onAction: (PointsRecordAction
     val content = pointsCardContent(row)
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     Row(
-        Modifier.cardModifier().padding(
-            start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
-            end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
-            top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-            bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-        ),
+        Modifier.cardModifier().accountCardPadding(),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {

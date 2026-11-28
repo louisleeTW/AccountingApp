@@ -252,6 +252,14 @@ fun AccountListScreen(
     }
 }
 
+/** The padding inside a card of an account or of a points record (frames 212:114, 214:174): the same four values. */
+internal fun Modifier.accountCardPadding(): Modifier = padding(
+    start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
+    end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
+    top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
+    bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
+)
+
 /** The card shape of the frames: surface, 1dp border, radius 16. */
 @Composable
 internal fun Modifier.cardModifier(): Modifier = this
@@ -322,12 +330,7 @@ private fun AccountCard(row: AccountRow, onOpen: () -> Unit, onEdit: () -> Unit,
     Row(
         Modifier.cardModifier()
             .then(if (accountCardOpensPointsPage(row)) Modifier.clickable(onClick = onOpen) else Modifier)
-            .heightIn(min = tealFinanceAccountCardHeight()).padding(
-            start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
-            end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
-            top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-            bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
-        ),
+            .heightIn(min = tealFinanceAccountCardHeight()).accountCardPadding(),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {

@@ -4,11 +4,16 @@ import com.accountingapp.data.AccountingServices
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.points.PointsRecordType
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.performClick
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -48,7 +53,7 @@ class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertOneRow("card actions", page.controlsOf("編輯").first().rect, page.controlsOf("刪除").first().rect)
         assertTrue(page.text("兌換機票折抵").laidOut.right <= page.controlsOf("編輯").first().rect.left, "the note ends before the icons")
         if (designFont) {
-            // Frames 214:103 and 214:153: the buttons are 40 high; a card is 100 high and the cards are 12 apart.
+            // Frame 214:153: the buttons are 40 high.
             assertEquals(40f, page.control("增加").rect.height)
             assertEquals(40f, page.control("減少").rect.height)
         }
@@ -154,6 +159,117 @@ class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         assertEquals(emptyList(), audit().controlsOf("減少"))
         assertTrue(audit().texts.any { it.text == "信用卡點數" }, "the account list shows the card of the points account")
+    }
+
+    // --- the wiring of each control of the real screen to its handler ---
+
+    private fun shows(text: String): Boolean = audit().texts.any { it.text == text }
+
+    @Test
+    fun theButtonsOfThePageOpenTheDialogOfTheirType() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+
+        tap("減少")
+        waitFor("減少點數")
+        val afterReduce = shows("增加點數")
+        tapTop("取消")
+        waitUntilGone("減少點數")
+        tap("增加")
+        waitFor("增加點數")
+        val afterAdd = shows("減少點數")
+
+        assertFalse(afterReduce, "the button 減少 opens the dialog 減少點數 only")
+        assertFalse(afterAdd, "the button 增加 opens the dialog 增加點數 only")
+    }
+
+    @Test
+    fun theSaveButtonSavesThePointsAndTheNoteOfTheFieldsAndTheRowComesBack() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("增加")
+        waitFor("增加點數")
+        type("點數 *", "7")
+        type("備註", "測試備註")
+
+        tapTop("儲存")
+        waitFor("新增成功，點數紀錄已建立。")
+        waitFor("2,207 點")
+        settle()
+        // The list keeps its scroll position: at the largest font the new first row can be above the window.
+        if (!largestFont) {
+            assertTrue(shows("+7 點"), "the new row shows the points of the field")
+            assertTrue(shows("測試備註"), "the new row shows the note of the field")
+        }
+    }
+
+    @Test
+    fun theDateOfTheDatePickerGoesToTheDialog() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("增加")
+        waitFor("增加點數")
+
+        tap("日期 *")
+        waitFor("確認")
+        // A day of the picker is a button with a text like "Sunday, November 1, 2026"; today's day starts with "Today,".
+        val dayDescription = Regex("[A-Z][a-z]+, [A-Z][a-z]+ (\\d+), \\d{4}")
+        val dayCell = SemanticsMatcher("a day button of the date picker") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { dayDescription.matches(it.text) }
+        }
+        val picked = compose.onAllNodes(dayCell).onFirst()
+        val day = picked.fetchSemanticsNode().config[SemanticsProperties.Text].firstNotNullOf { dayDescription.matchEntire(it.text) }.groupValues[1].toInt()
+        picked.performClick()
+        compose.waitForIdle()
+        tapTop("確認")
+        waitUntilGone("確認")
+
+        assertTrue(shows("%d/%02d/%02d".format(today.year, today.month, day)), "the date field shows the day that was picked in the picker")
+    }
+
+    @Test
+    fun theButtonsOfTheDeleteDialogKeepOrDeleteTheRecord() {
+        val body = "是否確認刪除此筆點數紀錄？刪除後無法復原，點數餘額將重新計算。"
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+
+        tap("刪除")
+        waitFor(body)
+        tapTop("取消")
+        waitUntilGone(body)
+        val afterCancel = audit().controlsOf("刪除").size
+        tap("刪除")
+        waitFor(body)
+        tapTop("確認")
+
+        waitFor("刪除成功，點數紀錄已被刪除。")
+        waitFor("2,500 點")
+        settle()
+        assertEquals(3, afterCancel, "取消 keeps the record")
+        assertEquals(2, audit().controlsOf("刪除").size, "確認 deletes the record")
+    }
+
+    @Test
+    fun theButtonsOfTheDiscardDialogKeepTheInputOrDropIt() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("增加")
+        waitFor("增加點數")
+        type("點數 *", "5")
+        tapTop("取消")
+        waitFor("捨棄變更")
+
+        tapTop("取消")
+        waitUntilGone("捨棄變更")
+        val stayed = shows("增加點數")
+        tapTop("取消")
+        waitFor("捨棄變更")
+        tapTop("確認")
+        waitUntilGone("增加點數")
+
+        assertTrue(stayed, "取消 of the discard dialog keeps the record dialog")
+        assertFalse(shows("捨棄變更"))
+        assertEquals(3, audit().controlsOf("刪除").size, "the input was dropped, nothing was saved")
     }
 
     @Test
