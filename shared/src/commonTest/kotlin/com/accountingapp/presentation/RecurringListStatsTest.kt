@@ -246,6 +246,25 @@ class RecurringListStatsTest {
     }
 
     @Test
+    fun aTransferRuleWithAFeeDoesNotCountWhenTheSourceAccountIsArchived() {
+        create(expense(100))
+        val closed = w.accounts.create("舊戶", AccountType.CURRENT, 0)
+        create(transfer(from = closed, to = w.cash, fee = 30))
+        assertEquals(2, opened().rows.size)
+        assertEquals(1_560, stats().yearlyExpense)
+        w.accounts.archive(closed.id)
+
+        val stats = stats()
+
+        assertEquals(1_200, stats.yearlyExpense)
+        assertEquals(100, stats.monthlyExpense)
+        assertEquals(0, stats.yearlyIncome)
+        assertEquals(0, stats.monthlyIncome)
+        assertEquals(listOf("餐飲"), stats.expenseParts.map { it.name })
+        assertTrue(stats.incomeParts.isEmpty())
+    }
+
+    @Test
     fun aRuleOfADisabledCategoryDoesNotCount() {
         create(expense(100))
         create(expense(1_000, categoryId = transport.id))
@@ -496,6 +515,28 @@ class RecurringListStatsTest {
     }
 
     @Test
+    fun rulesThatAllAreOnPauseKeepTheirRowsAndTheTableEmptyTextStaysUnset() {
+        val paidOut = create(expense(1_000))
+        val paidIn = create(income(500))
+        opened()
+
+        assertTrue(model.beginAction())
+        model.pause(paidOut.id)
+        model.load()
+        assertTrue(model.beginAction())
+        model.pause(paidIn.id)
+        val state = model.load()
+
+        assertEquals(2, state.rows.size)
+        assertNull(state.emptyText)
+        assertEquals(RecurringStats.Empty, state.stats)
+        assertEquals(0, assertNotNull(state.stats).yearlyExpense)
+        assertEquals(0, assertNotNull(state.stats).monthlyIncome)
+        assertTrue(state.stats!!.expenseParts.isEmpty())
+        assertTrue(state.stats!!.incomeParts.isEmpty())
+    }
+
+    @Test
     fun theTotalsFollowTheRulesAfterADelete() {
         val rule = create(expense(1_000))
         create(income(500))
@@ -566,6 +607,48 @@ class RecurringListStatsTest {
 
         val state = laterVisit.load()
 
+        assertEquals(12_000, assertNotNull(state.stats).yearlyExpense)
+    }
+
+    @Test
+    fun aLaterLoadThatSucceedsClearsTheFailureAndFollowsTheNewRules() {
+        create(expense(1_000))
+        opened()
+        val laterVisit = newModel(memory)
+        laterVisit.open()
+        rules.failReads = true
+        val failed = laterVisit.load()
+        assertEquals(failure("查詢失敗，請重新操作。"), failed.message)
+        assertEquals(12_000, assertNotNull(failed.stats).yearlyExpense)
+        rules.failReads = false
+        create(income(500))
+        create(expense(2_000))
+
+        val enteredAgain = newModel(memory)
+        enteredAgain.open()
+        val state = enteredAgain.load()
+
+        assertNull(state.message)
+        assertFalse(state.loading)
+        assertEquals(3, state.rows.size)
+        assertEquals(36_000, assertNotNull(state.stats).yearlyExpense)
+        assertEquals(6_000, assertNotNull(state.stats).yearlyIncome)
+        assertEquals(3_000, assertNotNull(state.stats).monthlyExpense)
+        assertEquals(500, assertNotNull(state.stats).monthlyIncome)
+    }
+
+    @Test
+    fun aFailedFirstEntryFollowedByASuccessfulLoadShowsTheFiguresWithNoMessage() {
+        create(expense(1_000))
+        rules.failReads = true
+        model.open()
+        assertEquals(failure("查詢失敗，請重新操作。"), model.load().message)
+        rules.failReads = false
+
+        val state = opened()
+
+        assertNull(state.message)
+        assertEquals(1, state.rows.size)
         assertEquals(12_000, assertNotNull(state.stats).yearlyExpense)
     }
 
