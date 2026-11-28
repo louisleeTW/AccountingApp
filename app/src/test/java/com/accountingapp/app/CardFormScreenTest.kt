@@ -262,7 +262,7 @@ class CardFormScreenTest {
         val card = world.cardOfTheFrame()
         val harness = harness(card.id, gated, enter = false)
         val entering = CoroutineScope(Job() + Dispatchers.Unconfined)
-        entering.launch0 { harness.actions.enter { world.model(card.id) } }
+        entering.launchEnter { harness.actions.enter { world.model(card.id) } }
 
         val parts = cardFormParts(harness.view, card.id)
 
@@ -311,7 +311,7 @@ class CardFormScreenTest {
     fun aPickFieldDrawsTheLoadingSpinnerWhileTheOptionsLoadAndTheArrowAfterwards() {
         val gated = GatedRunner().apply { gate = CompletableDeferred() }
         val harness = harness(runner = gated, enter = false)
-        CoroutineScope(Job() + Dispatchers.Unconfined).launch0 { harness.actions.enter { world.model() } }
+        CoroutineScope(Job() + Dispatchers.Unconfined).launchEnter { harness.actions.enter { world.model() } }
 
         assertEquals(PickTrailing.Spinner, cardPickTrailing(harness.view))
         gated.gate!!.complete(Unit)
@@ -910,7 +910,7 @@ class CardFormScreenTest {
         assertEquals(listOf(false, true, false), drawn)
     }
 
-    private fun CoroutineScope.launch0(block: suspend () -> Unit) {
+    private fun CoroutineScope.launchEnter(block: suspend () -> Unit) {
         launch { block() }
     }
 }
