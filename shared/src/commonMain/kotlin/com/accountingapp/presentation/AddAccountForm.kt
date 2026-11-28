@@ -35,6 +35,15 @@ object AccountFormLabels {
     const val InitialPoints = "初始點數 *"
 }
 
+/** The text that stands in an empty points field (the field table of 帳戶管理-新增編輯.md). */
+object AccountFormPlaceholders {
+    const val PointsUnit = "請輸入點數單位"
+    const val InitialPoints = "請輸入初始點數"
+}
+
+/** The fields of the account form that the screen draws, in the order of the form. */
+enum class AccountFormItem { Name, Type, Currency, Balance, InitialRate, MaturityDate, InterestRate, MinimumBalance, PointsUnit, InitialPoints }
+
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
 data class AddAccountForm(
     val name: String = "",
@@ -70,6 +79,21 @@ data class AddAccountForm(
     /** Only a points account has a unit and initial points. */
     val showsPointsUnit: Boolean get() = isPoints
     val showsInitialPoints: Boolean get() = isPoints
+
+    /** The fields that show for the type and the currency, in the order of the form (frames 24:841, 71:2, 117:2, 213:2). */
+    val visibleItems: List<AccountFormItem>
+        get() = listOfNotNull(
+            AccountFormItem.Name,
+            AccountFormItem.Type,
+            AccountFormItem.Currency.takeIf { showsCurrency },
+            AccountFormItem.Balance.takeIf { showsBalance },
+            AccountFormItem.InitialRate.takeIf { showsInitialRate },
+            AccountFormItem.MaturityDate.takeIf { showsMaturityDate },
+            AccountFormItem.InterestRate.takeIf { showsInterestRate },
+            AccountFormItem.MinimumBalance.takeIf { showsMinimumBalance },
+            AccountFormItem.PointsUnit.takeIf { showsPointsUnit },
+            AccountFormItem.InitialPoints.takeIf { showsInitialPoints },
+        )
 
     /**
      * The form after the user picks [newCurrency]: the balance and the minimum balance keep their text (they are

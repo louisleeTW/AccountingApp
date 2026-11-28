@@ -69,10 +69,43 @@ data class AccountListState(val rows: List<AccountRow>, val totalText: String, v
 sealed class AccountListTable {
     data object Loading : AccountListTable()
     data class Empty(val message: String) : AccountListTable()
-    data class Rows(val rows: List<AccountRow>) : AccountListTable()
+    /** [pointsGroupTitle] is the title above the first points row; null when no points row shows. */
+    data class Rows(val rows: List<AccountRow>, val pointsGroupTitle: String? = null) : AccountListTable() {
+        /** What the table draws, in order: the cards, and the title 點數 before the first points card when there is one. */
+        val entries: List<AccountListEntry> get() = accountListEntries(rows, pointsGroupTitle)
+    }
 
     /** The first load failed, so there is no list to keep; the error message is shown instead. */
     data object Unavailable : AccountListTable()
+}
+
+/** One drawn entry of the table area: a card, or the title of the group of the points cards. */
+sealed class AccountListEntry {
+    /** The key of the entry in a lazy list: unique among the entries. */
+    abstract val key: String
+
+    data class PointsTitle(val text: String) : AccountListEntry() {
+        override val key: String get() = "points-group-title"
+    }
+
+    data class Card(val row: AccountRow) : AccountListEntry() {
+        override val key: String get() = "account-${row.id}"
+    }
+}
+
+/**
+ * The entries of the table: one card for each row, and [pointsGroupTitle] before the first points row. No points row, no
+ * title, even when a title is given.
+ */
+fun accountListEntries(rows: List<AccountRow>, pointsGroupTitle: String?): List<AccountListEntry> {
+    val firstPoints = rows.indexOfFirst { it.isPoints }
+    return rows.flatMapIndexed { index, row ->
+        if (index == firstPoints && pointsGroupTitle != null) {
+            listOf(AccountListEntry.PointsTitle(pointsGroupTitle), AccountListEntry.Card(row))
+        } else {
+            listOf(AccountListEntry.Card(row))
+        }
+    }
 }
 
 /**
@@ -80,7 +113,8 @@ sealed class AccountListTable {
  * [state] is the last successfully loaded list, or null when there is none.
  */
 fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boolean): AccountListTable = when {
-    state != null -> if (state.rows.isEmpty()) AccountListTable.Empty("尚無帳戶，請先新增帳戶。") else AccountListTable.Rows(state.rows)
+    state != null ->
+        if (state.rows.isEmpty()) AccountListTable.Empty("尚無帳戶，請先新增帳戶。") else AccountListTable.Rows(state.rows, state.pointsGroupTitle)
     loading -> AccountListTable.Loading
     loadFailed -> AccountListTable.Unavailable
     else -> AccountListTable.Loading

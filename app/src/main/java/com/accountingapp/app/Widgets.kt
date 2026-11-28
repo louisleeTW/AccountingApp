@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.TEAL_FINANCE_RADIO_WRAP_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha

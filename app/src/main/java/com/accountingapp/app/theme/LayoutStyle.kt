@@ -147,6 +147,9 @@ val TEAL_FINANCE_ACCOUNT_RADIO_SIZE: Dp = 20.dp
 val TEAL_FINANCE_RADIO_TEXT_GAP: Dp = 8.dp
 val TEAL_FINANCE_RADIO_OPTION_GAP: Dp = 24.dp
 
+/** Space between two lines of radio options when a larger system font makes the options wrap. */
+val TEAL_FINANCE_RADIO_WRAP_GAP: Dp = 8.dp
+
 /** Option text line (frame 24:883: 24 high) and the label 類型 * line (frame 24:879: 21 high). */
 val TEAL_FINANCE_RADIO_OPTION_LINE: Dp = 24.dp
 val TEAL_FINANCE_TYPE_LABEL_LINE: Dp = 21.dp

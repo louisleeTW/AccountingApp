@@ -61,6 +61,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.key
+import com.accountingapp.presentation.AccountFormItem
+import com.accountingapp.presentation.AccountFormPlaceholders
+import com.accountingapp.presentation.AccountListEntry
+import com.accountingapp.presentation.AddAccountValidation
+import com.accountingapp.presentation.accountTypeOptions
 import com.accountingapp.presentation.AccountListTable
 import com.accountingapp.presentation.accountListTable
 import com.accountingapp.domain.account.AccountType
@@ -197,24 +203,30 @@ fun AccountListScreen(
                     is AccountListTable.Empty -> EmptyCard(table.message)
                     AccountListTable.Unavailable -> Unit
                     is AccountListTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
-                        items(table.rows, key = { it.id }) { row ->
-                            AccountCard(
-                                row,
-                                onEdit = {
-                                    scope.launch {
-                                        val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
-                                        when (check) {
-                                            is ActionOutcome.Success -> onEdit(row.id)
-                                            is ActionOutcome.Failure -> {
-                                                onMessage(check.message, true)
-                                                key++
+                        items(table.entries, key = { it.key }) { entry ->
+                            when (entry) {
+                                is AccountListEntry.PointsTitle -> PointsGroupTitle(entry.text)
+                                is AccountListEntry.Card -> {
+                                    val row = entry.row
+                                    AccountCard(
+                                        row,
+                                        onEdit = {
+                                            scope.launch {
+                                                val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
+                                                when (check) {
+                                                    is ActionOutcome.Success -> onEdit(row.id)
+                                                    is ActionOutcome.Failure -> {
+                                                        onMessage(check.message, true)
+                                                        key++
+                                                    }
+                                                }
                                             }
-                                        }
-                                    }
-                                },
-                                onArchive = { archiving = row },
-                                onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
-                            )
+                                        },
+                                        onArchive = { archiving = row },
+                                        onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -252,16 +264,54 @@ internal fun EmptyCard(message: String) {
     }
 }
 
+/** What an account card draws, decided by its row alone. */
+internal enum class AccountCardAction { EDIT, ARCHIVE, UNARCHIVE }
+
+internal data class AccountCardContent(
+    val name: String,
+    /** The text of the tag after the name; null for an active account. */
+    val archivedTag: String?,
+    val balance: String,
+    /** The lines under the balance, in the order of the frames: the TWD value of a foreign account, then the summary. */
+    val detailLines: List<String>,
+    val warningHint: String?,
+    val actions: List<AccountCardAction>,
+    /** An archived card draws its name and balance in the muted colour. */
+    val muted: Boolean,
+)
+
+internal fun accountCardContent(row: AccountRow): AccountCardContent = AccountCardContent(
+    name = row.name,
+    archivedTag = "已封存".takeIf { row.archived },
+    balance = row.bodyLines.first(),
+    detailLines = row.bodyLines.drop(1),
+    warningHint = row.warningHint,
+    actions = if (row.archived) listOf(AccountCardAction.UNARCHIVE) else listOf(AccountCardAction.EDIT, AccountCardAction.ARCHIVE),
+    muted = row.archived,
+)
+
+/** The title 點數 above the points cards: 16 Medium in the text colour, a 24 high line (frame node 212:113). */
+@Composable
+private fun PointsGroupTitle(text: String) {
+    Text(
+        text,
+        Modifier.lineBox(TEAL_FINANCE_ACCOUNT_NAME_LINE),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
 /**
  * One account as a card: name with the warning mark or the archived tag, balance, the TWD value of a foreign account,
- * summary, and the action icons. A TWD card is 102 high: the text lines are boxes of 24, 27 and 21 (frame nodes 24:17,
- * 24:19, 24:20). A foreign card has one more 21 line and grows to 125 (frames 70:2, 70:113). The action buttons are
- * 40 x 40, ending 9 from the card edge (24:21).
+ * summary, and the action icons ([accountCardContent]). A TWD card is 102 high: the text lines are boxes of 24, 27 and 21 (frame nodes 24:17,
+ * 24:19, 24:20). A foreign card has one more 21 line and grows to 125 (frames 70:2, 70:113). A points card has the same
+ * lines as a TWD card (frame 212:114). The action buttons are 40 x 40, ending 9 from the card edge (24:21).
  */
 @Composable
 private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
+    val content = accountCardContent(row)
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
-    val primary = if (row.archived) secondary else MaterialTheme.colorScheme.onSurface
+    val primary = if (content.muted) secondary else MaterialTheme.colorScheme.onSurface
     Row(
         Modifier.cardModifier().heightIn(min = tealFinanceAccountCardHeight()).padding(
             start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
@@ -273,11 +323,11 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
         Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_ACCOUNT_LINE_GAP)) {
-            AccountNameRow(row.name, row.warningHint, Modifier.heightIn(min = TEAL_FINANCE_ACCOUNT_NAME_LINE), nameColor = primary) {
-                if (row.archived) {
+            AccountNameRow(content.name, content.warningHint, Modifier.heightIn(min = TEAL_FINANCE_ACCOUNT_NAME_LINE), nameColor = primary) {
+                content.archivedTag?.let { tag ->
                     // 54 x 24: the text line 18 with 9 and 3 around it (frame 24:172).
                     Text(
-                        "已封存",
+                        tag,
                         Modifier
                             .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
                             .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_TAG_PADDING_VERTICAL)
@@ -287,26 +337,26 @@ private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Un
                     )
                 }
             }
-            // The lines follow `bodyLines`: balance, the TWD value of a foreign account, then the summary (frames 70:2, 70:113).
-            val (balance, rest) = row.bodyLines.let { it.first() to it.drop(1) }
-            Text(balance, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_BALANCE_LINE), style = MaterialTheme.typography.titleMedium, color = primary)
-            rest.forEach { line ->
+            // The lines follow `bodyLines`: balance, the TWD value of a foreign account, then the summary (frames 70:2, 70:113, 212:114).
+            Text(content.balance, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_BALANCE_LINE), style = MaterialTheme.typography.titleMedium, color = primary)
+            content.detailLines.forEach { line ->
                 Text(line, Modifier.lineBox(TEAL_FINANCE_ACCOUNT_SUMMARY_LINE), style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
         }
         // 40 x 40 buttons side by side (pitch 40); the touch target of each is still 48 high (frames 24:22, 24:25, 24:177).
         DrawnControlSizes {
             Row {
-                if (row.archived) {
-                    IconButton(onClick = onUnarchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
-                        Icon(TealFinanceIcons.Unarchive, contentDescription = "還原", tint = MaterialTheme.colorScheme.primary)
-                    }
-                } else {
-                    IconButton(onClick = onEdit, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
-                        Icon(TealFinanceIcons.Edit, contentDescription = "編輯", tint = secondary)
-                    }
-                    IconButton(onClick = onArchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
-                        Icon(TealFinanceIcons.Archive, contentDescription = "封存", tint = secondary)
+                content.actions.forEach { action ->
+                    when (action) {
+                        AccountCardAction.UNARCHIVE -> IconButton(onClick = onUnarchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                            Icon(TealFinanceIcons.Unarchive, contentDescription = "還原", tint = MaterialTheme.colorScheme.primary)
+                        }
+                        AccountCardAction.EDIT -> IconButton(onClick = onEdit, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                            Icon(TealFinanceIcons.Edit, contentDescription = "編輯", tint = secondary)
+                        }
+                        AccountCardAction.ARCHIVE -> IconButton(onClick = onArchive, Modifier.size(TEAL_FINANCE_ACCOUNT_ACTION_SIZE)) {
+                            Icon(TealFinanceIcons.Archive, contentDescription = "封存", tint = secondary)
+                        }
                     }
                 }
             }
@@ -385,59 +435,11 @@ fun AccountFormScreen(app: AppContainer, editId: String?, onMessage: (String, Bo
                         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                         Arrangement.spacedBy(16.dp),
                     ) {
-                        FormTextField(
-                            value = f.name,
-                            onValueChange = { form = f.copy(name = it); nameError = null },
-                            label = AccountFormLabels.Name,
-                            placeholder = "請輸入帳戶名稱",
-                            error = validation.nameError?.message ?: nameError,
-                        )
-                        AccountTypeOptions(f.type, isEdit = !isAdd) { form = f.copy(type = it) }
-                        // Frames 71:2, 71:57, 71:323: the currency sits between the type and the balance; disabled on edit.
-                        FormDropdownField(
-                            label = AccountFormLabels.Currency,
-                            options = accountCurrencyOptions.map { it to currencyOptionLabel(it) },
-                            selected = f.currency,
-                            enabled = accountCurrencyEnabled(isEdit = !isAdd),
-                            onPick = { form = f.withCurrency(it) },
-                            disabledTitle = accountCurrencyDisabledTitle(isEdit = !isAdd),
-                        )
-                        FormTextField(
-                            value = f.balanceText,
-                            onValueChange = { form = f.copy(balanceText = it) },
-                            label = AccountFormLabels.Balance,
-                            placeholder = "請輸入初始餘額",
-                            error = validation.balanceError?.message,
-                        )
-                        if (f.showsInitialRate) {
-                            FormTextField(
-                                value = f.initialRateText,
-                                onValueChange = { form = f.copy(initialRateText = it) },
-                                label = AccountFormLabels.InitialRate,
-                                placeholder = "請輸入初始匯率",
-                                error = validation.initialRateError?.message,
-                                helper = initialRateHint(f.currency),
-                            )
+                        f.visibleItems.forEach { item ->
+                            key(item) {
+                                AccountFormField(item, f, validation, nameError, isAdd) { form = it; if (item == AccountFormItem.Name) nameError = null }
+                            }
                         }
-                        if (f.type == AccountType.FIXED_DEPOSIT) {
-                            DateField(AccountFormLabels.MaturityDate, f.maturityDate, { form = f.copy(maturityDate = it) }, clearable = true, showIcon = true)
-                            FormTextField(
-                                value = f.interestRateText,
-                                onValueChange = { form = f.copy(interestRateText = it) },
-                                label = AccountFormLabels.InterestRate,
-                                placeholder = "請輸入年利率",
-                                error = validation.interestRateError?.message,
-                                helper = INTEREST_RATE_HINT,
-                            )
-                        }
-                        FormTextField(
-                            value = f.minimumBalanceText,
-                            onValueChange = { form = f.copy(minimumBalanceText = it) },
-                            label = AccountFormLabels.MinimumBalance,
-                            placeholder = "請輸入存款下限",
-                            error = validation.minimumBalanceError?.message,
-                            helper = "選填，空白表示不設下限",
-                        )
                     }
                     // The same row as the other forms: 40 high drawn buttons that end 16 above the page bottom (frame 24:862).
                     FormButtonRow(
@@ -497,13 +499,95 @@ internal fun LoadingCard(site: LoadingSite, margin: Dp = 16.dp) {
     }
 }
 
+/** The label of each field of the form: the radio, the dropdown, the date field and the text fields ([accountFieldText]). */
+internal fun accountFormItemLabel(item: AccountFormItem): String = when (item) {
+    AccountFormItem.Name -> AccountFormLabels.Name
+    AccountFormItem.Type -> AccountFormLabels.Type
+    AccountFormItem.Currency -> AccountFormLabels.Currency
+    AccountFormItem.Balance -> AccountFormLabels.Balance
+    AccountFormItem.InitialRate -> AccountFormLabels.InitialRate
+    AccountFormItem.MaturityDate -> AccountFormLabels.MaturityDate
+    AccountFormItem.InterestRate -> AccountFormLabels.InterestRate
+    AccountFormItem.MinimumBalance -> AccountFormLabels.MinimumBalance
+    AccountFormItem.PointsUnit -> AccountFormLabels.PointsUnit
+    AccountFormItem.InitialPoints -> AccountFormLabels.InitialPoints
+}
+
+/** What a text field of the account form draws: label, placeholder of the empty field, the message, and the hint under the box. */
+internal data class AccountFieldText(val label: String, val placeholder: String, val error: String?, val helper: String? = null)
+
+/**
+ * The texts of the text field [item]. A message of the live check ([validation]) comes before the message of the save
+ * ([nameError], a duplicate name). A field that is no text field has no texts: it is drawn by its own widget.
+ */
+internal fun accountFieldText(
+    item: AccountFormItem,
+    form: AddAccountForm,
+    validation: AddAccountValidation,
+    nameError: String?,
+): AccountFieldText {
+    val label = accountFormItemLabel(item)
+    return when (item) {
+        AccountFormItem.Name -> AccountFieldText(label, "請輸入帳戶名稱", validation.nameError?.message ?: nameError)
+        AccountFormItem.Balance -> AccountFieldText(label, "請輸入初始餘額", validation.balanceError?.message)
+        AccountFormItem.InitialRate ->
+            AccountFieldText(label, "請輸入初始匯率", validation.initialRateError?.message, initialRateHint(form.currency))
+        AccountFormItem.InterestRate -> AccountFieldText(label, "請輸入年利率", validation.interestRateError?.message, INTEREST_RATE_HINT)
+        AccountFormItem.MinimumBalance ->
+            AccountFieldText(label, "請輸入存款下限", validation.minimumBalanceError?.message, "選填，空白表示不設下限")
+        AccountFormItem.PointsUnit ->
+            AccountFieldText(label, AccountFormPlaceholders.PointsUnit, validation.pointsUnitError?.message)
+        AccountFormItem.InitialPoints ->
+            AccountFieldText(label, AccountFormPlaceholders.InitialPoints, validation.initialPointsError?.message)
+        AccountFormItem.Type, AccountFormItem.Currency, AccountFormItem.MaturityDate -> AccountFieldText(label, "", null)
+    }
+}
+
+/** One field of the account form; [onForm] gets the changed form. */
+@Composable
+private fun AccountFormField(
+    item: AccountFormItem,
+    f: AddAccountForm,
+    validation: AddAccountValidation,
+    nameError: String?,
+    isAdd: Boolean,
+    onForm: (AddAccountForm) -> Unit,
+) {
+    val text = accountFieldText(item, f, validation, nameError)
+    @Composable
+    fun textField(value: String, onValue: (String) -> Unit) =
+        FormTextField(value, onValue, text.label, text.placeholder, text.error, helper = text.helper)
+    when (item) {
+        AccountFormItem.Name -> textField(f.name) { onForm(f.copy(name = it)) }
+        AccountFormItem.Type -> AccountTypeOptions(f.type, isEdit = !isAdd) { onForm(f.copy(type = it)) }
+        // Frames 71:2, 71:57, 71:323: the currency sits between the type and the balance; disabled on edit.
+        AccountFormItem.Currency -> FormDropdownField(
+            label = text.label,
+            options = accountCurrencyOptions.map { it to currencyOptionLabel(it) },
+            selected = f.currency,
+            enabled = accountCurrencyEnabled(isEdit = !isAdd),
+            onPick = { onForm(f.withCurrency(it)) },
+            disabledTitle = accountCurrencyDisabledTitle(isEdit = !isAdd),
+        )
+        AccountFormItem.Balance -> textField(f.balanceText) { onForm(f.copy(balanceText = it)) }
+        AccountFormItem.InitialRate -> textField(f.initialRateText) { onForm(f.copy(initialRateText = it)) }
+        AccountFormItem.MaturityDate ->
+            DateField(text.label, f.maturityDate, { onForm(f.copy(maturityDate = it)) }, clearable = true, showIcon = true)
+        AccountFormItem.InterestRate -> textField(f.interestRateText) { onForm(f.copy(interestRateText = it)) }
+        AccountFormItem.MinimumBalance -> textField(f.minimumBalanceText) { onForm(f.copy(minimumBalanceText = it)) }
+        // Frames 213:2, 213:98, 213:196, 213:296, 213:394: the two points fields follow the type row.
+        AccountFormItem.PointsUnit -> textField(f.pointsUnit) { onForm(f.copy(pointsUnit = it)) }
+        AccountFormItem.InitialPoints -> textField(f.initialPointsText) { onForm(f.copy(initialPointsText = it)) }
+    }
+}
+
 /** Type radio buttons in one row. Disabled in the edit form: the type cannot change after the account exists. */
 @Composable
 private fun AccountTypeOptions(selected: AccountType, isEdit: Boolean, onSelect: (AccountType) -> Unit) {
     // Frames 24:980 and 24:1022: the radio row is one group at 0.5 with circle, dot and labels in the muted colour.
     RadioOptions(
         label = AccountFormLabels.Type,
-        options = listOf(AccountType.CURRENT to "活存", AccountType.FIXED_DEPOSIT to "定存", AccountType.CASH to "隨身現金"),
+        options = accountTypeOptions,
         selected = selected,
         enabled = accountTypeEnabled(isEdit),
         onSelect = onSelect,
