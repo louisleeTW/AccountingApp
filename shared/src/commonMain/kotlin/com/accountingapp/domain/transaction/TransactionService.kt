@@ -91,8 +91,7 @@ class TransactionService(
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
         val outcome = rewards.decide(draft, original = null)
-        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
-            .copy(reward = outcome.reward, rewardManual = outcome.manual)
+        val transaction = draft.withReward(outcome, id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
         val posting = rewards.plan(transaction, previous = null)
         atomic.run {
             repository.save(transaction)
@@ -113,9 +112,9 @@ class TransactionService(
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
         val outcome = rewards.decide(draft, original)
-        val transaction = draft.toTransaction(
-            id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
-        ).copy(reward = outcome.reward, rewardManual = outcome.manual)
+        val transaction = draft.withReward(
+            outcome, id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
+        )
         val posting = rewards.plan(transaction, previous = original)
         val postedBefore = rewards.postedCashRecordOf(id)
         atomic.run {
@@ -138,8 +137,7 @@ class TransactionService(
         return drafts.mapIndexed { index, draft ->
             // A card expense gets the reward of the formula with the rate of its card now (the draft carries no value, so no manual mark).
             val outcome = rewards.decide(draft, original = null)
-            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
-                .copy(reward = outcome.reward, rewardManual = outcome.manual)
+            draft.withReward(outcome, id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
         }
     }
 
@@ -182,19 +180,20 @@ class TransactionService(
      * The records that a save of [draft] touches, for the reminder of a reconciled month (每月對帳.md 紀錄變更與對帳狀態): the stored record
      * and its posted cash reward before, then the record and its cash reward after the save ([id] null for an add). The records after the
      * save are not stored: the reward is the one that the save would keep. Nothing is written. A record that is gone and a posted cash
-     * reward (which the save refuses) give none.
+     * reward (which the save refuses) give none, and so does a draft that the save refuses (the type of the record changed, or a value
+     * that [validate] rejects): the save writes nothing, so it touches no record. It never throws for such a draft.
      */
     fun recordsAffectedBySave(id: String?, draft: TransactionDraft): List<Transaction> {
         val original = id?.let { repository.get(it) ?: return emptyList() }
         if (original?.isPostedReward == true) return emptyList()
-        val outcome = try {
-            rewards.decide(draft, original)
+        if (original != null && draft.type != original.type) return emptyList()
+        try {
+            validate(draft, original)
         } catch (e: DomainException) {
-            // The save itself refuses a draft that the reward cannot be decided for; the reminder takes no reward for it.
-            CardRewardPosting.Outcome(0, false)
+            return emptyList()
         }
-        val after = draft.toTransaction(id = id.orEmpty(), createdOrder = original?.createdOrder ?: 0)
-            .copy(reward = outcome.reward, rewardManual = outcome.manual)
+        val outcome = rewards.decide(draft, original)
+        val after = draft.withReward(outcome, id = id.orEmpty(), createdOrder = original?.createdOrder ?: 0)
         return listOfNotNull(original, id?.let(rewards::postedCashRecordOf), after, rewards.cashRecordAfter(after, original))
     }
 
@@ -406,6 +405,18 @@ class TransactionService(
         const val MAX_NOTE_LENGTH = 100
     }
 }
+
+/**
+ * The record that a draft makes with the reward that [outcome] decided. A save, a recurring record, and the preview of a save
+ * (`recordsAffectedBySave`) all build the record here, so they cannot drift apart.
+ */
+internal fun TransactionDraft.withReward(
+    outcome: CardRewardPosting.Outcome,
+    id: String,
+    createdOrder: Long,
+    recurring: Boolean = false,
+    savedAt: Long = 0,
+): Transaction = toTransaction(id, createdOrder, recurring, savedAt).copy(reward = outcome.reward, rewardManual = outcome.manual)
 
 /** The record that a draft makes: the target account only for a transfer, the category only for the other types. */
 internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false, savedAt: Long = 0) = Transaction(

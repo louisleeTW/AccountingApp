@@ -97,20 +97,43 @@ internal class CardRewardPosting(
      * null for a new record. A posted reward stays where it is when the card is the same; another card deletes it and posts
      * the reward again to the current reward account of that card. A reward of 0 is deleted, and posts nothing.
      */
-    fun plan(purchase: Transaction, previous: Transaction?): () -> Unit {
-        val posted = previous?.let { findPosted(purchase.id) }
-        val reward = purchase.reward
-        if (previous == null || posted == null) return if (reward == 0L) NOTHING else planNew(purchase)
-        if (reward == 0L) return remover(posted)
-        if (previous.cardId != purchase.cardId) {
-            val remove = remover(posted)
+    fun plan(purchase: Transaction, previous: Transaction?): () -> Unit = when (val placement = placementOf(purchase, previous)) {
+        is Placement.Remove -> placement.posted?.let(::remover) ?: NOTHING
+        is Placement.Keep -> planChange(placement.posted, purchase)
+        is Placement.Post -> {
+            val remove = placement.replaced?.let(::remover)
             val post = planNew(purchase)
-            return {
-                remove()
-                post()
+            if (remove == null) {
+                post
+            } else {
+                {
+                    remove()
+                    post()
+                }
             }
         }
-        return planChange(posted, purchase)
+    }
+
+    /**
+     * Where the posted reward of [purchase] stands after a save: the one decision that [plan] writes and [cashRecordAfter] previews.
+     * Only a record that was saved before ([previous] not null) has a posted reward.
+     */
+    private sealed interface Placement {
+        /** The reward is 0: the posted reward, if there is one, is deleted, and nothing is posted. */
+        data class Remove(val posted: Posted?) : Placement
+
+        /** The card is the same: the posted reward stays where it is and takes the new date and amount. */
+        data class Keep(val posted: Posted) : Placement
+
+        /** The reward is posted to the current reward account of the card; [replaced], the posted reward of another card, is deleted first. */
+        data class Post(val replaced: Posted?) : Placement
+    }
+
+    private fun placementOf(purchase: Transaction, previous: Transaction?): Placement {
+        val posted = previous?.let { findPosted(purchase.id) }
+        if (purchase.reward == 0L) return Placement.Remove(posted)
+        if (previous != null && posted != null && previous.cardId == purchase.cardId) return Placement.Keep(posted)
+        return Placement.Post(posted)
     }
 
     /** The income record of the cash reward that follows the card expense [purchaseId], or null when it has none (also for a points reward). */
@@ -121,12 +144,13 @@ internal class CardRewardPosting(
      * save leaves none: a reward of 0, a points reward, or a card without a reward account. It reads and writes nothing. The record has no
      * id and no category, so a caller can tell the account and the date that the reward moves to (the reminder for a reconciled month).
      */
-    fun cashRecordAfter(purchase: Transaction, previous: Transaction?): Transaction? {
-        if (purchase.reward == 0L) return null
-        val posted = previous?.let { findPosted(purchase.id) }
-        if (previous != null && posted != null && previous.cardId == purchase.cardId) {
-            return (posted as? Posted.Cash)?.record?.copy(date = purchase.date, amount = purchase.reward)
-        }
+    fun cashRecordAfter(purchase: Transaction, previous: Transaction?): Transaction? = when (val placement = placementOf(purchase, previous)) {
+        is Placement.Remove -> null
+        is Placement.Keep -> (placement.posted as? Posted.Cash)?.record?.copy(date = purchase.date, amount = purchase.reward)
+        is Placement.Post -> newCashRecordOf(purchase)
+    }
+
+    private fun newCashRecordOf(purchase: Transaction): Transaction? {
         val card = purchase.cardId?.let(cards::get) ?: return null
         val account = card.rewardAccountId?.let(accounts::get) ?: return null
         if (account.isPoints) return null

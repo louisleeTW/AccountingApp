@@ -293,6 +293,9 @@ class PaymentFormModel(
     /** Whether the minimum balance dialog was confirmed for the save that runs: the reminder for a reconciled month keeps it. */
     private var minimumConfirmedOfSave = false
 
+    /** Whether the reminder for a reconciled month was confirmed for the save that runs: the minimum balance dialog keeps it. */
+    private var reconciledConfirmedOfSave = false
+
     /** True after an outcome that leaves the form (a save or a delete that ended or went back): no later action starts. */
     private var left = false
 
@@ -600,6 +603,7 @@ class PaymentFormModel(
         if (!canSave || anyDialogOpen || !gate.tryStart()) return null
         state = state.copy(saving = true, message = null)
         minimumConfirmedOfSave = false
+        reconciledConfirmedOfSave = false
         return PaymentSaveRequest(state.form, entry, amount, minimumConfirmed = false)
     }
 
@@ -719,7 +723,8 @@ class PaymentFormModel(
 
     /**
      * 仍要儲存: the dialog closes and the mask covers the form. The request saves without asking again, by the same
-     * scenarios as 儲存. Null when the dialog is not open or a save runs.
+     * scenarios as 儲存 (and keeps the confirmation of the reminder for a reconciled month, when it was given for this save).
+     * Null when the dialog is not open or a save runs.
      */
     fun tapMinimumConfirm(): PaymentSaveRequest? {
         if (left || state.minimumLines == null || state.saving) return null
@@ -727,7 +732,7 @@ class PaymentFormModel(
         if (!gate.tryStart()) return null
         state = state.copy(minimumLines = null, saving = true, message = null)
         minimumConfirmedOfSave = true
-        return PaymentSaveRequest(state.form, entry, amount, minimumConfirmed = true)
+        return PaymentSaveRequest(state.form, entry, amount, minimumConfirmed = true, reconciledConfirmed = reconciledConfirmedOfSave)
     }
 
     // Reminder for a reconciled month
@@ -751,6 +756,7 @@ class PaymentFormModel(
         val amount = parsedAmount ?: return null
         if (!gate.tryStart()) return null
         state = state.copy(reconciled = null, saving = true, message = null)
+        reconciledConfirmedOfSave = true
         return PaymentSaveRequest(state.form, entry, amount, reminder.minimumConfirmed, reconciledConfirmed = true)
     }
 

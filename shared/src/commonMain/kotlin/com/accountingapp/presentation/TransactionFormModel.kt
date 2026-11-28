@@ -2462,11 +2462,15 @@ class RecordFormModel(
         if (state.saving || dialogOpen || !canSave || !gate.tryStart()) return null
         state = state.copy(saving = true, saveError = null, fetchError = null)
         minimumConfirmedOfSave = false
+        reconciledConfirmedOfSave = false
         return RecordSaveRequest(state.form, editId, minimumConfirmed = false)
     }
 
     /** Whether the minimum balance dialog was confirmed for the save that runs: the reminder for a reconciled month keeps it. */
     private var minimumConfirmedOfSave = false
+
+    /** Whether the reminder for a reconciled month was confirmed for the save that runs: the minimum balance dialog keeps it. */
+    private var reconciledConfirmedOfSave = false
 
     /** Saves by the scenarios of the page document (see [TransactionFormModel.save]). */
     fun performSave(request: RecordSaveRequest): SaveOutcome = try {
@@ -2539,13 +2543,14 @@ class RecordFormModel(
 
     /**
      * 仍要儲存: the dialog closes and the mask covers the form. The request saves without asking again, by the same
-     * scenarios as 儲存. Null when the dialog is not open or a save runs.
+     * scenarios as 儲存 (and keeps the confirmation of the reminder for a reconciled month, when it was given for this save).
+     * Null when the dialog is not open or a save runs.
      */
     fun tapSaveAnyway(): RecordSaveRequest? {
         if (state.minimumLines == null || state.saving || !gate.tryStart()) return null
         state = state.copy(minimumLines = null, saving = true, saveError = null)
         minimumConfirmedOfSave = true
-        return RecordSaveRequest(state.form, editId, minimumConfirmed = true)
+        return RecordSaveRequest(state.form, editId, minimumConfirmed = true, reconciledConfirmed = reconciledConfirmedOfSave)
     }
 
     // Reminder for a reconciled month
@@ -2566,6 +2571,7 @@ class RecordFormModel(
         val reminder = state.reconciled?.takeIf { !it.forDelete } ?: return null
         if (state.saving || !gate.tryStart()) return null
         state = state.copy(reconciled = null, saving = true, saveError = null)
+        reconciledConfirmedOfSave = true
         return RecordSaveRequest(state.form, editId, reminder.minimumConfirmed, reconciledConfirmed = true)
     }
 
