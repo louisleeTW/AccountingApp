@@ -365,7 +365,7 @@ internal class FormCurrencies(
      * A transfer between two accounts of one foreign currency with a fee above 0: it has one amount and 匯率 (收支紀錄.md 轉帳手續費),
      * and no 轉入金額. With no fee, or with a fee of 0, it has no rate.
      */
-    val feeRate: Boolean = transfer && feeAboveZero && fromCurrency != null && fromCurrency == toCurrency && fromCurrency.isForeign
+    val feeNeedsRate: Boolean = transfer && feeAboveZero && fromCurrency != null && fromCurrency == toCurrency && fromCurrency.isForeign
 
     /**
      * The foreign currency of the rate field, or null when the form has none: an expense or income of a foreign account,
@@ -374,14 +374,14 @@ internal class FormCurrencies(
     val rateCurrency: Currency? = when {
         cardPayment -> consumptionCurrency.takeIf { it.isForeign }
         !transfer -> fromCurrency?.takeIf { it.isForeign }
-        feeRate -> fromCurrency
+        feeNeedsRate -> fromCurrency
         fromCurrency == null || toCurrency == null || fromCurrency == toCurrency || unsupportedTransfer -> null
         fromCurrency.isForeign -> fromCurrency
         else -> toCurrency
     }
 
     /** A transfer between a TWD account and a foreign account: it has 轉出金額, 匯率, and 轉入金額. */
-    val crossTransfer: Boolean = transfer && rateCurrency != null && !feeRate
+    val crossTransfer: Boolean = transfer && rateCurrency != null && !feeNeedsRate
 }
 
 /** The result of checking the text of an amount of a line item (unit price, discount, receipt discount). */
@@ -828,7 +828,7 @@ internal object RecordFormRules {
         }
         val before = currenciesOf(old, currencyOf)
         val after = currenciesOf(new, currencyOf)
-        val kept = after.rateCurrency != null && after.rateCurrency == before.rateCurrency && !(before.crossTransfer && after.feeRate)
+        val kept = after.rateCurrency != null && after.rateCurrency == before.rateCurrency && !(before.crossTransfer && after.feeNeedsRate)
         if (!kept) return new.copy(rateText = "", amountInText = "", amountInOverflow = false)
         return if (!before.crossTransfer && after.crossTransfer) recalculateAmountIn(new, currencyOf) else new
     }
@@ -840,7 +840,7 @@ internal object RecordFormRules {
      */
     fun withFee(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm {
         val edited = form.copy(feeText = text)
-        return if (currenciesOf(form, currencyOf).feeRate == currenciesOf(edited, currencyOf).feeRate) edited else edited.copy(rateText = "")
+        return if (currenciesOf(form, currencyOf).feeNeedsRate == currenciesOf(edited, currencyOf).feeNeedsRate) edited else edited.copy(rateText = "")
     }
 
     /** A new amount (the amount out of a transfer): the amount in is calculated again when both it and the rate are valid. */
@@ -2046,8 +2046,8 @@ class RecordFormModel(
         if (new.rateText.isNotEmpty()) return false
         val before = RecordFormRules.currenciesOf(old, currencyOf)
         val after = RecordFormRules.currenciesOf(new, currencyOf)
-        if (!before.feeRate && !after.feeRate) return false
-        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeRate != after.feeRate
+        if (!before.feeNeedsRate && !after.feeNeedsRate) return false
+        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeNeedsRate != after.feeNeedsRate
     }
 
     /** The date and the account fields take no input while 取得匯率 runs. */
