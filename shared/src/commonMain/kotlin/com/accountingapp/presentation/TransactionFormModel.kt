@@ -512,7 +512,6 @@ internal sealed interface FeeCheck {
  * units of the source currency, with the decimals of that currency. The format is checked before the range.
  */
 internal object FeeRules {
-    private const val WHOLE_DIGITS_LIMIT = 9
     private const val LIMIT_WHOLE = "999999999"
 
     /**
