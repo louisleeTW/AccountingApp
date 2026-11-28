@@ -1182,6 +1182,21 @@ class CardFormModelTest {
     }
 
     @Test
+    fun theSaveOfAnEditedCardLeavesAnotherStoredCardUnchanged() {
+        val card = addStoredCard("卡A")
+        val second = addStoredCard("卡B")
+        val secondBefore = world.cards.get(second.id)
+        val model = ready(card.id)
+        model.setName("卡C")
+        model.setInitialUnpaid("100")
+
+        assertEquals(CardSaveOutcome.Saved("儲存成功，信用卡(卡C)已更新。"), saveOf(model))
+
+        assertEquals(secondBefore, world.cards.get(second.id))
+        assertEquals("卡C", world.cards.get(card.id)!!.name)
+    }
+
+    @Test
     fun tableRow1AnEditOfACardThatWasArchivedSinceTheOpeningGoesBackToTheCardPageWithTheArchivedMessage() {
         val card = addStoredCard("卡A")
         val model = ready(card.id)

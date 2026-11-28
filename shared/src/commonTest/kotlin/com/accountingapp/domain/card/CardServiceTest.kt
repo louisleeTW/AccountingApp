@@ -409,6 +409,20 @@ class CardServiceTest {
     }
 
     @Test
+    fun anEditOfOneCardLeavesEveryValueOfAnotherStoredCardUnchanged() {
+        val first = cards.create(world.fullDraft(bound, reward, "卡A"))
+        val second = cards.create(
+            CardDraft("卡B", world.current("活存 D").id, closingDay = 10, dueDay = 25, rewardRate = RewardRate.parse("2"), rewardAccountId = reward.id, initialUnpaid = 700),
+        )
+        val secondBefore = cards.get(second.id)!!
+
+        cards.update(first.id, CardDraft("卡C", world.current("活存 C").id, closingDay = 5, dueDay = 20, rewardRate = null, rewardAccountId = null, initialUnpaid = 100))
+
+        assertEquals(secondBefore, cards.get(second.id))
+        assertEquals(2, cards.list(includeArchived = true).size)
+    }
+
+    @Test
     fun aCardThatDoesNotExistCannotBeEdited() {
         assertEquals(DomainError.CardNotFound, errorOf { cards.update("card-404", draft()) })
     }
@@ -483,6 +497,18 @@ class CardServiceTest {
         val card = cards.create(draft())
 
         assertEquals(DomainError.CardNotArchived, errorOf { cards.unarchive(card.id) })
+    }
+
+    @Test
+    fun anActiveCardWhoseAccountsAreArchivedIsRefusedAsAlreadyActiveAndStaysActive() {
+        val card = cards.create(world.fullDraft(bound, reward))
+        world.archiveAccount(bound)
+
+        assertEquals(DomainError.CardNotArchived, errorOf { cards.unarchive(card.id) })
+        world.archiveAccount(reward)
+        assertEquals(DomainError.CardNotArchived, errorOf { cards.unarchive(card.id) })
+        assertEquals(card, cards.get(card.id))
+        assertFalse(cards.get(card.id)!!.archived)
     }
 
     @Test
