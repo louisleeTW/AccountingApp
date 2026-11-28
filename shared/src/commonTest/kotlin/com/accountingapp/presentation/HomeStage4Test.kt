@@ -216,6 +216,15 @@ class HomeStage4Test {
         assertTrue(runCatching { home.load() }.isFailure)
     }
 
+    @Test
+    fun aCardUnpaidSumOfLongMinValueFailsTheLoadBecauseTheNetAssetsCannotBeNegatedWithoutOverflow() {
+        val savings = world.current("活存", 10_000)
+        // The services bound the unpaid amount, so the card goes straight into the repository.
+        world.cardRepo.save(Card("min-1", "卡一", savings.id, initialUnpaid = Long.MIN_VALUE))
+
+        assertTrue(runCatching { home.load() }.isFailure)
+    }
+
     // ---- 純資料: 帳戶的信用卡未繳 ----
 
     @Test
@@ -411,6 +420,7 @@ class HomeStage4Test {
         assertEquals("NT$ 0", view.creditCardUnpaidText)
         assertEquals("NT$ 10,000", view.netAssetsText)
         assertEquals(listOf("活存"), (view.body as HomeBody.Accounts).rows.map { it.name })
+        assertNull((view.body as HomeBody.Accounts).pointsGroupTitle)
     }
 
     @Test
@@ -586,7 +596,7 @@ class HomeStage4Test {
     }
 
     @Test
-    fun aLoadThatRunsAfterTheCatchUpReadsTheRecordsThatTheCatchUpCreated() {
+    fun aSecondLoadReadsTheRecordsAddedAfterTheFirstLoad() {
         val savings = world.current("活存", 10_000)
         val card = card(savings, "卡一")
         val model = HomePageModel()
