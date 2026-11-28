@@ -1264,6 +1264,76 @@ class RecordFormRewardTest {
     }
 
     @Test
+    fun theRewardUnitOfARecordWhoseCardLostItsRateIsEmptyBecauseTheCardHasNoRewardAccount() {
+        val saved = f.savedExpense(cardA, 1_000)
+        f.setRate(cardA, null)
+
+        val m = f.opened(saved.id)
+
+        assertTrue(m.view().showsReward)
+        assertNull(m.view().rewardUnit)
+    }
+
+    @Test
+    fun typingTheTextThatTheFieldShowsIsNoEditAndTheAmountStillCalculatesTheReward() {
+        val m = f.cardForm(cardA, "1000")
+
+        m.setReward("10")
+
+        assertFalse(m.state.form.rewardManual)
+        m.setAmount("2000")
+        assertEquals("20", m.view().rewardText)
+    }
+
+    @Test
+    fun aCardChosenAndThenTheOriginalCardChosenAgainLeavesTheFormWithoutTheDiscardDialog() {
+        val cardC = f.card("卡C", "1")
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = f.opened(saved.id)
+
+        m.selectPaymentMethod(cardC.id)
+        m.selectPaymentMethod(cardA.id)
+
+        assertEquals("10", m.view().rewardText)
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
+    }
+
+    @Test
+    fun accountDebitChosenAndThenTheOriginalCardChosenAgainLeavesTheFormWithoutTheDiscardDialog() {
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = f.opened(saved.id)
+
+        m.selectPaymentMethod(RecordFormModel.ACCOUNT_DEBIT_ID)
+        m.selectPaymentMethod(cardA.id)
+
+        assertEquals("10", m.view().rewardText)
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
+    }
+
+    @Test
+    fun theAdjustmentCategoryChosenAndThenTheOriginalCategoryChosenAgainLeavesTheFormWithoutTheDiscardDialog() {
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = f.opened(saved.id)
+
+        m.selectCategory(adjustment.id)
+        m.selectCategory(f.food.id)
+
+        assertEquals("10", m.view().rewardText)
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
+    }
+
+    @Test
+    fun aChangeOfTheCardThatStaysChangedStillShowsTheDiscardDialog() {
+        val cardC = f.card("卡C", "3")
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = f.opened(saved.id)
+
+        m.selectPaymentMethod(cardC.id)
+
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
+    }
+
+    @Test
     fun theTitleOfACardWithoutARateShowsWhetherOrNotTheCreditedAmountIsValid() {
         val saved = f.savedExpense(cardA, 1_000)
         f.setRate(cardA, null)

@@ -2208,7 +2208,8 @@ class RecordFormModel(
     /** The click on 取消, `arrow_back`, or the system back key. */
     fun tapCancel(): FormCancelResult {
         if (state.saving || dialogOpen) return FormCancelResult.Ignored
-        if (state.recordLoad != LoadState.READY || state.form == initialForm) return FormCancelResult.Leave
+        // rewardPosted is a hidden flag, not a field: a change that the user undid leaves the visible values equal but may reset it.
+        if (state.recordLoad != LoadState.READY || state.form.copy(rewardPosted = initialForm.rewardPosted) == initialForm) return FormCancelResult.Leave
         state = state.copy(discardDialogOpen = true)
         return FormCancelResult.ShowDiscardDialog
     }
