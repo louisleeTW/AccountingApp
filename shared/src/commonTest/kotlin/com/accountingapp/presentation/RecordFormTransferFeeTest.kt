@@ -839,8 +839,9 @@ class RecordFormTransferFeeTest {
 
     @Test
     fun aUsdToTwdTransferWithTheFeeUsd1At3215LeavesUsd399AndTwd12200() {
+        // The example table of 收支紀錄.md 計算範例: 活存 is 8,985 after the first transfer with the fee 15.
         val usd = f.usd("美元", balanceMinor = 50_000)
-        val bank = f.twd("活存", 9_000)
+        val bank = f.twd("活存", 8_985)
         val m = f.transferForm(usd, bank)
         m.setAmount("100.00")
         m.setRate("32.15")
@@ -853,7 +854,7 @@ class RecordFormTransferFeeTest {
         assertEquals(3_215, stored.amountIn)
         assertEquals(f.rate("32.15"), stored.rate)
         assertEquals(39_900, f.balances.balanceOf(usd.id))
-        assertEquals(12_215, f.balances.balanceOf(bank.id))
+        assertEquals(12_200, f.balances.balanceOf(bank.id))
         assertEquals(32, stored.feeTwdValue(Currency.USD))
     }
 
