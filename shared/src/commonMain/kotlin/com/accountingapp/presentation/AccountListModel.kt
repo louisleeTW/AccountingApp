@@ -3,7 +3,6 @@ package com.accountingapp.presentation
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
-import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
 import com.accountingapp.domain.money.Currency
@@ -83,11 +82,7 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 it.maturityDate?.let(::formatDate),
                 it.interestRate?.let { rate -> "$rate%" },
             ).joinToString("、")
-            val typeLabel = when (it.type) {
-                AccountType.CURRENT -> "活存"
-                AccountType.FIXED_DEPOSIT -> "定存"
-                AccountType.CASH -> "隨身現金"
-            }
+            val typeLabel = accountTypeLabel(it.type)
             val shown = balances.accountBalanceOf(it.id)
             val balance = shown.balance
             AccountRow(

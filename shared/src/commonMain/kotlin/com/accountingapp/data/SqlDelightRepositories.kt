@@ -56,6 +56,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
                 initial_rate = account.initialRate?.micros,
+                points_unit = account.pointsUnit,
+                initial_points = account.initialPoints,
             )
             queries.updateAccount(
                 id = account.id,
@@ -68,6 +70,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
                 initial_rate = account.initialRate?.micros,
+                points_unit = account.pointsUnit,
+                initial_points = account.initialPoints,
             )
         }
     }
@@ -83,6 +87,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         currency = Currency.valueOf(currency),
         minimumBalance = minimum_balance,
         initialRate = initial_rate?.let(ExchangeRate::ofMicros),
+        pointsUnit = points_unit,
+        initialPoints = initial_points,
     )
 }
 

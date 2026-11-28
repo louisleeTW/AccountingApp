@@ -1,0 +1,5 @@
+-- Stage 4: a points account (type POINTS) keeps its unit and its initial points. Every account of an installed stage-3
+-- or earlier stage-4 database is an account of another type and keeps null in both columns. A points account has
+-- initial_balance 0, currency TWD (the neutral value; it has no currency), and null in the other optional columns.
+ALTER TABLE account ADD COLUMN points_unit TEXT;
+ALTER TABLE account ADD COLUMN initial_points INTEGER;

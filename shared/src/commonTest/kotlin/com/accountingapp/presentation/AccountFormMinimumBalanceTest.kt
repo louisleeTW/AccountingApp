@@ -16,7 +16,8 @@ class AccountFormMinimumBalanceTest {
     private val model = AccountFormModel(service)
 
     private fun validate(text: String, type: AccountType = AccountType.CURRENT) =
-        AddAccountForm(name = "帳戶", type = type, balanceText = "0", minimumBalanceText = text).validate()
+        // The unit is hidden for every type but points, which needs it to be savable.
+        AddAccountForm(name = "帳戶", type = type, balanceText = "0", minimumBalanceText = text, pointsUnit = "點").validate()
 
     @Test
     fun blankMinimumBalanceIsValidForEveryAccountType() {

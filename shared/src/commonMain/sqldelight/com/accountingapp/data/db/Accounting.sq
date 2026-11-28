@@ -11,7 +11,9 @@ CREATE TABLE account (
     archived INTEGER NOT NULL,
     currency TEXT NOT NULL,
     minimum_balance INTEGER,
-    initial_rate INTEGER
+    initial_rate INTEGER,
+    points_unit TEXT,
+    initial_points INTEGER
 );
 
 CREATE TABLE category (
@@ -96,13 +98,13 @@ selectAllAccounts:
 SELECT * FROM account ORDER BY rowid;
 
 insertAccountIfMissing:
-INSERT OR IGNORE INTO account (id, name, type, initial_balance, maturity_date, interest_rate, archived, currency, minimum_balance, initial_rate)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO account (id, name, type, initial_balance, maturity_date, interest_rate, archived, currency, minimum_balance, initial_rate, points_unit, initial_points)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateAccount:
 UPDATE account SET name = :name, type = :type, initial_balance = :initial_balance, maturity_date = :maturity_date,
     interest_rate = :interest_rate, archived = :archived, currency = :currency, minimum_balance = :minimum_balance,
-    initial_rate = :initial_rate
+    initial_rate = :initial_rate, points_unit = :points_unit, initial_points = :initial_points
 WHERE id = :id;
 
 selectCategory:

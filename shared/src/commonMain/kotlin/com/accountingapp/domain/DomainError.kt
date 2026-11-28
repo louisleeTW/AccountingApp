@@ -14,6 +14,15 @@ sealed class DomainError {
     data object InitialRateNotPositive : DomainError()
     data object InitialRateTooManyDecimals : DomainError()
 
+    /** The unit of a points account is empty or has only spaces. */
+    data object PointsUnitRequired : DomainError()
+
+    /** The unit of a points account has more than 5 characters. */
+    data object PointsUnitTooLong : DomainError()
+
+    /** The initial points are below 0 or above 999,999,999. */
+    data object InitialPointsOutOfRange : DomainError()
+
     /** An exchange rate is above 9,999.999999. */
     data object ExchangeRateTooLarge : DomainError()
 

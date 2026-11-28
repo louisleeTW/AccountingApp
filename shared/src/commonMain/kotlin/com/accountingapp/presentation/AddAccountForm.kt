@@ -1,11 +1,13 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.account.PointsLimits
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.AmountParse
 import com.accountingapp.domain.money.AmountProblem
@@ -14,7 +16,7 @@ import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.parseAmount
 
 /** The field of the add-account form that shows a validation message. */
-enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance, InitialRate }
+enum class AddAccountField { Name, Balance, InterestRate, MinimumBalance, InitialRate, PointsUnit, InitialPoints }
 
 /**
  * The label of each field of the account form (stage-3 frames 71:2, 71:323, 117:2; field table of the specification).
@@ -29,6 +31,8 @@ object AccountFormLabels {
     const val MaturityDate = "到期日"
     const val InterestRate = "利率"
     const val MinimumBalance = "存款下限"
+    const val PointsUnit = "點數單位 *"
+    const val InitialPoints = "初始點數 *"
 }
 
 /** The values of the add-account form. The maturity date comes from the date picker, so it is always a real date. */
@@ -43,12 +47,29 @@ data class AddAccountForm(
     val currency: Currency = Currency.TWD,
     /** 1 unit of [currency] = this many TWD. Only a foreign currency has it. */
     val initialRateText: String = "",
+    /** Only a points account has it. Trimmed on save; only spaces counts as empty. */
+    val pointsUnit: String = "",
+    /** Only a points account has it. Default 0. */
+    val initialPointsText: String = "0",
 ) {
     /** True when the user changed something since [initial], so cancel must ask before it leaves. */
     fun hasChangesFrom(initial: AddAccountForm): Boolean = this != initial
 
-    /** The initial rate field shows only for a foreign currency. */
-    val showsInitialRate: Boolean get() = currency.isForeign
+    private val isPoints: Boolean get() = type == AccountType.POINTS
+
+    /** A points account has no currency, no initial balance, no maturity date, no rate, and no minimum balance. */
+    val showsCurrency: Boolean get() = !isPoints
+    val showsBalance: Boolean get() = !isPoints
+    val showsMaturityDate: Boolean get() = type == AccountType.FIXED_DEPOSIT
+    val showsInterestRate: Boolean get() = type == AccountType.FIXED_DEPOSIT
+    val showsMinimumBalance: Boolean get() = !isPoints
+
+    /** The initial rate field shows only for a foreign currency of an account that has a currency. */
+    val showsInitialRate: Boolean get() = !isPoints && currency.isForeign
+
+    /** Only a points account has a unit and initial points. */
+    val showsPointsUnit: Boolean get() = isPoints
+    val showsInitialPoints: Boolean get() = isPoints
 
     /**
      * The form after the user picks [newCurrency]: the balance and the minimum balance keep their text (they are
@@ -57,6 +78,17 @@ data class AddAccountForm(
     fun withCurrency(newCurrency: Currency): AddAccountForm =
         if (newCurrency == currency) this else copy(currency = newCurrency, initialRateText = "")
 }
+
+/** The text of an account type in the form and in the lists. */
+fun accountTypeLabel(type: AccountType): String = when (type) {
+    AccountType.CURRENT -> "活存"
+    AccountType.FIXED_DEPOSIT -> "定存"
+    AccountType.CASH -> "隨身現金"
+    AccountType.POINTS -> "點數"
+}
+
+/** The options of the type radio, in order. */
+val accountTypeOptions: List<Pair<AccountType, String>> = AccountType.entries.map { it to accountTypeLabel(it) }
 
 /** The options of the currency dropdown, in order. */
 val accountCurrencyOptions: List<Currency> = Currency.entries
@@ -86,6 +118,8 @@ data class AddAccountValidation(
     val minimumBalanceError: AddAccountError? = null,
     val initialRateError: AddAccountError? = null,
     val canSave: Boolean,
+    val pointsUnitError: AddAccountError? = null,
+    val initialPointsError: AddAccountError? = null,
 )
 
 /**
@@ -95,13 +129,11 @@ data class AddAccountValidation(
 fun AddAccountForm.validate(): AddAccountValidation {
     val trimmedName = name.trim()
     val nameError = if (trimmedName.length > Names.MAX_LENGTH) AddAccountError.NameTooLong else null
+    // A hidden field counts for no required check and no validation.
+    if (type == AccountType.POINTS) return validatePoints(trimmedName, nameError)
     val balanceBlank = balanceText.isBlank()
     val balanceError = if (balanceBlank) null else (parseBalance(balanceText, currency) as? ParsedBalance.Error)?.error
-    val rateError = if (type == AccountType.FIXED_DEPOSIT && interestRateText.isNotBlank()) {
-        rateError(interestRateText)
-    } else {
-        null
-    }
+    val rateError = if (showsInterestRate && interestRateText.isNotBlank()) rateError(interestRateText) else null
     val minimumBalanceError = if (minimumBalanceText.isBlank()) {
         null
     } else {
@@ -113,6 +145,22 @@ fun AddAccountForm.validate(): AddAccountValidation {
     val canSave = trimmedName.isNotEmpty() && !balanceBlank && initialRateReady &&
         nameError == null && balanceError == null && rateError == null && minimumBalanceError == null
     return AddAccountValidation(nameError, balanceError, rateError, minimumBalanceError, initialRateError, canSave)
+}
+
+/** The checks of a points account: the name, the unit, and the initial points. Nothing else is shown. */
+private fun AddAccountForm.validatePoints(trimmedName: String, nameError: AddAccountError?): AddAccountValidation {
+    val trimmedUnit = pointsUnit.trim()
+    val unitError = if (trimmedUnit.length > PointsLimits.UNIT_MAX_LENGTH) AddAccountError.PointsUnitTooLong else null
+    val parsedPoints = parseInitialPoints(initialPointsText)
+    val pointsError = (parsedPoints as? ParsedInitialPoints.Error)?.error
+    val canSave = trimmedName.isNotEmpty() && trimmedUnit.isNotEmpty() && parsedPoints is ParsedInitialPoints.Value &&
+        nameError == null && unitError == null
+    return AddAccountValidation(
+        nameError = nameError,
+        canSave = canSave,
+        pointsUnitError = unitError,
+        initialPointsError = pointsError,
+    )
 }
 
 /**
@@ -165,6 +213,26 @@ internal fun parseMinimumBalance(text: String, currency: Currency = Currency.TWD
                     } else {
                         AddAccountError.MinimumBalanceOutOfRangeDecimal
                     }
+            },
+        )
+    }
+
+internal sealed class ParsedInitialPoints {
+    data class Value(val points: Long) : ParsedInitialPoints()
+    data object Blank : ParsedInitialPoints()
+    data class Error(val error: AddAccountError) : ParsedInitialPoints()
+}
+
+/** From 0 to 999,999,999 whole points; commas are ignored; a decimal part or other text is not an integer. */
+internal fun parseInitialPoints(text: String): ParsedInitialPoints =
+    when (val parsed = parseAmount(text, Currency.TWD, 0, Amounts.MAX_INPUT)) {
+        AmountParse.Blank -> ParsedInitialPoints.Blank
+        is AmountParse.Value -> ParsedInitialPoints.Value(parsed.minor)
+        is AmountParse.Invalid -> ParsedInitialPoints.Error(
+            if (parsed.problem == AmountProblem.OutOfRange) {
+                AddAccountError.InitialPointsOutOfRange
+            } else {
+                AddAccountError.InitialPointsNotInteger
             },
         )
     }
