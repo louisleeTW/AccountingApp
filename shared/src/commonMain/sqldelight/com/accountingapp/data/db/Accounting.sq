@@ -139,7 +139,8 @@ CREATE TABLE recurring_rule (
     amount_in INTEGER,
     interval_days INTEGER,
     card_id TEXT,
-    consumption_currency TEXT
+    consumption_currency TEXT,
+    fee INTEGER NOT NULL DEFAULT 0
 );
 
 selectAccount:
@@ -298,15 +299,15 @@ SELECT * FROM recurring_rule ORDER BY rowid;
 insertRecurringRuleIfMissing:
 INSERT OR IGNORE INTO recurring_rule (id, type, amount, account_id, to_account_id, category_id, period, start_date,
     anchor_date, note, state, created_order, last_processed_due, generated, rate, amount_in, interval_days, card_id,
-    consumption_currency)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    consumption_currency, fee)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecurringRule:
 UPDATE recurring_rule SET type = :type, amount = :amount, account_id = :account_id, to_account_id = :to_account_id,
     category_id = :category_id, period = :period, start_date = :start_date, anchor_date = :anchor_date, note = :note,
     state = :state, created_order = :created_order, last_processed_due = :last_processed_due, generated = :generated,
     rate = :rate, amount_in = :amount_in, interval_days = :interval_days, card_id = :card_id,
-    consumption_currency = :consumption_currency
+    consumption_currency = :consumption_currency, fee = :fee
 WHERE id = :id;
 
 deleteRecurringRule:

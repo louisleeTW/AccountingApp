@@ -113,6 +113,7 @@ class RecurringService(
             intervalDays = intervalDays,
             cardId = cardId,
             consumptionCurrency = consumptionCurrency,
+            fee = draft.feeOfRule(),
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -157,6 +158,7 @@ class RecurringService(
                 intervalDays = intervalDays,
                 cardId = cardId,
                 consumptionCurrency = consumptionCurrency,
+                fee = draft.feeOfRule(),
             ),
             today,
         )
@@ -291,16 +293,23 @@ class RecurringService(
         return TransactionDraft(
             type, startDate, amount, accountId, toAccountId, categoryId, note, rate, amountIn,
             cardId = ruleCardId, consumptionCurrency = currency, twdAmount = creditedOf(ruleCardId, currency, amount, rate),
+            fee = feeOfRule(),
         )
     }
 
-    /** The record copies the amount, the rate and the amount in of the rule as they are now; it has no store and no line items. */
+    /** The fee that a rule of this draft keeps: only a transfer has one. */
+    private fun RecurringRuleDraft.feeOfRule(): Long = fee.takeIf { type == TransactionType.TRANSFER } ?: 0
+
+    /**
+     * The record copies the amount, the rate, the amount in and the fee of the rule as they are now; it has no store and no line items.
+     */
     private fun RecurringRule.toTransactionDraft(date: CalendarDate): TransactionDraft {
         val bound = cardId?.let { requireNotNull(cards.get(it)).boundAccountId }
         // A card expense is on the account that the card is bound to now, which is not always the account of the rule.
         return TransactionDraft(
             type, date, amount, bound ?: accountId, toAccountId, categoryId, note, rate, amountIn,
             cardId = cardId, consumptionCurrency = consumptionCurrency, twdAmount = creditedOf(cardId, consumptionCurrency, amount, rate),
+            fee = fee,
         )
     }
 

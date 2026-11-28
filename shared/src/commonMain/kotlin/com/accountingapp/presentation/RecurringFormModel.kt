@@ -25,12 +25,13 @@ import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 
 /** The fields that can show a validation message. */
-enum class RecurringField { Amount, Account, ToAccount, Category, Rate, AmountIn, Period, IntervalDays, StartDate, Note, PaymentMethod }
+enum class RecurringField { Amount, Account, ToAccount, Category, Rate, AmountIn, Fee, Period, IntervalDays, StartDate, Note, PaymentMethod }
 
 /**
  * What the user typed and picked. [accountId] is the source account of a transfer. A null id or period is "not chosen".
  * The amount is in the currency of that account; [rateText] and [amountInText] are used only when the accounts need
- * them (a foreign account, or a transfer between a TWD account and a foreign account).
+ * them (a foreign account, a transfer between a TWD account and a foreign account, or a transfer between two accounts of one
+ * foreign currency with a fee above 0).
  */
 data class RecurringForm(
     val type: TransactionType = TransactionType.EXPENSE,
@@ -53,6 +54,8 @@ data class RecurringForm(
     val cardId: String? = null,
     /** 消費幣別 of a rule with a card: the currency of the amount. TWD without a card. */
     val consumptionCurrency: Currency = Currency.TWD,
+    /** 手續費 of a transfer, in the currency of the source account. Empty (or 0) is no fee. Empty for every other type: a type switch clears it. */
+    val feeText: String = "",
 )
 
 /**
@@ -187,6 +190,14 @@ data class RecurringFormView(
     val creditedLabel: String = RecurringFormTexts.CREDITED_LABEL,
     /** `NT$ 325` = 金額 x 匯率 rounded half up, or `-` while the amount or the rate is empty or not valid. */
     val creditedText: String = RecurringFormTexts.NO_VALUE,
+    /** 手續費 shows for a transfer. */
+    val showsFee: Boolean = false,
+    val feeLabel: String = RecordFeeTexts.FEE_LABEL,
+    val feePlaceholder: String = RecordFeeTexts.FEE_PLACEHOLDER,
+    /** The text of the field: what the user typed, or the saved fee of an edit; empty for no fee. */
+    val feeText: String = "",
+    /** The code of the currency of the source account, drawn beside the fee; null before a source account is chosen. */
+    val feeCurrencyCode: String? = null,
 ) {
     val form: RecurringForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -194,6 +205,9 @@ data class RecurringFormView(
 
     /** The code drawn before the amount in the field: the code of a foreign account, none for TWD or before an account is chosen (週期紀錄-新增編輯.md 欄位說明 金額). */
     val amountPrefix: String? get() = amountCurrencyCode?.takeIf { it != Currency.TWD.name }
+
+    /** The code drawn before the fee: the code of a foreign source account, none when the source is TWD or before it is chosen (欄位說明 手續費). */
+    val feePrefix: String? get() = feeCurrencyCode?.takeIf { it != Currency.TWD.name }
 
     /** The code drawn before 轉入金額: the code of a foreign target account, none when the target is TWD (欄位說明 轉入金額). */
     val amountInPrefix: String? get() = amountInCurrencyCode?.takeIf { it != Currency.TWD.name }
@@ -385,6 +399,9 @@ class RecurringFormModel(
             amountUnitHint = RecurringFormTexts.amountUnitHint(state.form.consumptionCurrency).takeIf { currencies.cardPayment },
             showsCredited = currencies.creditedField,
             creditedText = creditedText(state.form),
+            showsFee = transfer,
+            feeText = state.form.feeText,
+            feeCurrencyCode = currencies.fromCurrency?.name.takeIf { transfer },
         )
     }
 
@@ -436,6 +453,7 @@ class RecurringFormModel(
                 amountInText = rule.amountIn?.let { MoneyFormat.plain(it, read.toCurrency ?: Currency.TWD) }.orEmpty(),
                 cardId = rule.cardId,
                 consumptionCurrency = rule.consumptionCurrency,
+                feeText = rule.fee.takeIf { it > 0 }?.let { MoneyFormat.plain(it, read.fromCurrency) }.orEmpty(),
             )
             original = rule
             initialForm = form
@@ -629,15 +647,26 @@ class RecurringFormModel(
             if (old.amountInText.isNotEmpty() && new.amountInText.isEmpty()) add(RecurringField.AmountIn)
             if (old.intervalText.isNotEmpty() && new.intervalText.isEmpty()) add(RecurringField.IntervalDays)
         } - setOfNotNull(touch)
-        return state.touched - clearedByForm + setOfNotNull(touch)
+        // A rate field that the fee or an account change starts again is empty and shows no message until the user types in it.
+        val restarted = if (rateFieldRestarted(old, new)) setOf(RecurringField.Rate) else emptySet()
+        return state.touched - clearedByForm - restarted + setOfNotNull(touch)
+    }
+
+    /** The rate field of a transfer with a fee above 0 appears, goes, or changes its meaning, with no rate typed in the new field. */
+    private fun rateFieldRestarted(old: RecurringForm, new: RecurringForm): Boolean {
+        if (new.rateText.isNotEmpty()) return false
+        val before = RecordFormRules.currenciesOf(old.asRecordForm(), currencyOf)
+        val after = RecordFormRules.currenciesOf(new.asRecordForm(), currencyOf)
+        if (!before.feeNeedsRate && !after.feeNeedsRate) return false
+        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeNeedsRate != after.feeNeedsRate
     }
 
     /** The account fields take no input while 取得匯率 runs. */
     private val fieldsLocked: Boolean get() = state.fetchingRate
 
     /**
-     * Switching the type clears the account, category, source, target, rate, and amount in, and 付款方式 and 消費幣別 go back to their
-     * defaults (帳戶扣款, 新台幣); the amount stays. Not possible in an edit.
+     * Switching the type clears the account, category, source, target, rate, amount in, and 手續費, and 付款方式 and 消費幣別 go back to
+     * their defaults (帳戶扣款, 新台幣); the amount stays. Not possible in an edit.
      */
     fun setType(type: TransactionType) {
         if (!typeEnabled || type == state.form.type) return
@@ -645,7 +674,7 @@ class RecurringFormModel(
             it.copy(
                 type = type, accountId = null, toAccountId = null, categoryId = null,
                 rateText = "", amountInText = "", amountInOverflow = false,
-                cardId = null, consumptionCurrency = Currency.TWD,
+                cardId = null, consumptionCurrency = Currency.TWD, feeText = "",
             )
         }
     }
@@ -655,6 +684,15 @@ class RecurringFormModel(
 
     /** The rate: the amount in of a transfer follows. */
     fun setRate(text: String) = change(RecurringField.Rate) { it.withRecordForm(RecordFormRules.withRate(it.asRecordForm(), text, currencyOf)) }
+
+    /**
+     * The fee of a transfer: two accounts of one foreign currency show the rate while the fee is above 0, and hide it and clear it when the
+     * fee is empty or 0. The amounts are not converted or changed. The field takes no input for another type.
+     */
+    fun setFee(text: String) {
+        if (state.form.type != TransactionType.TRANSFER) return
+        change { it.withRecordForm(RecordFormRules.withFee(it.asRecordForm(), text, currencyOf)) }
+    }
 
     /** The amount in of a transfer: the rate is calculated again when both amounts are valid. */
     fun setAmountIn(text: String) =
@@ -764,6 +802,7 @@ class RecurringFormModel(
             messages[RecurringField.ToAccount] = RecordFormRules.UNSUPPORTED_TRANSFER
         }
         if (!transfer && form.categoryId == null) markMissing(RecurringField.Category, "請選擇分類。")
+        errors.fee?.let { messages[RecurringField.Fee] = it }
         errors.rate?.let { if (form.rateText.isBlank()) markMissing(RecurringField.Rate, it) else messages[RecurringField.Rate] = it }
         errors.amountIn?.let {
             if (form.amountInText.isBlank() && !form.amountInOverflow) markMissing(RecurringField.AmountIn, it)
@@ -934,6 +973,7 @@ class RecurringFormModel(
                 note = form.note,
                 rate = values.rate,
                 amountIn = values.amountIn,
+                fee = values.fee.takeIf { transfer } ?: 0,
                 cardId = form.cardId.takeIf { form.type == TransactionType.EXPENSE },
                 consumptionCurrency = form.consumptionCurrency.takeIf { form.cardId != null && form.type == TransactionType.EXPENSE } ?: Currency.TWD,
             )
@@ -1023,13 +1063,14 @@ class RecurringFormModel(
     private fun RecurringForm.asRecordForm() = TransactionForm(
         type = type, date = today(), amountText = amountText, accountId = accountId, toAccountId = toAccountId,
         categoryId = categoryId, note = note, rateText = rateText, amountInText = amountInText, amountInOverflow = amountInOverflow,
-        cardId = cardId, consumptionCurrency = consumptionCurrency,
+        cardId = cardId, consumptionCurrency = consumptionCurrency, feeText = feeText,
     )
 
     private fun RecurringForm.withRecordForm(record: TransactionForm) = copy(
         type = record.type, amountText = record.amountText, accountId = record.accountId, toAccountId = record.toAccountId,
         categoryId = record.categoryId, rateText = record.rateText, amountInText = record.amountInText,
         amountInOverflow = record.amountInOverflow, cardId = record.cardId, consumptionCurrency = record.consumptionCurrency,
+        feeText = record.feeText,
     )
 
     private fun cardOf(id: String): Card? = snapshot?.cards?.firstOrNull { it.id == id }

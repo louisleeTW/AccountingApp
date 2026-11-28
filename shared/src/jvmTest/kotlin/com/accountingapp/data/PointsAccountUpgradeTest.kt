@@ -38,8 +38,8 @@ class PointsAccountUpgradeTest {
     private fun pointsForm() = AddAccountForm(name = "航空哩程", type = AccountType.POINTS, pointsUnit = "哩", initialPointsText = "1200")
 
     @Test
-    fun theCurrentSchemaIsNineVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 9L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
     }
 
     @Test

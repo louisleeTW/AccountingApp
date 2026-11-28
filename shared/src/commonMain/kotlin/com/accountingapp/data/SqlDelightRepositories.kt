@@ -489,6 +489,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 interval_days = rule.intervalDays?.toLong(),
                 card_id = rule.cardId,
                 consumption_currency = rule.consumptionCurrency.name.takeIf { rule.cardId != null },
+                fee = rule.fee,
             )
             queries.updateRecurringRule(
                 id = rule.id,
@@ -510,6 +511,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 interval_days = rule.intervalDays?.toLong(),
                 card_id = rule.cardId,
                 consumption_currency = rule.consumptionCurrency.name.takeIf { rule.cardId != null },
+                fee = rule.fee,
             )
         }
     }
@@ -546,6 +548,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
         intervalDays = interval_days?.toInt(),
         cardId = card_id,
         consumptionCurrency = consumption_currency?.let(Currency::valueOf) ?: Currency.TWD,
+        fee = fee,
     )
 }
 

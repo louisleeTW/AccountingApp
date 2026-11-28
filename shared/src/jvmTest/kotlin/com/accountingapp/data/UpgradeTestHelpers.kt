@@ -56,13 +56,15 @@ internal fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int
 }
 
 /**
- * Runs `ensureFixedCategories` on a file of schema version 10 to 17, as the app of that schema did. The services of the current
- * schema read the columns of the recurring rule that a later version added (the interval of 每 N 天, the card and the consumption
- * currency), which such a file has not, so each column that is missing exists only for the call.
+ * Runs `ensureFixedCategories` on a file of schema version 10 to 18, as the app of that schema did. The services of the current
+ * schema read the columns of the recurring rule that a later version added (the interval of 每 N 天, the card, the consumption
+ * currency, and the fee of a transfer rule), which such a file has not, so each column that is missing exists only for the call.
  */
 internal fun ensureFixedCategoriesOnOldFile(driver: SqlDriver, today: CalendarDate) {
     val present = tableColumns(driver, "recurring_rule").map { it[0] }.toSet()
-    val missing = listOf("interval_days" to "INTEGER", "card_id" to "TEXT", "consumption_currency" to "TEXT").filter { it.first !in present }
+    val missing = listOf(
+        "interval_days" to "INTEGER", "card_id" to "TEXT", "consumption_currency" to "TEXT", "fee" to "INTEGER NOT NULL DEFAULT 0",
+    ).filter { it.first !in present }
     missing.forEach { (name, type) -> driver.execute(null, "ALTER TABLE recurring_rule ADD COLUMN $name $type", 0) }
     AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
     missing.forEach { (name, _) -> driver.execute(null, "ALTER TABLE recurring_rule DROP COLUMN $name", 0) }

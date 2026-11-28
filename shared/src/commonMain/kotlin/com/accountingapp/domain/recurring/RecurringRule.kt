@@ -20,6 +20,9 @@ enum class RecurringState { ACTIVE, PAUSED }
  * An expense rule can be paid with a card ([cardId]): then [amount] is in [consumptionCurrency], and a foreign
  * [consumptionCurrency] has the [rate] of the rule. The rule keeps no credited amount (入帳金額): each generated record
  * works it out as amount x rate. The generated record is on the bound account of the card at that moment, not on [accountId].
+ *
+ * A transfer rule can have a [fee]. A transfer between two accounts of one foreign currency with a fee above 0 has the [rate]; with
+ * no fee it has none. The generated transfer copies the fee (and that rate) of the rule at that moment.
  */
 data class RecurringRule(
     val id: String,
@@ -60,6 +63,12 @@ data class RecurringRule(
     val cardId: String? = null,
     /** The currency of [amount] of a rule with a card: TWD or one of the ten foreign currencies. TWD for a rule without a card. */
     val consumptionCurrency: Currency = Currency.TWD,
+    /**
+     * Only for a transfer: the fee that the source account pays for each generated transfer, in the smallest unit of the currency of
+     * [accountId], 0 to 999,999,999 whole units (0 is no fee). A transfer between two accounts of one foreign currency with a fee above 0
+     * has the [rate] of the rule. Every other rule, and every rule of stage 3, has 0.
+     */
+    val fee: Long = 0,
 )
 
 /** The values that the user enters to create or edit a rule. */
@@ -81,6 +90,8 @@ data class RecurringRuleDraft(
     val cardId: String? = null,
     /** With a card: the currency of [amount]. Without a card the rule keeps TWD, whatever this holds. */
     val consumptionCurrency: Currency = Currency.TWD,
+    /** For a transfer: the fee in the currency of the source account (0 is none). Another type keeps no fee, whatever this holds. */
+    val fee: Long = 0,
 )
 
 interface RecurringRuleRepository {

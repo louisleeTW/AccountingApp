@@ -105,12 +105,12 @@ class RecurringCardStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsNineVersionsAboveStage3BecauseOfTheCardAndTheConsumptionCurrencyOfTheRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 9L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheCardAndTheConsumptionCurrencyOfTheRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
     }
 
     @Test
-    fun theRuleTableOfAnUpgradedFileIsThatOfANewFileAndTheCardColumnsAreTheLastTwoWithoutADefault() {
+    fun theRuleTableOfAnUpgradedFileIsThatOfANewFileAndTheCardColumnsAreTheTwoBeforeTheFeeColumnWithoutADefault() {
         val created = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
         AccountingDatabase.Schema.create(created)
         databaseFile.createStage3Database()
@@ -120,7 +120,8 @@ class RecurringCardStorageTest {
         assertEquals(tableColumns(created, "recurring_rule"), tableColumns(migrated, "recurring_rule"))
         assertEquals(
             listOf(listOf("card_id", "TEXT", "0", "", "0"), listOf("consumption_currency", "TEXT", "0", "", "0")),
-            tableColumns(migrated, "recurring_rule").takeLast(2),
+            // The fee column of the transfer rule (schema version 19) follows them.
+            tableColumns(migrated, "recurring_rule").takeLast(3).take(2),
         )
         migrated.close()
         created.close()
