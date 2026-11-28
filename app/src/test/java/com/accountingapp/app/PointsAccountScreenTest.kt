@@ -10,6 +10,7 @@ import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsRecord
 import com.accountingapp.domain.points.PointsRecordOrigin
@@ -73,7 +74,7 @@ class PointsAccountScreenTest {
     private val today = CalendarDate(2026, 11, 28)
     private val accountStore = HidableAccounts(InMemoryAccountRepository())
     private val recordStore = FlakyPointsRecords(InMemoryPointsRecordRepository())
-    private val accounts = AccountService(accountStore, recordStore)
+    private val accounts = AccountService(accountStore, recordStore, InMemoryCardRepository())
     private var now = 1_000L
     private val points = PointsService(recordStore, accountStore, clock = { now })
     private var seeded = 0

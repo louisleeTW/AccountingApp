@@ -4,6 +4,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.points.PointsService
@@ -21,7 +22,7 @@ class PointsPageScreenRulesTest {
     private val today = CalendarDate(2026, 11, 28)
     private val accountStore = InMemoryAccountRepository()
     private val recordStore = InMemoryPointsRecordRepository()
-    private val accounts = AccountService(accountStore, recordStore)
+    private val accounts = AccountService(accountStore, recordStore, InMemoryCardRepository())
     private val points = PointsService(recordStore, accountStore)
 
     @Test
