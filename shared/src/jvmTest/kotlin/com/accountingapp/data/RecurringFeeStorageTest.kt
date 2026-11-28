@@ -153,10 +153,10 @@ class RecurringFeeStorageTest {
     fun anExpenseRuleIsStoredWithTheFee0EvenWhenTheDraftHoldsAFee() {
         val opened = openNew()
         val bank = opened.services.twd("活存", 50_000)
-        val food = opened.services.categories.add(CategoryType.EXPENSE, "訂閱")
+        val subscription = opened.services.categories.add(CategoryType.EXPENSE, "訂閱")
 
         opened.services.recurring.create(
-            RecurringRuleDraft(TransactionType.EXPENSE, 100, bank.id, null, food.id, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5), fee = 30),
+            RecurringRuleDraft(TransactionType.EXPENSE, 100, bank.id, null, subscription.id, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5), fee = 30),
             today,
         )
         opened.driver.close()
@@ -354,11 +354,11 @@ class RecurringFeeStorageTest {
         val bank = services.twd("新活存", 50_000)
         val reward = services.twd("新回饋", 0)
         val card = services.cards.create(CardDraft("新卡", bank.id, rewardRate = RewardRate.parse("1"), rewardAccountId = reward.id))
-        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
+        val subscription = services.categories.add(CategoryType.EXPENSE, "訂閱")
 
         val saved = services.recurring.create(
             RecurringRuleDraft(
-                TransactionType.EXPENSE, 100, bank.id, null, food.id, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5),
+                TransactionType.EXPENSE, 100, bank.id, null, subscription.id, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5),
                 cardId = card.id, fee = 30,
             ),
             today,

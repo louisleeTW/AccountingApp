@@ -101,7 +101,7 @@ class RecurringTransferFeeTest {
     }
 
     @Test
-    fun aRuleOfAnotherTypeKeepsNoFeeWhateverTheDraftHolds() {
+    fun aRuleOfAnotherTypeKeepsNoFeeEvenWhenTheDraftHoldsAFeeOf30() {
         val expense = RecurringRuleDraft(TransactionType.EXPENSE, 100, big.id, null, f.food.id, RecurringPeriod.MONTHLY, start, fee = 30)
         val income = RecurringRuleDraft(TransactionType.INCOME, 100, big.id, null, f.salary.id, RecurringPeriod.MONTHLY, start, fee = 30)
 
@@ -286,7 +286,7 @@ class RecurringTransferFeeTest {
     }
 
     @Test
-    fun aRuleBetweenTwoTwdAccountsTakesNoRateWhateverTheFee() {
+    fun aRuleBetweenTwoTwdAccountsTakesNoRateEvenWithAFeeOf30() {
         val error = errorOf { f.recurring.create(transfer(amount = 10_000, fee = 30, rate = rate("1")), start) }
 
         assertEquals(DomainError.RecordRateNotAllowed, error)

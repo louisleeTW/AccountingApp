@@ -314,16 +314,6 @@ class RecurringCardStorageTest {
     // ---- the upgrade of an installed database ----
 
     /**
-     * Writes into the file of schema version `STAGE3_SCHEMA_VERSION + [versionsAboveStage3]` what the app of that version stored for the
-     * earlier stage-4 subtasks: the fixed categories (10), a points account (11), a points record (12), a card (13), a card expense and
-     * a payment (14), a manual reward on the card expense (15), a transfer fee (16), and a rule of every 30 days (17).
-     */
-    private fun writeDataOfVersion(driver: SqlDriver, versionsAboveStage3: Int) {
-        val n = versionsAboveStage3
-        writeEarlierStage4Data(driver, n, today)
-    }
-
-    /**
      * The upgraded file keeps every row of the stage-3 file and the data of the earlier subtasks of its version, its two rules have no
      * card and the currency TWD, and it takes a card rule with its reward that survives a restart.
      */
@@ -333,7 +323,7 @@ class RecurringCardStorageTest {
             databaseFile.createStage3Database()
             databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION.toLong())
         } else {
-            databaseFile.createFileOfStage4Version(n) { driver -> writeDataOfVersion(driver, n) }
+            databaseFile.createFileOfStage4Version(n) { driver -> writeEarlierStage4Data(driver, n, today) }
             databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + n.toLong())
         }
         val services = AccountingServices(database, today = { today })

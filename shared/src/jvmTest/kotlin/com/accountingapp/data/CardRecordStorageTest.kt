@@ -68,7 +68,7 @@ class CardRecordStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRule() {
+    fun theCurrentSchemaIsTenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringIntervalAndTheCardAndTheConsumptionCurrencyOfTheRecurringRuleAndTheFeeOfTheRecurringRule() {
         assertEquals(STAGE3_SCHEMA_VERSION + 10L, AccountingDatabase.Schema.version)
     }
 

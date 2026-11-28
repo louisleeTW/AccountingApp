@@ -20,8 +20,8 @@ import kotlin.test.assertTrue
  * a fee, the account changes, the type switch, the edit, and the save.
  */
 class RecurringFormFeeTest {
-    private val r = RuleFormFixture()
-    private val fx = r.fx
+    private val f = RuleFormFixture()
+    private val fx = f.fx
 
     private fun feeMessage(m: RecurringFormModel) = m.view().errors[RecurringField.Fee]
 
@@ -29,14 +29,14 @@ class RecurringFormFeeTest {
 
     /** An add form of a transfer with no account chosen yet. */
     private fun bareTransfer(): RecurringFormModel {
-        val m = r.opened()
+        val m = f.opened()
         m.setType(TransactionType.TRANSFER)
         return m
     }
 
-    private fun twdForm(amount: String = "10000") = r.transferForm(fx.bank, fx.cash, amount)
+    private fun twdForm(amount: String = "10000") = f.transferForm(fx.bank, fx.cash, amount)
 
-    private fun usdPair(amount: String = "100") = r.transferForm(r.usd, r.usdSavings, amount)
+    private fun usdPair(amount: String = "100") = f.transferForm(f.usd, f.usdSavings, amount)
 
     private fun storedRuleOf(draft: RecurringRuleDraft) = fx.recurring.create(draft, fx.today).rule
 
@@ -44,7 +44,7 @@ class RecurringFormFeeTest {
 
     @Test
     fun theFeeFieldShowsForATransferOnlyWithItsLabelAndPlaceholderAndNoValueAndNoMessage() {
-        val m = r.opened()
+        val m = f.opened()
         assertFalse(m.view().showsFee, "expense")
         m.setType(TransactionType.INCOME)
         assertFalse(m.view().showsFee, "income")
@@ -62,7 +62,7 @@ class RecurringFormFeeTest {
 
     @Test
     fun aFreshTransferFormHasAnEmptyFeeAndNoRateFieldAndTheFirstOpenOfAnExpenseFormShowsNoFee() {
-        val first = r.opened()
+        val first = f.opened()
         assertFalse(first.view().showsFee)
         assertEquals("", first.state.form.feeText)
 
@@ -76,11 +76,11 @@ class RecurringFormFeeTest {
 
     @Test
     fun theFeeFieldTakesNoInputForAnExpenseOrAnIncome() {
-        val expense = r.opened()
+        val expense = f.opened()
         expense.setFee("30")
         assertEquals("", expense.state.form.feeText)
 
-        val income = r.opened()
+        val income = f.opened()
         income.setType(TransactionType.INCOME)
         income.setFee("30")
         assertEquals("", income.state.form.feeText)
@@ -98,17 +98,17 @@ class RecurringFormFeeTest {
         assertEquals("TWD", m.view().feeCurrencyCode)
         assertNull(m.view().feePrefix, "TWD shows no code before the number")
 
-        m.selectAccount(r.usd.id)
+        m.selectAccount(f.usd.id)
         assertEquals("USD", m.view().feeCurrencyCode)
         assertEquals("USD", m.view().feePrefix)
 
-        m.selectAccount(r.jpy.id)
+        m.selectAccount(f.jpy.id)
         assertEquals("JPY", m.view().feePrefix)
     }
 
     @Test
     fun theCurrencyCodeOfTheFeeFollowsTheSourceAndNotTheTargetAccount() {
-        val m = r.transferForm(fx.bank, r.usd)
+        val m = f.transferForm(fx.bank, f.usd)
 
         assertEquals("TWD", m.view().feeCurrencyCode)
         assertNull(m.view().feePrefix)
@@ -153,13 +153,13 @@ class RecurringFormFeeTest {
         m.selectAccount(fx.bank.id)
         assertEquals("手續費須為 0 或大於 0 的整數。", feeMessage(m), "TWD source")
 
-        m.selectAccount(r.usd.id)
+        m.selectAccount(f.usd.id)
         assertNull(feeMessage(m), "USD source takes 2 decimals")
 
-        m.selectAccount(r.jpy.id)
+        m.selectAccount(f.jpy.id)
         assertEquals("手續費須為 0 或大於 0 的整數。", feeMessage(m), "JPY source")
 
-        m.selectAccount(r.usdSavings.id)
+        m.selectAccount(f.usdSavings.id)
         assertNull(feeMessage(m), "USD source again")
     }
 
@@ -168,7 +168,7 @@ class RecurringFormFeeTest {
         val m = bareTransfer()
         m.setFee("1.234")
 
-        m.selectAccount(r.usd.id)
+        m.selectAccount(f.usd.id)
 
         assertEquals("手續費須為 0 或大於 0 的數字，最多 2 位小數。", feeMessage(m))
     }
@@ -188,7 +188,7 @@ class RecurringFormFeeTest {
     @Test
     fun aTwdOrYenFeeBelowZeroOrWithDecimalsShowsTheIntegerMessage() {
         val twd = twdForm()
-        val yen = r.transferForm(r.jpy, fx.bank, "1000")
+        val yen = f.transferForm(f.jpy, fx.bank, "1000")
         for (text in listOf("-1", "-0.5", "1.5", "0.1", "10.0")) {
             twd.setFee(text)
             assertEquals("手續費須為 0 或大於 0 的整數。", feeMessage(twd), "TWD $text")
@@ -199,7 +199,7 @@ class RecurringFormFeeTest {
 
     @Test
     fun anUsdFeeBelowZeroOrWithMoreThanTwoDecimalsShowsTheDecimalMessage() {
-        val m = r.transferForm(r.usd, fx.bank, "100")
+        val m = f.transferForm(f.usd, fx.bank, "100")
 
         for (text in listOf("-1", "-0.01", "1.234", "0.001")) {
             m.setFee(text)
@@ -210,8 +210,8 @@ class RecurringFormFeeTest {
     @Test
     fun aFeeAbove999999999ShowsTheUpperLimitMessageInEveryCurrency() {
         val twd = twdForm()
-        val yen = r.transferForm(r.jpy, fx.bank, "1000")
-        val usd = r.transferForm(r.usd, fx.bank, "100")
+        val yen = f.transferForm(f.jpy, fx.bank, "1000")
+        val usd = f.transferForm(f.usd, fx.bank, "100")
 
         twd.setFee("1000000000")
         yen.setFee("1000000000")
@@ -227,11 +227,14 @@ class RecurringFormFeeTest {
     @Test
     fun theLowerAndUpperLimitsThemselvesAreValidInEveryCurrency() {
         val twd = twdForm()
-        val usd = r.transferForm(r.usd, fx.bank, "100")
+        val usd = f.transferForm(f.usd, fx.bank, "100")
+        val yen = f.transferForm(f.jpy, fx.bank, "1000")
 
         for (text in listOf("", "0", "30", "999999999")) {
             twd.setFee(text)
             assertNull(feeMessage(twd), "TWD '$text'")
+            yen.setFee(text)
+            assertNull(feeMessage(yen), "JPY '$text'")
         }
         for (text in listOf("", "0", "0.00", "1.5", "1.50", "0.01", "999999999", "999999999.00")) {
             usd.setFee(text)
@@ -266,11 +269,11 @@ class RecurringFormFeeTest {
 
     @Test
     fun theTextsOfTheFeeAreThoseOfTheRecordForm() {
-        assertEquals(RecordFeeTexts.INTEGER_INVALID, "手續費須為 0 或大於 0 的整數。")
-        assertEquals(RecordFeeTexts.DECIMAL_INVALID, "手續費須為 0 或大於 0 的數字，最多 2 位小數。")
-        assertEquals(RecordFeeTexts.TOO_LARGE, "手續費不可超過 999,999,999。")
-        assertEquals(RecordFeeTexts.FEE_LABEL, "手續費")
-        assertEquals(RecordFeeTexts.FEE_PLACEHOLDER, "選填手續費")
+        assertEquals("手續費須為 0 或大於 0 的整數。", RecordFeeTexts.INTEGER_INVALID)
+        assertEquals("手續費須為 0 或大於 0 的數字，最多 2 位小數。", RecordFeeTexts.DECIMAL_INVALID)
+        assertEquals("手續費不可超過 999,999,999。", RecordFeeTexts.TOO_LARGE)
+        assertEquals("手續費", RecordFeeTexts.FEE_LABEL)
+        assertEquals("選填手續費", RecordFeeTexts.FEE_PLACEHOLDER)
     }
 
     // ---- 欄位說明 類型: a type switch clears the fee ----
@@ -286,6 +289,7 @@ class RecurringFormFeeTest {
         assertEquals("", m.state.form.feeText)
         assertEquals("", m.state.form.rateText)
         assertNull(m.state.form.accountId)
+        assertNull(m.state.form.toAccountId)
         m.setType(TransactionType.TRANSFER)
         assertEquals("", m.view().feeText, "the fee does not come back")
         assertNull(feeMessage(m))
@@ -431,9 +435,9 @@ class RecurringFormFeeTest {
 
     @Test
     fun twoYenAccountsWithAFeeAskForTheRateToo() {
-        val yen = r.jpy
-        val yenSavings = fx.accounts.create("日圓二", AccountType.CURRENT, 0, currency = Currency.JPY, initialRate = r.rate("0.2"))
-        val m = r.transferForm(yen, yenSavings, "10000")
+        val yen = f.jpy
+        val yenSavings = fx.accounts.create("日圓二", AccountType.CURRENT, 0, currency = Currency.JPY, initialRate = f.rate("0.2"))
+        val m = f.transferForm(yen, yenSavings, "10000")
         assertFalse(m.view().showsRate)
 
         m.setFee("220")
@@ -455,7 +459,7 @@ class RecurringFormFeeTest {
 
     @Test
     fun aTransferBetweenATwdAccountAndAForeignAccountShowsTheRateAndTheAmountInWhateverTheFee() {
-        val m = r.transferForm(fx.bank, r.usd, "3200")
+        val m = f.transferForm(fx.bank, f.usd, "3200")
         assertTrue(m.view().showsRate)
         assertTrue(m.view().showsAmountIn)
 
@@ -471,10 +475,10 @@ class RecurringFormFeeTest {
         val m = usdPair()
         m.setFee("1.00")
 
-        r.fetch(m)
+        f.fetch(m)
 
-        assertEquals(1, r.fetchCalls.size)
-        assertEquals(Currency.USD, r.fetchCalls.single().first)
+        assertEquals(1, f.fetchCalls.size)
+        assertEquals(Currency.USD, f.fetchCalls.single().first)
         assertEquals("32.15", m.state.form.rateText)
         assertTrue(m.canSave)
     }
@@ -499,7 +503,7 @@ class RecurringFormFeeTest {
         m.setFee("1.00")
         m.setRate("31.8")
 
-        m.selectToAccount(r.jpy.id)
+        m.selectToAccount(f.jpy.id)
 
         assertEquals("", m.state.form.rateText)
         assertFalse(m.view().showsRate)
@@ -541,10 +545,10 @@ class RecurringFormFeeTest {
         val m = twdForm("10000")
         m.setFee("30")
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，已建立此週期紀錄規則。"), outcome)
-        val rule = r.storedRule()
+        val rule = f.storedRule()
         assertEquals(30L, rule.fee)
         assertEquals(10_000L, rule.amount)
         assertNull(rule.rate)
@@ -555,12 +559,12 @@ class RecurringFormFeeTest {
     @Test
     fun aSaveWithNoFeeStoresFee0AndAFeeOf0StoresFee0() {
         val none = twdForm()
-        r.save(none)
-        assertEquals(0L, r.storedRule().fee)
+        f.save(none)
+        assertEquals(0L, f.storedRule().fee)
 
         val zero = twdForm()
         zero.setFee("0")
-        r.save(zero)
+        f.save(zero)
         assertEquals(listOf(0L, 0L), fx.recurring.list().map { it.fee })
     }
 
@@ -570,13 +574,13 @@ class RecurringFormFeeTest {
         m.setFee("1.00")
         m.setRate("31.8")
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertIs<RecurringSaveOutcome.Saved>(outcome)
-        val rule = r.storedRule()
+        val rule = f.storedRule()
         assertEquals(100L, rule.fee)
         assertEquals(10_000L, rule.amount)
-        assertEquals(r.rate("31.8"), rule.rate)
+        assertEquals(f.rate("31.8"), rule.rate)
         assertNull(rule.amountIn)
     }
 
@@ -587,52 +591,52 @@ class RecurringFormFeeTest {
         m.setRate("31.8")
         m.setFee("")
 
-        r.save(m)
+        f.save(m)
 
-        val rule = r.storedRule()
+        val rule = f.storedRule()
         assertEquals(0L, rule.fee)
         assertNull(rule.rate)
     }
 
     @Test
     fun aSaveOfAnUsdSourceToTwdStoresTheFeeInCentsTheRateAndTheAmountIn() {
-        val m = r.transferForm(r.usd, fx.bank, "100")
+        val m = f.transferForm(f.usd, fx.bank, "100")
         m.setRate("32")
         m.setFee("1.50")
 
-        r.save(m)
+        f.save(m)
 
-        val rule = r.storedRule()
+        val rule = f.storedRule()
         assertEquals(150L, rule.fee)
-        assertEquals(r.rate("32"), rule.rate)
+        assertEquals(f.rate("32"), rule.rate)
         assertEquals(3_200L, rule.amountIn)
     }
 
     @Test
     fun aSaveOfATwdSourceToUsdStoresTheTwdFeeTheRateAndTheAmountIn() {
-        val m = r.transferForm(fx.bank, r.usd, "3200")
+        val m = f.transferForm(fx.bank, f.usd, "3200")
         m.setRate("32")
         m.setFee("30")
 
-        r.save(m)
+        f.save(m)
 
-        val rule = r.storedRule()
+        val rule = f.storedRule()
         assertEquals(30L, rule.fee)
-        assertEquals(r.rate("32"), rule.rate)
+        assertEquals(f.rate("32"), rule.rate)
         assertEquals(10_000L, rule.amountIn)
     }
 
     @Test
     fun aSaveOfAYenSourceStoresAWholeYenFee() {
-        val yenSavings = fx.accounts.create("日圓二", AccountType.CURRENT, 0, currency = Currency.JPY, initialRate = r.rate("0.2"))
-        val m = r.transferForm(r.jpy, yenSavings, "10000")
+        val yenSavings = fx.accounts.create("日圓二", AccountType.CURRENT, 0, currency = Currency.JPY, initialRate = f.rate("0.2"))
+        val m = f.transferForm(f.jpy, yenSavings, "10000")
         m.setFee("220")
         m.setRate("0.215")
 
-        r.save(m)
+        f.save(m)
 
-        assertEquals(220L, r.storedRule().fee)
-        assertEquals(r.rate("0.215"), r.storedRule().rate)
+        assertEquals(220L, f.storedRule().fee)
+        assertEquals(f.rate("0.215"), f.storedRule().rate)
     }
 
     @Test
@@ -641,7 +645,7 @@ class RecurringFormFeeTest {
         m.setFee("30")
         m.selectStartDate(fx.today)
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，已建立此週期紀錄規則，並產生 1 筆紀錄。"), outcome)
         assertEquals(listOf(30L), fx.records().map { it.fee })
@@ -653,9 +657,9 @@ class RecurringFormFeeTest {
         val m = usdPair("100")
         m.setFee("1.00")
         m.setRate("31.8")
-        fx.accounts.archive(r.usdSavings.id)
+        fx.accounts.archive(f.usdSavings.id)
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertEquals("儲存失敗，帳戶(美元儲蓄)已封存，請重新選擇。", (outcome as RecurringSaveOutcome.Stay).message)
         assertEquals("1.00", m.state.form.feeText)
@@ -670,7 +674,7 @@ class RecurringFormFeeTest {
         m.setFee("30")
         fx.accounts.archive(fx.cash.id)
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertIs<RecurringSaveOutcome.Stay>(outcome)
         assertEquals(emptyList(), fx.recurring.list())
@@ -680,14 +684,14 @@ class RecurringFormFeeTest {
     // ---- 編輯: the stored fee shows and saves ----
 
     private fun storedTwdRule(fee: Long = 30) = storedRuleOf(
-        RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, r.start, fee = fee),
+        RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, f.start, fee = fee),
     )
 
     @Test
     fun theEditFormOfARuleWithAFeeShowsTheFeeWithoutSeparators() {
         val rule = storedTwdRule(fee = 1_234)
 
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         assertEquals("1234", m.state.form.feeText)
         assertEquals("1234", m.view().feeText)
@@ -700,7 +704,7 @@ class RecurringFormFeeTest {
     fun theEditFormOfARuleWithoutAFeeShowsAnEmptyFee() {
         val rule = storedTwdRule(fee = 0)
 
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         assertEquals("", m.state.form.feeText)
         assertTrue(m.view().showsFee)
@@ -710,12 +714,12 @@ class RecurringFormFeeTest {
     fun theEditFormOfAnUsdPairWithAFeeShowsTheFeeWithTwoDecimalsAndTheRate() {
         val rule = storedRuleOf(
             RecurringRuleDraft(
-                TransactionType.TRANSFER, 10_000, r.usd.id, r.usdSavings.id, null, RecurringPeriod.MONTHLY, r.start,
-                rate = r.rate("31.8"), fee = 150,
+                TransactionType.TRANSFER, 10_000, f.usd.id, f.usdSavings.id, null, RecurringPeriod.MONTHLY, f.start,
+                rate = f.rate("31.8"), fee = 150,
             ),
         )
 
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         assertEquals("1.50", m.state.form.feeText)
         assertEquals("31.80", m.state.form.rateText, "a stored rate shows with at least two decimals")
@@ -728,10 +732,10 @@ class RecurringFormFeeTest {
     @Test
     fun theEditFormOfAnUsdPairWithoutAFeeShowsNoRateField() {
         val rule = storedRuleOf(
-            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, r.usd.id, r.usdSavings.id, null, RecurringPeriod.MONTHLY, r.start),
+            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, f.usd.id, f.usdSavings.id, null, RecurringPeriod.MONTHLY, f.start),
         )
 
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         assertFalse(m.view().showsRate)
         assertEquals("", m.state.form.feeText)
@@ -740,10 +744,10 @@ class RecurringFormFeeTest {
     @Test
     fun anEditFormThatIsNotChangedLeavesAtOnceAndAChangedFeeAsksBeforeLeaving() {
         val rule = storedTwdRule()
-        val unchanged = r.opened(rule.id)
+        val unchanged = f.opened(rule.id)
         assertEquals(FormCancelResult.Leave, unchanged.tapCancel())
 
-        val changed = r.opened(rule.id)
+        val changed = f.opened(rule.id)
         changed.setFee("40")
         assertEquals(FormCancelResult.ShowDiscardDialog, changed.tapCancel())
     }
@@ -754,72 +758,72 @@ class RecurringFormFeeTest {
             RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, fx.today, fee = 30),
         )
         assertEquals(listOf(30L), fx.records().map { it.fee })
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
         m.setFee("45")
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), outcome)
-        assertEquals(45L, r.storedRule().fee)
+        assertEquals(45L, f.storedRule().fee)
         assertEquals(listOf(30L), fx.records().map { it.fee })
     }
 
     @Test
     fun anEditThatEmptiesTheFeeStoresNoFee() {
         val rule = storedTwdRule(fee = 30)
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
         m.setFee("")
 
-        r.save(m)
+        f.save(m)
 
-        assertEquals(0L, r.storedRule().fee)
+        assertEquals(0L, f.storedRule().fee)
     }
 
     @Test
     fun anEditOfAnUsdPairThatEmptiesTheFeeHidesTheRateAndStoresNeitherTheFeeNorTheRate() {
         val rule = storedRuleOf(
             RecurringRuleDraft(
-                TransactionType.TRANSFER, 10_000, r.usd.id, r.usdSavings.id, null, RecurringPeriod.MONTHLY, r.start,
-                rate = r.rate("31.8"), fee = 150,
+                TransactionType.TRANSFER, 10_000, f.usd.id, f.usdSavings.id, null, RecurringPeriod.MONTHLY, f.start,
+                rate = f.rate("31.8"), fee = 150,
             ),
         )
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         m.setFee("")
         assertFalse(m.view().showsRate)
         assertEquals("", m.state.form.rateText)
-        r.save(m)
+        f.save(m)
 
-        assertEquals(0L, r.storedRule().fee)
-        assertNull(r.storedRule().rate)
+        assertEquals(0L, f.storedRule().fee)
+        assertNull(f.storedRule().rate)
     }
 
     @Test
     fun anEditThatAddsAFeeToAnUsdPairAsksForTheRateAndSavesItWithTheRate() {
         val rule = storedRuleOf(
-            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, r.usd.id, r.usdSavings.id, null, RecurringPeriod.MONTHLY, r.start),
+            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, f.usd.id, f.usdSavings.id, null, RecurringPeriod.MONTHLY, f.start),
         )
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         m.setFee("1.00")
         assertTrue(m.view().showsRate)
         assertFalse(m.canSave)
         m.setRate("31.8")
-        r.save(m)
+        f.save(m)
 
-        assertEquals(100L, r.storedRule().fee)
-        assertEquals(r.rate("31.8"), r.storedRule().rate)
+        assertEquals(100L, f.storedRule().fee)
+        assertEquals(f.rate("31.8"), f.storedRule().rate)
     }
 
     @Test
     fun theFeeOfAnEditedRuleIsCheckedAgainstTheCurrencyOfItsStoredSourceAccount() {
         val rule = storedTwdRule()
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
 
         m.setFee("1.5")
 
         assertEquals("手續費須為 0 或大於 0 的整數。", feeMessage(m))
-        m.selectAccount(r.usd.id)
+        m.selectAccount(f.usd.id)
         assertNull(feeMessage(m))
     }
 
@@ -828,11 +832,11 @@ class RecurringFormFeeTest {
         val rule = storedRuleOf(
             RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, CalendarDate(2027, 3, 1), fee = 30),
         )
-        val m = r.opened(rule.id)
+        val m = f.opened(rule.id)
         m.setFee("55")
         m.selectStartDate(fx.today)
 
-        val outcome = r.save(m)
+        val outcome = f.save(m)
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新，並產生 1 筆紀錄。"), outcome)
         assertEquals(listOf(55L), fx.records().map { it.fee })
