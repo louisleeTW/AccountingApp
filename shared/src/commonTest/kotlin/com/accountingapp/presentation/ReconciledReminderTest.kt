@@ -683,6 +683,115 @@ class ReconciledReminderTest {
         assertEquals(DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。"), deleteAnyway(m))
     }
 
+    private fun openedWithStores(stores: StoreService, editId: String): RecordFormModel {
+        val m = RecordFormModel(
+            world.transactions, world.accounts, world.categories, world.balances, { world.today }, editId,
+            stores = stores, cards = world.cards, reconciliation = world.reconciliation,
+        )
+        m.open()
+        assertNull(m.finishRecordRead(m.readRecord()))
+        m.finishOptionsRead(m.readOptions())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+        return m
+    }
+
+    @Test
+    fun aCategoryDisabledSinceTheChoiceIsReportedBeforeTheMinimumBalanceDialog() {
+        val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        val record = world.expense(low, 500, day(2026, 10, 10))
+        world.reconcile(low, october)
+        val transport = world.categories.add(CategoryType.EXPENSE, "交通")
+        val m = opened(record.id)
+        m.selectCategory(transport.id)
+        m.setAmount("2600")
+        world.categories.disable(transport.id)
+
+        val outcome = save(m)
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertEquals(500, stored(record)?.amount)
+    }
+
+    @Test
+    fun aStoreDisabledSinceTheChoiceIsReportedBeforeTheMinimumBalanceDialog() {
+        val stores = StoreService(world.storeRepo, world.transactionRepo)
+        val shop = stores.add(StoreDraft("全聯"))
+        val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        val record = world.expense(low, 500, day(2026, 10, 10))
+        world.reconcile(low, october)
+        val m = openedWithStores(stores, record.id)
+        assertNotNull(m.openStorePicker()).tapStore(shop.id)
+        m.setAmount("2600")
+        stores.disable(shop.id)
+
+        val outcome = save(m)
+
+        assertEquals(SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store)), outcome)
+        assertEquals(500, stored(record)?.amount)
+    }
+
+    @Test
+    fun aRecordWithADisabledOwnCategoryThatIsGoneAfterTheReminderIsReportedAsGoneWhenTheUserConfirms() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val m = opened(record.id)
+        world.categories.disable(world.food.id)
+        m.setAmount("600")
+        assertEquals(listOf("活存：2026/10"), lines(save(m)))
+        world.transactionRepo.delete(record.id)
+
+        assertEquals(SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。"), saveAnywayReconciled(m))
+    }
+
+    @Test
+    fun aCategoryDisabledAfterTheReminderOfASaveIsReportedByTheSaveRowsWhenTheUserConfirms() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val transport = world.categories.add(CategoryType.EXPENSE, "交通")
+        val m = opened(record.id)
+        m.selectCategory(transport.id)
+        assertEquals(listOf("活存：2026/10"), lines(save(m)))
+        world.categories.disable(transport.id)
+
+        val outcome = saveAnywayReconciled(m)
+
+        assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertEquals(world.food.id, stored(record)?.categoryId)
+    }
+
+    @Test
+    fun aCardArchivedAfterTheReminderOfASaveIsReportedByTheSaveRowsWhenTheUserConfirms() {
+        val card = world.card(bank, "卡A")
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val m = opened(record.id)
+        m.selectPaymentMethod(card.id)
+        assertTrue(lines(save(m)).contains("活存：2026/10"))
+        world.archive(card)
+
+        val outcome = saveAnywayReconciled(m)
+
+        assertEquals(SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage("卡A"), setOf(FormField.Card)), outcome)
+        assertNull(stored(record)?.cardId)
+    }
+
+    @Test
+    fun aStoreDisabledAfterTheReminderOfASaveIsReportedByTheSaveRowsWhenTheUserConfirms() {
+        val stores = StoreService(world.storeRepo, world.transactionRepo)
+        val shop = stores.add(StoreDraft("全聯"))
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val m = openedWithStores(stores, record.id)
+        assertNotNull(m.openStorePicker()).tapStore(shop.id)
+        assertEquals(listOf("活存：2026/10"), lines(save(m)))
+        stores.disable(shop.id)
+
+        val outcome = saveAnywayReconciled(m)
+
+        assertEquals(SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store)), outcome)
+        assertNull(stored(record)?.storeId)
+    }
+
     // ---- 已對帳月份提醒 Dialog 情境 (儲存) ----
 
     @Test
