@@ -35,8 +35,13 @@ object AccountFormLabels {
     const val InitialPoints = "初始點數 *"
 }
 
-/** The text that stands in an empty points field (the field table of 帳戶管理-新增編輯.md). */
+/** The text that stands in an empty field of the account form (the field table of 帳戶管理-新增編輯.md). */
 object AccountFormPlaceholders {
+    const val Name = "請輸入帳戶名稱"
+    const val Balance = "請輸入初始餘額"
+    const val InitialRate = "請輸入初始匯率"
+    const val InterestRate = "請輸入年利率"
+    const val MinimumBalance = "請輸入存款下限"
     const val PointsUnit = "請輸入點數單位"
     const val InitialPoints = "請輸入初始點數"
 }

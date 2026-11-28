@@ -5,6 +5,9 @@ import com.accountingapp.domain.money.Currency
 /** The hint under the interest rate field of a fixed deposit (frame 117:2). A validation message replaces it. */
 const val INTEREST_RATE_HINT = "單位 %，至多兩位小數"
 
+/** The hint under the minimum balance field. A validation message replaces it. */
+const val MINIMUM_BALANCE_HINT = "選填，空白表示不設下限"
+
 /** The hint under the initial rate field of a foreign currency (frame 71:2); null for TWD, which has no such field. */
 fun initialRateHint(currency: Currency): String? =
     if (currency.isForeign) "單位 TWD：1 ${currency.name} = 輸入值 TWD，至多六位小數" else null

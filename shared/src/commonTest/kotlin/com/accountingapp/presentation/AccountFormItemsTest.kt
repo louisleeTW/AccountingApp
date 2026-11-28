@@ -4,17 +4,18 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.money.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 /**
  * Which fields the account form draws, in order (帳戶管理-新增編輯.md, heading 欄位說明; frames `stage-4 新增帳戶 點數` 213:2,
  * `stage-4 編輯帳戶 點數` 213:394), and the placeholder texts of the two points fields.
  */
 class AccountFormItemsTest {
-    private val current = AddAccountForm()
+    private val blankForm = AddAccountForm()
 
     @Test
     fun theTypePointsShowsOnlyNameTypeUnitAndInitialPoints() {
-        val form = current.copy(type = AccountType.POINTS)
+        val form = blankForm.copy(type = AccountType.POINTS)
 
         assertEquals(
             listOf(AccountFormItem.Name, AccountFormItem.Type, AccountFormItem.PointsUnit, AccountFormItem.InitialPoints),
@@ -43,7 +44,7 @@ class AccountFormItemsTest {
                 AccountFormItem.Balance,
                 AccountFormItem.MinimumBalance,
             ),
-            current.visibleItems,
+            blankForm.visibleItems,
         )
     }
 
@@ -68,7 +69,7 @@ class AccountFormItemsTest {
 
     @Test
     fun aCashAccountShowsNoMaturityDateAndNoInterestRate() {
-        val form = current.copy(type = AccountType.CASH)
+        val form = blankForm.copy(type = AccountType.CASH)
 
         assertEquals(
             listOf(
@@ -84,12 +85,12 @@ class AccountFormItemsTest {
 
     @Test
     fun switchingFromPointsToAnotherTypeHidesTheUnitAndTheInitialPointsAgain() {
-        val points = current.copy(type = AccountType.POINTS, pointsUnit = "哩", initialPointsText = "12500")
+        val points = blankForm.copy(type = AccountType.POINTS, pointsUnit = "哩", initialPointsText = "12500")
 
         val back = points.copy(type = AccountType.CASH)
 
-        assertEquals(false, AccountFormItem.PointsUnit in back.visibleItems)
-        assertEquals(false, AccountFormItem.InitialPoints in back.visibleItems)
+        assertFalse(AccountFormItem.PointsUnit in back.visibleItems)
+        assertFalse(AccountFormItem.InitialPoints in back.visibleItems)
     }
 
     @Test
@@ -99,12 +100,22 @@ class AccountFormItemsTest {
     }
 
     @Test
+    fun thePlaceholdersAndTheHintOfTheOtherFieldsAreTheTextsOfTheFrames() {
+        assertEquals("請輸入帳戶名稱", AccountFormPlaceholders.Name)
+        assertEquals("請輸入初始餘額", AccountFormPlaceholders.Balance)
+        assertEquals("請輸入初始匯率", AccountFormPlaceholders.InitialRate)
+        assertEquals("請輸入年利率", AccountFormPlaceholders.InterestRate)
+        assertEquals("請輸入存款下限", AccountFormPlaceholders.MinimumBalance)
+        assertEquals("選填，空白表示不設下限", MINIMUM_BALANCE_HINT)
+    }
+
+    @Test
     fun theFormOpensWithAnEmptyUnitAndTheInitialPointsZero() {
-        val form = current.copy(type = AccountType.POINTS)
+        val form = blankForm.copy(type = AccountType.POINTS)
 
         assertEquals("", form.pointsUnit)
         assertEquals("0", form.initialPointsText)
-        assertEquals(false, form.copy(name = "航空哩程").validate().canSave)
+        assertFalse(form.copy(name = "航空哩程").validate().canSave)
     }
 
     @Test

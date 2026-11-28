@@ -83,6 +83,7 @@ import com.accountingapp.presentation.accountSaveButtonLook
 import com.accountingapp.presentation.FormCancelResult
 import com.accountingapp.presentation.AccountFormLabels
 import com.accountingapp.presentation.INTEREST_RATE_HINT
+import com.accountingapp.presentation.MINIMUM_BALANCE_HINT
 import com.accountingapp.presentation.accountCurrencyDisabledTitle
 import com.accountingapp.presentation.accountCurrencyEnabled
 import com.accountingapp.presentation.accountCurrencyOptions
@@ -528,13 +529,13 @@ internal fun accountFieldText(
 ): AccountFieldText {
     val label = accountFormItemLabel(item)
     return when (item) {
-        AccountFormItem.Name -> AccountFieldText(label, "請輸入帳戶名稱", validation.nameError?.message ?: nameError)
-        AccountFormItem.Balance -> AccountFieldText(label, "請輸入初始餘額", validation.balanceError?.message)
+        AccountFormItem.Name -> AccountFieldText(label, AccountFormPlaceholders.Name, validation.nameError?.message ?: nameError)
+        AccountFormItem.Balance -> AccountFieldText(label, AccountFormPlaceholders.Balance, validation.balanceError?.message)
         AccountFormItem.InitialRate ->
-            AccountFieldText(label, "請輸入初始匯率", validation.initialRateError?.message, initialRateHint(form.currency))
-        AccountFormItem.InterestRate -> AccountFieldText(label, "請輸入年利率", validation.interestRateError?.message, INTEREST_RATE_HINT)
+            AccountFieldText(label, AccountFormPlaceholders.InitialRate, validation.initialRateError?.message, initialRateHint(form.currency))
+        AccountFormItem.InterestRate -> AccountFieldText(label, AccountFormPlaceholders.InterestRate, validation.interestRateError?.message, INTEREST_RATE_HINT)
         AccountFormItem.MinimumBalance ->
-            AccountFieldText(label, "請輸入存款下限", validation.minimumBalanceError?.message, "選填，空白表示不設下限")
+            AccountFieldText(label, AccountFormPlaceholders.MinimumBalance, validation.minimumBalanceError?.message, MINIMUM_BALANCE_HINT)
         AccountFormItem.PointsUnit ->
             AccountFieldText(label, AccountFormPlaceholders.PointsUnit, validation.pointsUnitError?.message)
         AccountFormItem.InitialPoints ->
@@ -555,10 +556,10 @@ private fun AccountFormField(
 ) {
     val text = accountFieldText(item, f, validation, nameError)
     @Composable
-    fun textField(value: String, onValue: (String) -> Unit) =
+    fun AccountTextField(value: String, onValue: (String) -> Unit) =
         FormTextField(value, onValue, text.label, text.placeholder, text.error, helper = text.helper)
     when (item) {
-        AccountFormItem.Name -> textField(f.name) { onForm(f.copy(name = it)) }
+        AccountFormItem.Name -> AccountTextField(f.name) { onForm(f.copy(name = it)) }
         AccountFormItem.Type -> AccountTypeOptions(f.type, isEdit = !isAdd) { onForm(f.copy(type = it)) }
         // Frames 71:2, 71:57, 71:323: the currency sits between the type and the balance; disabled on edit.
         AccountFormItem.Currency -> FormDropdownField(
@@ -569,15 +570,15 @@ private fun AccountFormField(
             onPick = { onForm(f.withCurrency(it)) },
             disabledTitle = accountCurrencyDisabledTitle(isEdit = !isAdd),
         )
-        AccountFormItem.Balance -> textField(f.balanceText) { onForm(f.copy(balanceText = it)) }
-        AccountFormItem.InitialRate -> textField(f.initialRateText) { onForm(f.copy(initialRateText = it)) }
+        AccountFormItem.Balance -> AccountTextField(f.balanceText) { onForm(f.copy(balanceText = it)) }
+        AccountFormItem.InitialRate -> AccountTextField(f.initialRateText) { onForm(f.copy(initialRateText = it)) }
         AccountFormItem.MaturityDate ->
             DateField(text.label, f.maturityDate, { onForm(f.copy(maturityDate = it)) }, clearable = true, showIcon = true)
-        AccountFormItem.InterestRate -> textField(f.interestRateText) { onForm(f.copy(interestRateText = it)) }
-        AccountFormItem.MinimumBalance -> textField(f.minimumBalanceText) { onForm(f.copy(minimumBalanceText = it)) }
+        AccountFormItem.InterestRate -> AccountTextField(f.interestRateText) { onForm(f.copy(interestRateText = it)) }
+        AccountFormItem.MinimumBalance -> AccountTextField(f.minimumBalanceText) { onForm(f.copy(minimumBalanceText = it)) }
         // Frames 213:2, 213:98, 213:196, 213:296, 213:394: the two points fields follow the type row.
-        AccountFormItem.PointsUnit -> textField(f.pointsUnit) { onForm(f.copy(pointsUnit = it)) }
-        AccountFormItem.InitialPoints -> textField(f.initialPointsText) { onForm(f.copy(initialPointsText = it)) }
+        AccountFormItem.PointsUnit -> AccountTextField(f.pointsUnit) { onForm(f.copy(pointsUnit = it)) }
+        AccountFormItem.InitialPoints -> AccountTextField(f.initialPointsText) { onForm(f.copy(initialPointsText = it)) }
     }
 }
 
