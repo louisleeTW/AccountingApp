@@ -605,6 +605,23 @@ class ReconciliationPageModelTest {
         assertNull(w.enter().emptyText)
     }
 
+    @Test
+    fun withNoObjectTheMonthSwitcherStillWorksAndTheEmptyTextStaysWithNoMessage() {
+        val w = ReconciliationPageWorld()
+        w.world.points("紅利")
+        w.enter()
+
+        w.page.tapPreviousMonth()
+        val state = w.page.load()
+
+        assertEquals(month(2026, 9), state.month)
+        assertEquals("2026/09", state.monthText)
+        assertEquals(emptyList(), state.rows)
+        assertEquals("尚無可對帳的帳戶或信用卡", state.emptyText)
+        assertFalse(state.loading)
+        assertNull(state.message)
+    }
+
     // ================= the warning style and the large difference =================
 
     @Test
@@ -855,6 +872,25 @@ class ReconciliationPageModelTest {
         assertEquals(3, rowCountOfTheFirstVisit)
         assertEquals(emptyList(), state.rows)
         assertEquals(QUERY_FAILED_TEXT, state.message?.text)
+    }
+
+    @Test
+    fun thePageOpenedAgainAfterAFailedFirstLoadShowsTheDefaultMonthWithItsRowsAndNoMessage() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.entries.readFailure = IllegalStateException("read failed")
+        w.enter()
+        w.entries.readFailure = null
+        w.page.tapBack()
+
+        val state = w.enter()
+
+        assertEquals(month(2026, 10), state.month)
+        assertEquals("2026/10", state.monthText)
+        assertEquals(listOf("活存", "國泰卡", "玉山卡"), w.names())
+        assertNull(state.emptyText)
+        assertFalse(state.loading)
+        assertNull(state.message)
     }
 
     @Test
@@ -1409,6 +1445,80 @@ class ReconciliationPageModelTest {
 
         assertEquals("USD 1,234.56（比對日 2026/10/31）", w.state.inputDialog?.bookLine)
         assertEquals("美元活存帳戶（2026/10）", w.state.inputDialog?.objectLine)
+    }
+
+    @Test
+    fun theUnitOfTheFieldOfATwdAccountIsTwd() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        w.page.tapEdit(w.row("活存").key)
+
+        assertEquals(Currency.TWD, w.state.inputDialog?.currency)
+    }
+
+    @Test
+    fun theUnitOfTheFieldOfACardWithAClosingDayIsTwd() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        w.page.tapEdit(w.row("玉山卡").key)
+
+        assertEquals(Currency.TWD, w.state.inputDialog?.currency)
+    }
+
+    @Test
+    fun theUnitOfTheFieldOfACardWithoutAClosingDayIsTwd() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        w.page.tapEdit(w.row("國泰卡").key)
+
+        assertEquals(Currency.TWD, w.state.inputDialog?.currency)
+    }
+
+    @Test
+    fun theUnitOfTheFieldOfAUsdAccountIsUsd() {
+        val w = ReconciliationPageWorld()
+        w.world.usd("美元A", 47_500)
+        w.enter()
+
+        w.page.tapEdit(w.row("美元A").key)
+
+        assertEquals(Currency.USD, w.state.inputDialog?.currency)
+    }
+
+    @Test
+    fun theInputDialogOfACardWithoutAClosingDayNamesTheObjectAndTheBookAmountWithTheLastDayOfTheMonth() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        w.page.tapEdit(w.row("國泰卡").key)
+
+        val dialog = assertNotNull(w.state.inputDialog)
+        assertEquals("國泰卡（2026/10）", dialog.objectLine)
+        assertEquals("NT$ 1,300（比對日 2026/10/31）", dialog.bookLine)
+    }
+
+    @Test
+    fun theSavedActualAmountOfAUsdAccountStartsTheFieldWithItsTrailingZeroAndSaveIsEnabled() {
+        val w = ReconciliationPageWorld()
+        val usd = w.world.usd("美元A", 47_500)
+        w.world.saveActual(usd, w.october, 47_750)
+        w.enter()
+
+        w.page.tapEdit(w.row("美元A").key)
+
+        val dialog = assertNotNull(w.state.inputDialog)
+        assertEquals("美元A（2026/10）", dialog.objectLine)
+        assertEquals("USD 475.00（比對日 2026/10/31）", dialog.bookLine)
+        assertEquals("月底實際餘額", dialog.fieldLabel)
+        assertEquals("477.50", dialog.amountText)
+        assertTrue(dialog.canSave)
     }
 
     private fun ReconciliationPageWorld.dialogWith(name: String, text: String): ReconciliationInputDialog {
@@ -2500,6 +2610,45 @@ class ReconciliationPageModelTest {
     }
 
     @Test
+    fun aCancelOnALaterDayKeepsTheReconcileDateOfTheReconcileDayAndTheAmountsOfTheMonth() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        w.cancelDialogOf("活存")
+        w.world.today = day(2026, 11, 20)
+
+        w.page.beginUndo()
+        w.page.undo()
+
+        assertEquals("未對帳", w.row("活存").statusText)
+        assertEquals("2026/11/05", w.row("活存").reconcileDateText)
+        assertEquals("NT$ 11,700", w.row("活存").bookAmountText)
+        assertEquals("NT$ 11,700", w.row("活存").actualAmountText)
+        assertEquals("NT$ 0", w.row("活存").differenceText)
+    }
+
+    @Test
+    fun aCancelOfACardOnALaterDayKeepsTheActualAmountTheDifferenceAndTheReconcileDate() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.cathay, w.october, 1_300)
+        w.enter()
+        w.cancelDialogOf("國泰卡")
+        w.world.today = day(2026, 11, 20)
+
+        w.page.beginUndo()
+        w.page.undo()
+
+        assertEquals("取消成功，此對象(國泰卡)已改為未對帳。", w.state.message?.text)
+        assertEquals("未對帳", w.row("國泰卡").statusText)
+        assertEquals("NT$ 1,300", w.row("國泰卡").actualAmountText)
+        assertEquals("NT$ 0", w.row("國泰卡").differenceText)
+        assertEquals("2026/11/05", w.row("國泰卡").reconcileDateText)
+        assertEquals(listOf(ReconciliationAction.EDIT), w.row("國泰卡").actions)
+    }
+
+    @Test
     fun anArchivedObjectAtTheConfirmOfTheCancelClosesTheDialogReloadsAndShowsTheArchivedError() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
@@ -2710,6 +2859,103 @@ class ReconciliationPageModelTest {
         w.page.beginUndo()
 
         assertFailsWith<CancellationException> { w.page.undo() }
+    }
+
+    // ================= the month that is shown stays after an action (an earlier month) =================
+
+    /**
+     * 活存 holds 10,000 at the start, an income of 1,000 in 2026/09, and an expense of 100 in 2026/08: the book amount is 9,900 on
+     * 2026/08/31 and 10,900 on 2026/10/31, so the rows of the two months differ.
+     */
+    private fun ReconciliationPageWorld.bankWithAnAugust(): Account {
+        val bank = world.current("活存", 10_000)
+        world.expense(bank, 100, day(2026, 8, 10))
+        world.income(bank, 1_000, day(2026, 9, 20))
+        return bank
+    }
+
+    /** The user enters the page (2026/10) and goes back two months to 2026/08. */
+    private fun ReconciliationPageWorld.enterAugust() {
+        enter()
+        repeat(2) {
+            page.tapPreviousMonth()
+            page.load()
+        }
+    }
+
+    @Test
+    fun theAdjustmentInAnEarlierMonthReloadsThatMonthAndDatesTheRecordOnItsLastDay() {
+        val w = ReconciliationPageWorld()
+        val bank = w.bankWithAnAugust()
+        w.world.saveActual(bank, month(2026, 8), 9_800)
+        w.enterAugust()
+        w.adjustmentDialogOf("活存")
+
+        w.page.beginAdjust()
+        w.page.adjust()
+
+        assertEquals(month(2026, 8), w.state.month)
+        assertEquals("2026/08", w.state.monthText)
+        assertEquals("NT$ 9,800", w.row("活存").bookAmountText)
+        assertEquals("NT$ 0", w.row("活存").differenceText)
+        assertEquals("已對帳", w.row("活存").statusText)
+        val record = w.world.adjustmentRecords().single()
+        assertEquals(TransactionType.EXPENSE, record.type)
+        assertEquals(100L, record.amount)
+        assertEquals(day(2026, 8, 31), record.date)
+    }
+
+    @Test
+    fun theCancelInAnEarlierMonthReloadsThatMonthAndKeepsItShown() {
+        val w = ReconciliationPageWorld()
+        val bank = w.bankWithAnAugust()
+        w.world.saveActual(bank, month(2026, 8), 9_900)
+        w.enterAugust()
+        w.cancelDialogOf("活存")
+
+        w.page.beginUndo()
+        w.page.undo()
+
+        assertEquals(month(2026, 8), w.state.month)
+        assertEquals("2026/08", w.state.monthText)
+        assertEquals("取消成功，此對象(活存)已改為未對帳。", w.state.message?.text)
+        assertEquals("NT$ 9,900", w.row("活存").bookAmountText)
+        assertEquals("未對帳", w.row("活存").statusText)
+        assertEquals(ReconciliationStatus.UNRECONCILED, w.world.status(bank, month(2026, 8)))
+    }
+
+    @Test
+    fun theSaveInAnEarlierMonthReloadsThatMonthAndKeepsItShown() {
+        val w = ReconciliationPageWorld()
+        w.bankWithAnAugust()
+        w.enterAugust()
+        w.dialogWith("活存", "9,900")
+
+        w.page.beginSave()
+        w.page.save()
+
+        assertEquals(month(2026, 8), w.state.month)
+        assertEquals("2026/08", w.state.monthText)
+        assertEquals("對帳成功，此對象(活存)已對帳。", w.state.message?.text)
+        assertEquals("NT$ 9,900", w.row("活存").bookAmountText)
+        assertEquals("已對帳", w.row("活存").statusText)
+    }
+
+    @Test
+    fun aRefusalInAnEarlierMonthReloadsThatMonthAndKeepsItShown() {
+        val w = ReconciliationPageWorld()
+        val bank = w.bankWithAnAugust()
+        val yushan = w.world.card(bank, "玉山卡", closingDay = 15)
+        w.enterAugust()
+        w.world.archive(yushan)
+
+        w.page.tapEdit(w.row("玉山卡").key)
+
+        assertEquals(month(2026, 8), w.state.month)
+        assertEquals("2026/08", w.state.monthText)
+        assertEquals("輸入失敗，此對象(玉山卡)已封存。", w.state.message?.text)
+        assertEquals(listOf("活存"), w.names())
+        assertEquals("NT$ 9,900", w.row("活存").bookAmountText)
     }
 
     // ================= the messages =================

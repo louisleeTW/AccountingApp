@@ -108,6 +108,19 @@ class ReconciliationStatusTest {
     }
 
     @Test
+    fun aCancelOnALaterDayKeepsTheDateOfTheReconcileDayAndStampsNothing() {
+        world.saveActual(bank, october, 10_000)
+        world.today = day(2026, 11, 20)
+
+        world.cancel(world.target(bank), october)
+
+        val row = world.rowOf(bank, october)
+        assertEquals(ReconciliationStatus.UNRECONCILED, row.status)
+        assertEquals(10_000L, row.actualAmount)
+        assertEquals(day(2026, 11, 5), row.reconcileDate)
+    }
+
+    @Test
     fun aCancelOfAMonthThatIsNotReconciledIsRefused() {
         world.saveActual(bank, october, 9_000)
 
