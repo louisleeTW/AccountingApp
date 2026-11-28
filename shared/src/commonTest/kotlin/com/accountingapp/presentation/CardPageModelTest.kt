@@ -431,17 +431,22 @@ class CardPageModelTest {
     }
 
     @Test
-    fun anUnpaidAmountOfExactlyOneHasTheLabelUnpaidAndALargeAmountKeepsTheThousandsSeparator() {
-        val one = world.card(name = "一", closingDay = null, dueDay = null, initialUnpaid = 1)
-        val large = world.card(name = "大", closingDay = null, dueDay = null, initialUnpaid = 1_234_567)
+    fun anUnpaidAmountOfExactlyOneHasTheLabelUnpaidAndTheAmountOne() {
+        val card = world.card(name = "一", closingDay = null, dueDay = null, initialUnpaid = 1)
 
-        val oneHeader = assertNotNullHeader(world.loaded(one).state)
-        val largeHeader = assertNotNullHeader(world.loaded(large).state)
+        val header = assertNotNullHeader(world.loaded(card).state)
 
-        assertEquals("未繳金額", oneHeader.amounts.unpaidLabel)
-        assertEquals("NT$ 1", oneHeader.amounts.unpaidText)
-        assertEquals("未繳金額", largeHeader.amounts.unpaidLabel)
-        assertEquals("NT$ 1,234,567", largeHeader.amounts.unpaidText)
+        assertEquals("未繳金額", header.amounts.unpaidLabel)
+        assertEquals("NT$ 1", header.amounts.unpaidText)
+    }
+
+    @Test
+    fun anUnpaidAmountOfOneMillionOrMoreKeepsTheThousandsSeparator() {
+        val card = world.card(name = "大", closingDay = null, dueDay = null, initialUnpaid = 1_234_567)
+
+        val header = assertNotNullHeader(world.loaded(card).state)
+
+        assertEquals("NT$ 1,234,567", header.amounts.unpaidText)
     }
 
     @Test

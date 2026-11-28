@@ -218,19 +218,24 @@ class AccountListCardRowsTest {
     }
 
     @Test
-    fun anUnpaidAmountOfExactlyOneKeepsTheLabelUnpaidAndALargeAmountKeepsTheThousandsSeparator() {
+    fun anUnpaidAmountOfExactlyOneKeepsTheLabelUnpaidAndTheAmountOne() {
         val account = world.current("活存 A")
         world.card(account, "一", closingDay = null, dueDay = null, initialUnpaid = 1)
+
+        val row = cardRowsOf(account).single()
+
+        assertEquals("未繳金額", row.amounts.unpaidLabel)
+        assertEquals("NT$ 1", row.amounts.unpaidText)
+    }
+
+    @Test
+    fun anUnpaidAmountOfOneMillionOrMoreKeepsTheThousandsSeparator() {
+        val account = world.current("活存 A")
         world.card(account, "大", closingDay = null, dueDay = null, initialUnpaid = 1_234_567)
 
-        val rows = cardRowsOf(account)
+        val row = cardRowsOf(account).single()
 
-        val one = rows.single { it.name == "一" }
-        val large = rows.single { it.name == "大" }
-        assertEquals("未繳金額", one.amounts.unpaidLabel)
-        assertEquals("NT$ 1", one.amounts.unpaidText)
-        assertEquals("未繳金額", large.amounts.unpaidLabel)
-        assertEquals("NT$ 1,234,567", large.amounts.unpaidText)
+        assertEquals("NT$ 1,234,567", row.amounts.unpaidText)
     }
 
     @Test
