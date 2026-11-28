@@ -1,6 +1,7 @@
 package com.accountingapp.app
 
 import android.app.Application
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -78,9 +79,39 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         settle()
     }
 
-    /** Waits until a text [text] is on the screen (a page reads its data off the main thread). */
+    /**
+     * Waits until a text [text] is on the screen (a page reads its data off the main thread). A tap can land while a field still
+     * reads its options or a sheet still moves, and then it opens nothing: when the text does not come, the last tap is made again.
+     */
     protected fun waitFor(text: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        val shows = { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        repeat(TAP_RETRIES) {
+            if (comesWithin(RETRY_MS, shows)) return
+            lastTap?.invoke()
+        }
+        waitUntil("the text [$text] is on the screen", shows)
+    }
+
+    /** The last tap of the test, kept for [waitFor]; a step that is not a tap clears it. */
+    private var lastTap: (() -> Unit)? = null
+
+    /** True when [condition] holds within [millis]. */
+    private fun comesWithin(millis: Long, condition: () -> Boolean): Boolean =
+        try {
+            compose.waitUntil(millis, condition)
+            true
+        } catch (e: ComposeTimeoutException) {
+            false
+        }
+
+    /** Waits until [condition] holds; a wait that ends without it fails with the texts and the controls of the screen. */
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        try {
+            compose.waitUntil(WAIT_MS, condition)
+        } catch (e: ComposeTimeoutException) {
+            val screen = audit()
+            throw AssertionError("On $phone, after $WAIT_MS ms not true: $what. Texts: ${screen.texts.map { it.text }}. Controls: ${screen.controls.map { it.label }}", e)
+        }
     }
 
     /** Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen. */
@@ -92,7 +123,7 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
 
     /** Waits until no text [text] is on the screen. */
     protected fun waitUntilGone(text: String) {
-        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        waitUntil("no text [$text] is on the screen") { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     }
 
     /** Taps the control with the text or the description [label]; [index] chooses one when the screen has more than one. */
@@ -106,10 +137,14 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         }
         val count = nodes.fetchSemanticsNodes().size
         if (count <= index) error("No control [$label] number $index on the screen. Controls: ${audit().controls.map { it.label }}")
-        // A part of a form that is below the window comes into it first (a list has no such part: it draws only what shows).
-        runCatching { nodes[index].performScrollTo() }
-        nodes[index].performClick()
-        compose.waitForIdle()
+        val click = {
+            // A part of a form that is below the window comes into it first (a list has no such part: it draws only what shows).
+            runCatching { nodes[index].performScrollTo() }
+            nodes[index].performClick()
+            compose.waitForIdle()
+        }
+        lastTap = click
+        click()
     }
 
     /** Taps the last control with the text [label]: the one of the top window (a sheet or a menu above the page). */
@@ -117,16 +152,28 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         val matcher: SemanticsMatcher = hasClickAction() and hasText(label)
         val count = compose.onAllNodes(matcher).fetchSemanticsNodes().size
         if (count == 0) error("No control [$label] on the screen. Controls: ${audit().controls.map { it.label }}")
-        compose.onAllNodes(matcher)[count - 1].performClick()
-        compose.waitForIdle()
+        val click = {
+            compose.onAllNodes(matcher).onLast().performClick()
+            compose.waitForIdle()
+        }
+        lastTap = click
+        click()
     }
 
     /** Opens the options of the field [field] and picks [option]. */
     protected fun pick(field: String, option: String) {
         tap(field)
         settle()
+        // The options are a second control with this text; the tap on the field is made again when they do not come.
+        val options = { compose.onAllNodes(hasClickAction() and hasText(option)).fetchSemanticsNodes().isNotEmpty() }
+        repeat(TAP_RETRIES) {
+            if (comesWithin(RETRY_MS, options)) return@repeat
+            lastTap?.invoke()
+            settle()
+        }
         tapTop(option)
         settle()
+        lastTap = null
     }
 
     /** Types [text] in the text field with the label [label]. */
@@ -136,12 +183,17 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         runCatching { field[index].performScrollTo() }
         field[index].performTextReplacement(text)
         compose.waitForIdle()
+        lastTap = null
     }
 
     /** Goes to a page of the bottom bar. */
     protected fun tab(label: String) {
-        compose.onAllNodes(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))[0].performClick()
-        compose.waitForIdle()
+        val click = {
+            compose.onAllNodes(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))[0].performClick()
+            compose.waitForIdle()
+        }
+        lastTap = click
+        click()
     }
 
     /** Reads the screen. */
@@ -204,6 +256,10 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
 
     companion object {
         private const val WAIT_MS = 10_000L
+
+        /** How long [waitFor] waits before it makes the last tap again, and how many times it does so. */
+        private const val RETRY_MS = 2_000L
+        private const val TAP_RETRIES = 3
         private const val MAX_SCROLL_STEPS = 30
 
         /** A scroll step is a part of the height of the scroll area, so every part shows whole in one of the positions. */

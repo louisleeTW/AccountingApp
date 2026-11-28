@@ -1,5 +1,7 @@
 package com.accountingapp.app
 
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.presentation.currencyOptionLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -9,6 +11,9 @@ import kotlin.test.assertEquals
  */
 class AccountFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     private val tight = setOf("新增帳戶", "編輯帳戶", "返回", "類型 *", "活存", "定存", "隨身現金", "取消", "儲存")
+
+    /** The longest label of a currency option: the code and the Chinese name of the currency. */
+    private val longestCurrency = currencyOptionLabel(Currency.SGD)
 
     /** A message under a field (an error or a hint) may take more than one line. */
     private val messages = setOf("*。", "單位 *", "選填*")
@@ -43,14 +48,15 @@ class AccountFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     fun theFormOfAForeignFixedDepositShowsEveryFieldWhole() {
         openAddForm()
         tap("定存")
-        pick("幣別 *", "USD")
+        // The longest label of a currency is the value of the currency field.
+        pick("幣別 *", longestCurrency)
         type("名稱 *", Longest.ACCOUNT_USD)
         type("初始餘額 *", "9999999.99")
         type("初始匯率 *", "32.123456")
         type("利率", "12.34")
         type("存款下限", "9999999.99")
 
-        val page = check("foreign fixed deposit", Allowed(wraps = messages), tight)
+        val page = check("foreign fixed deposit", Allowed(wraps = messages), tight + longestCurrency)
 
         assertOneRow("button row", page.control("取消").rect, page.control("儲存").rect)
     }
@@ -58,7 +64,7 @@ class AccountFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     @Test
     fun theMessagesOfWrongValuesShowWhole() {
         openAddForm()
-        pick("幣別 *", "USD")
+        pick("幣別 *", longestCurrency)
         type("名稱 *", Longest.ACCOUNT_A + "超過")
         type("初始餘額 *", "1.234")
         type("初始匯率 *", "0")
@@ -73,7 +79,8 @@ class AccountFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         tap("幣別 *")
         compose.waitForIdle()
 
-        check("currency options", Allowed(wraps = messages), setOf("TWD（新台幣）", "USD", "JPY"), top = true)
+        // Every option, with the Chinese name of its currency, takes one line.
+        check("currency options", Allowed(wraps = messages), Currency.entries.map { currencyOptionLabel(it) }.toSet(), top = true)
     }
 
     @Test
