@@ -287,10 +287,20 @@ internal class CardScreenState(
         }
     }
 
-    /** An error that no model caught. Without a model (the database did not open) the loading ends and the page has nothing to show. */
+    /**
+     * An error that no model caught. Without a model (the database did not open) the page cannot be read: the loading ends and the
+     * page is left once with the query failure, as every other read failure of the page does.
+     */
     fun failed(hasModel: Boolean) {
-        if (!hasModel) page = CARD_PAGE_ENTERING.copy(loading = false)
-        show(QUERY_FAILED_MESSAGE, true)
+        if (hasModel) {
+            show(QUERY_FAILED_MESSAGE, true)
+            return
+        }
+        page = CARD_PAGE_ENTERING.copy(loading = false)
+        if (!left) {
+            left = true
+            onLeave(QUERY_FAILED_MESSAGE)
+        }
     }
 }
 

@@ -529,15 +529,20 @@ class CardPageScreenTest {
     }
 
     @Test
-    fun aModelThatCannotBeMadeEndsTheLoadingAndShowsTheQueryFailure() {
+    fun aModelThatCannotBeMadeEndsTheLoadingAndLeavesThePageOnceWithTheQueryFailure() {
         val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = CardScreenState(CARD_PAGE_ENTERING, { text, isError -> shown += text to isError }) {}
+        val leaves = mutableListOf<String>()
+        val screen = CardScreenState(CARD_PAGE_ENTERING, { text, isError -> shown += text to isError }) { leaves += it }
         val actions = CardScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), InlineRunner()) {}
 
-        runBlocking { actions.enter { throw IllegalStateException("database did not open") } }
+        runBlocking {
+            actions.enter { throw IllegalStateException("database did not open") }
+            actions.enter { throw IllegalStateException("database did not open") }
+        }
 
-        assertEquals(listOf("查詢失敗，請重新操作。" to true), shown)
+        assertEquals(listOf("查詢失敗，請重新操作。"), leaves)
         assertEquals(CardArea.Blank, cardPageParts(screen.page).area)
+        assertFalse(screen.page.loading)
     }
 
     // --- the taps (情境 點擊紀錄列, 點擊繳款, edit, archive) ---
@@ -868,6 +873,16 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         return card.id
     }
 
+    /** Waits until the screen has a control [label]: a bar icon has only a description, so [waitFor] (texts) cannot find it. */
+    private fun waitForControl(label: String) {
+        compose.waitUntil(15_000) { audit().controlsOf(label).isNotEmpty() }
+    }
+
+    /** Waits until the screen has no control [label]. */
+    private fun waitForNoControl(label: String) {
+        compose.waitUntil(15_000) { audit().controlsOf(label).isEmpty() }
+    }
+
     private fun openPage(name: String) {
         open()
         tab("帳戶")
@@ -890,8 +905,11 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         tap("卡A")
         waitFor("紀錄清單")
 
-        assertTrue(list.textsOf("卡A").isNotEmpty())
-        assertTrue(list.textsOf("玉山銀行活存帳戶").isNotEmpty())
+        val account = list.textsOf("玉山銀行活存帳戶").first().box
+        val card = list.textsOf("卡A").first().box
+        assertTrue(card.top >= account.bottom, "the card row ${card.top} is not under its account ${account.bottom}")
+        assertTrue(list.textsOf("未繳金額").isNotEmpty(), "the unpaid label of the card row")
+        assertTrue(list.textsOf("本期應繳").isNotEmpty() && list.textsOf("未出帳").isNotEmpty(), "the two values of the card row")
         assertTrue(audit().textsOf("綁定帳戶").isNotEmpty())
     }
 
@@ -903,6 +921,10 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val page = check("typical", tight = tight + "卡A")
 
         assertOneRow("bar icons", page.control("編輯").rect, page.control("封存").rect)
+        // The header holds its rows, and the button 繳款 is under the plain data (窄版呈現).
+        val lastHeaderText = page.textsOf("下次繳款截止日").first().box
+        assertTrue(page.textsOf("本期應繳").isNotEmpty() && page.textsOf("未出帳").isNotEmpty(), "the rows of the header")
+        assertTrue(page.control("繳款").rect.top >= lastHeaderText.bottom, "the button 繳款 is not under the header")
         if (designFont) {
             // Frame 198:29: the button is 40 high and as wide as the page less two margins of 16.
             assertEquals(40f, page.control("繳款").rect.height)
@@ -950,6 +972,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val page = check("archived", tight = tight + "卡A")
 
         assertEquals(1, page.controlsOf("還原").size)
+        assertEquals(1, page.textsOf("已封存").size)
         assertTrue(page.controls.none { it.label == "繳款" })
     }
 
@@ -1012,6 +1035,72 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         assertTrue(audit().textsOf("是否確認封存此帳戶(玉山銀行活存帳戶)？封存後不可編輯，也不能再用於新增紀錄，既有紀錄會保留。").isEmpty())
         assertTrue(audit().textsOf("卡A").isNotEmpty())
+    }
+
+    @Test
+    fun confirmingTheArchiveAndTheRestoreChangeTheIconsOfTheRealScreen() {
+        seed { seedCards(it) }
+        openPage("卡A")
+
+        tap("封存")
+        waitFor("確認")
+        tap("確認")
+        waitForControl("還原")
+        settle()
+        val archived = audit()
+        assertTrue(archived.controlsOf("編輯").isEmpty(), "the edit icon stays after the archive")
+        assertTrue(archived.controlsOf("封存").isEmpty(), "the archive icon stays after the archive")
+        assertTrue(archived.controls.none { it.label == "繳款" }, "the pay button stays after the archive")
+        assertEquals(1, archived.textsOf("已封存").size)
+
+        tap("還原")
+        waitForControl("編輯")
+        settle()
+        val restored = audit()
+        assertTrue(restored.controlsOf("還原").isEmpty(), "the restore icon stays after the restore")
+        assertEquals(1, restored.controlsOf("封存").size)
+        assertEquals(1, restored.controlsOf("繳款").size)
+        assertTrue(restored.textsOf("已封存").isEmpty(), "the tag stays after the restore")
+    }
+
+    @Test
+    fun confirmingTheArchiveClosesTheDialogOfTheRealScreen() {
+        seed { seedCards(it) }
+        openPage("卡A")
+
+        tap("封存")
+        waitFor("確認")
+        tap("確認")
+        waitForNoControl("確認")
+        settle()
+
+        assertTrue(audit().textsOf("是否確認封存此信用卡？").isEmpty(), "the dialog stays after the archive")
+    }
+
+    @Test
+    fun theCardPageReadsAgainWhenTheRecordEditEndsAndShowsWhatChangedMeanwhile() {
+        var cardId = ""
+        seed { cardId = seedCards(it, note = "和朋友聚餐") }
+        openPage("卡A")
+        // The unpaid amount: initial 2,000 + expense 3,000 + foreign expense 630 - payment 2,000.
+        assertTrue(audit().textsOf("NT$ 3,630").isNotEmpty(), "the unpaid amount before the edit")
+
+        tap("2026/10/20")
+        waitFor("金額 *")
+        settle()
+        seed { s ->
+            val account = s.accounts.list().first { it.name == "玉山銀行活存帳戶" }
+            val food = s.categories.list(CategoryType.EXPENSE).first { it.name == "餐飲" }
+            s.transactions.add(TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 2), 700, account.id, categoryId = food.id, cardId = cardId))
+        }
+        tap("返回")
+        // The card page shows the data of the card as it is when the form ends.
+        compose.waitUntil(15_000) { audit().textsOf("NT$ 4,330").isNotEmpty() }
+        settle()
+
+        val page = audit()
+        assertTrue(page.textsOf("NT$ 3,630").isEmpty(), "the old unpaid amount stays on the card page")
+        assertTrue(page.textsOf("紀錄清單").isNotEmpty())
     }
 
     @Test

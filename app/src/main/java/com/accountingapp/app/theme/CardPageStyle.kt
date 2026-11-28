@@ -19,11 +19,10 @@ val TEAL_FINANCE_CARD_PAGE_HEADER_PADDING: Dp = 17.dp
 val TEAL_FINANCE_CARD_PAGE_RECORD_PADDING_HORIZONTAL: Dp = 17.dp
 val TEAL_FINANCE_CARD_PAGE_RECORD_PADDING_VERTICAL: Dp = 13.dp
 
-/** The line boxes of the header card: the name 30 (node 198:44), the labels 21 (198:46), the values 24 (198:47), the unpaid amount 48 (198:51). */
+/** The line boxes of the header card: the name 30 (node 198:44), the labels 21 (198:46), the values 24 (198:47). */
 val TEAL_FINANCE_CARD_PAGE_NAME_LINE: Dp = 30.dp
 val TEAL_FINANCE_CARD_PAGE_LABEL_LINE: Dp = 21.dp
 val TEAL_FINANCE_CARD_PAGE_VALUE_LINE: Dp = 24.dp
-val TEAL_FINANCE_CARD_PAGE_UNPAID_LINE: Dp = 48.dp
 
 /** The space between the label of the unpaid amount and the amount (node 198:49), and between the name and the tag (node 198:245). */
 val TEAL_FINANCE_CARD_PAGE_UNPAID_GAP: Dp = 2.dp
