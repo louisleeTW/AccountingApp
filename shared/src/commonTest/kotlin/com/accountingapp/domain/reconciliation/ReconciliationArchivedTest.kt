@@ -28,7 +28,7 @@ class ReconciliationArchivedTest {
     }
 
     @Test
-    fun theFourActionsOnArchivedObjectsAreRefusedWithTheArchivedRefusal() {
+    fun saveAdjustAndCancelOnArchivedObjectsAreRefusedWithTheArchivedRefusal() {
         val cash = archivedCashWithActual90()
         val oldCard = archivedCardReconciledWithActual0()
 

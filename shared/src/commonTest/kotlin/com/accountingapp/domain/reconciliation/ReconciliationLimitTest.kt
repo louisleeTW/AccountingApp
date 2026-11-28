@@ -89,13 +89,13 @@ class ReconciliationLimitTest {
 
     // ---- 1,000,000,000 ----
 
-    private val bankQ: Account = world.current("活存Q", 1)
-    private val bankP: Account = world.current("活存P", -1)
-    private val cathay: Card = world.card(bankQ, "國泰卡", closingDay = null, initialUnpaid = 1)
+    private val bankNegativeOver: Account = world.current("活存Q", 1)
+    private val bankPositiveOver: Account = world.current("活存P", -1)
+    private val cathay: Card = world.card(bankNegativeOver, "國泰卡", closingDay = null, initialUnpaid = 1)
 
     private fun saveTheThreeActualAmounts() {
-        world.saveActual(bankP, october, 999_999_999)
-        world.saveActual(bankQ, october, -999_999_999)
+        world.saveActual(bankPositiveOver, october, 999_999_999)
+        world.saveActual(bankNegativeOver, october, -999_999_999)
         world.saveActual(cathay, october, -999_999_999)
     }
 
@@ -103,8 +103,8 @@ class ReconciliationLimitTest {
     fun theDifferencesOfTheThreeObjectsAre1000000000AndMinus1000000000() {
         saveTheThreeActualAmounts()
 
-        assertEquals(1_000_000_000L, world.rowOf(bankP, october).difference)
-        assertEquals(-1_000_000_000L, world.rowOf(bankQ, october).difference)
+        assertEquals(1_000_000_000L, world.rowOf(bankPositiveOver, october).difference)
+        assertEquals(-1_000_000_000L, world.rowOf(bankNegativeOver, october).difference)
         assertEquals(-1_000_000_000L, world.rowOf(cathay, october).difference)
     }
 
@@ -112,7 +112,7 @@ class ReconciliationLimitTest {
     fun anAdjustmentOfADifferenceOfMinus1000000000OfAnAccountIsRefusedAsTooLarge() {
         saveTheThreeActualAmounts()
 
-        assertEquals(DomainError.ReconciliationDifferenceTooLarge, errorOf { world.adjust(world.target(bankQ), october, -1_000_000_000) })
+        assertEquals(DomainError.ReconciliationDifferenceTooLarge, errorOf { world.adjust(world.target(bankNegativeOver), october, -1_000_000_000) })
     }
 
     @Test
@@ -124,7 +124,7 @@ class ReconciliationLimitTest {
 
     @Test
     fun anAdjustmentOfADifferenceOf1000000000OfACardIsRefusedAsTooLarge() {
-        val card = world.card(bankQ, "卡P", closingDay = null, initialUnpaid = 0)
+        val card = world.card(bankNegativeOver, "卡P", closingDay = null, initialUnpaid = 0)
         world.cardRefund(card, 1, day(2026, 10, 3))
         world.saveActual(card, october, 999_999_999)
         assertEquals(1_000_000_000L, world.rowOf(card, october).difference)
@@ -137,14 +137,14 @@ class ReconciliationLimitTest {
     fun afterTheRefusalAsTooLargeNoRecordExistsAndTheThreeObjectsStayNotReconciledWithTheirActualAmount() {
         saveTheThreeActualAmounts()
 
-        listOf(world.target(bankP) to 1_000_000_000L, world.target(bankQ) to -1_000_000_000L, world.target(cathay) to -1_000_000_000L)
+        listOf(world.target(bankPositiveOver) to 1_000_000_000L, world.target(bankNegativeOver) to -1_000_000_000L, world.target(cathay) to -1_000_000_000L)
             .forEach { (target, expected) ->
                 assertEquals(DomainError.ReconciliationDifferenceTooLarge, errorOf { world.adjust(target, october, expected) })
             }
 
         assertEquals(emptyList(), world.transactionRepo.getAll())
         assertEquals(emptyList(), world.adjustmentRecords())
-        listOf(bankP to 999_999_999L, bankQ to -999_999_999L).forEach { (account, actual) ->
+        listOf(bankPositiveOver to 999_999_999L, bankNegativeOver to -999_999_999L).forEach { (account, actual) ->
             val row = world.rowOf(account, october)
             assertEquals(ReconciliationStatus.UNRECONCILED, row.status)
             assertEquals(actual, row.actualAmount)

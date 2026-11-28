@@ -48,7 +48,7 @@ class FlakyReconciliationRepository(private val delegate: ReconciliationReposito
 }
 
 /** A record store that can be told to fail the next save once, to test that a failed write of the record itself leaves no trace. */
-class FlakyTransactionRepository(private val delegate: TransactionRepository) : TransactionRepository by delegate {
+class FailOnceTransactionRepository(private val delegate: TransactionRepository) : TransactionRepository by delegate {
     var failNextSave = false
 
     override fun save(transaction: Transaction) {
@@ -103,7 +103,7 @@ class ReconciliationWorld(var today: CalendarDate = day(2026, 11, 5), withFixedC
     val transactionRepo = InMemoryTransactionRepository()
 
     /** The record store that the record service writes to: the same records as [transactionRepo], with a save that can fail once. */
-    val flakyTransactions = FlakyTransactionRepository(transactionRepo)
+    val flakyTransactions = FailOnceTransactionRepository(transactionRepo)
     val pointsRepo = InMemoryPointsRecordRepository()
     val storeRepo = InMemoryStoreRepository()
     val entryStore = InMemoryReconciliationRepository()

@@ -249,10 +249,10 @@ class ReconciliationExampleTest {
     }
 
     @Test
-    fun theExampleEndsWith10RecordsAndOneCardPaymentBecauseRecord6IsACardPaymentAndNoRecord() {
+    fun theExampleEndsWith10TransactionsAndOneCardPayment() {
         reconcileTheThreeObjects()
 
-        // The records 1 to 5 and 7 to 9 are records; the record 6 is the payment of 玉山卡 (信用卡.md 繳款: not an income or an expense).
+        // Records 1 to 5 and 7 to 9 plus the two adjustment records are 10 transactions; record 6 is the payment of 玉山卡 (信用卡.md 繳款), held apart from the transactions.
         assertEquals(10, world.transactionRepo.getAll().size)
         assertEquals(listOf(record6.id), world.paymentRepo.getAll().map { it.id })
         assertEquals(1, world.paymentRepo.getAll().size)

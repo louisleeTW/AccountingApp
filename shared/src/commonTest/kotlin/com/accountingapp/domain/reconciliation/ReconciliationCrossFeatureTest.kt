@@ -9,6 +9,7 @@ import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -134,7 +135,7 @@ class ReconciliationCrossFeatureTest {
     fun theDeleteOfTheIncomeAdjustmentIsAcceptedAndTheIncomeTotalOfTheAdjustmentIs0() {
         world.transactions.delete(cashAdjustment.id)
 
-        assertEquals(null, world.transactions.get(cashAdjustment.id))
+        assertNull(world.transactions.get(cashAdjustment.id))
         val income = monthly.categoryTotals(october, CategoryType.INCOME)
         assertEquals(emptyList(), income.rows)
         assertEquals(0L, income.total)
