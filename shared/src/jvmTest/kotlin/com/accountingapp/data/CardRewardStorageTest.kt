@@ -471,7 +471,7 @@ class CardRewardStorageTest {
         assertEquals(700L, services.cardPayments.get("payment-1")!!.amount)
         assertEquals(1_800L, services.cardUnpaid.of("card-1", today).unpaid)
         assertEquals(150, services.cards.get("card-1")!!.rewardRate!!.hundredths)
-        assertStage3RowsKept(services, database, onlyStage3Records = true)
+        assertStage3RowsKept(services, database, onlyStage3Records = true, onlyStage3Accounts = true)
         assertEveryOldRecordHasNoReward(services)
 
         services.categories.ensureFixedCategories()

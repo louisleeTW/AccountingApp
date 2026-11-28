@@ -427,7 +427,7 @@ class CardRecordStorageTest {
         assertEquals("玉山", services.cards.get("card-1")!!.name)
         assertEquals(150, services.cards.get("card-1")!!.rewardRate!!.hundredths)
         assertEquals(2_000, services.cardUnpaid.of("card-1", today).unpaid)
-        assertStage3RowsKept(services, database)
+        assertStage3RowsKept(services, database, onlyStage3Accounts = true)
         assertStage3RecordsAreAccountDebitRecords(services)
 
         services.transactions.add(TransactionDraft(TransactionType.EXPENSE, day, 500, "account-5", categoryId = "category-1", cardId = "card-1"))

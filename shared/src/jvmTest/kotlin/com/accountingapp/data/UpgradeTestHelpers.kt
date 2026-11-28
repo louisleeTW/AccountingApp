@@ -53,10 +53,15 @@ internal const val POINTS_ACCOUNT_ROW =
  * Asserts that the rows of the stage-3 file are still there after an upgrade: its three accounts, its categories (the fixed
  * categories of a later schema rename or add categories, so only the ids and the names that stay are asserted), its five
  * records with their line items, its store, its two budgets, and its two recurring rules. With [onlyStage3Records] the file may
- * hold other records, and only the five of stage 3 are compared.
+ * hold other records, and only the five of stage 3 are compared. The accounts are compared as the non-points accounts of the
+ * file, so another account fails the check; with [onlyStage3Accounts] the file may hold other accounts, and only the
+ * three of stage 3 are compared.
  */
-internal fun assertStage3RowsKept(services: AccountingServices, database: AccountingDatabase, onlyStage3Records: Boolean = false) {
-    val stage3Accounts = services.accounts.list(includeArchived = true).filter { it.id in listOf("account-1", "account-2", "account-3") }.sortedBy { it.id }
+internal fun assertStage3RowsKept(services: AccountingServices, database: AccountingDatabase, onlyStage3Records: Boolean = false, onlyStage3Accounts: Boolean = false) {
+    val stage3AccountIds = listOf("account-1", "account-2", "account-3")
+    val stage3Accounts = services.accounts.list(includeArchived = true)
+        .filter { if (onlyStage3Accounts) it.id in stage3AccountIds else it.type != AccountType.POINTS }
+        .sortedBy { it.id }
     assertEquals(listOf("錢包", "美元", "定存"), stage3Accounts.map { it.name })
     assertEquals(listOf(500L, 5_000L, 10_000L), stage3Accounts.map { it.initialBalance })
     assertEquals(listOf(AccountType.CASH, AccountType.CURRENT, AccountType.FIXED_DEPOSIT), stage3Accounts.map { it.type })
