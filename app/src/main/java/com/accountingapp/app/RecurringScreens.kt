@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -483,12 +484,16 @@ private fun StateTag(text: String, color: Color) {
     }
 }
 
+/** The width of the label column of a rule card, in characters of the label text: 4 x 12 = 48 at font scale 1.0. */
+private const val RULE_LABEL_CHARACTERS = 4
+
 @Composable
 private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(
             label,
-            Modifier.width(48.dp).lineBox(TEAL_FINANCE_RULE_LABEL_LINE),
+            // 48 at font scale 1.0 (frames 40:60 to 40:72): four characters of the label, so 起始日 stays on one line with a large system font.
+            Modifier.width(with(LocalDensity.current) { MaterialTheme.typography.bodySmall.fontSize.toDp() } * RULE_LABEL_CHARACTERS).lineBox(TEAL_FINANCE_RULE_LABEL_LINE),
             style = MaterialTheme.typography.bodySmall,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )

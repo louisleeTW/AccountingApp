@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.material3.Typography
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.layout
 import kotlin.math.ceil
@@ -448,7 +450,7 @@ private fun RecurringMark() {
     val accent = MaterialTheme.colorScheme.primary
     Row(
         Modifier
-            .height(TEAL_FINANCE_RECURRING_MARK_HEIGHT)
+            .heightIn(min = TEAL_FINANCE_RECURRING_MARK_HEIGHT)
             .clip(RoundedCornerShape(TEAL_FINANCE_RECURRING_MARK_RADIUS))
             .background(tealFinanceRecurringMarkFill(MaterialTheme.colorScheme))
             .padding(start = TEAL_FINANCE_RECURRING_MARK_PADDING_START, end = TEAL_FINANCE_RECURRING_MARK_PADDING_END),
@@ -996,7 +998,18 @@ internal fun monthTextStyle(role: MonthTextRole, typography: Typography): TextSt
  */
 internal class MonthLineCount {
     var value: Int = 1
+
+    /** The distance in pixels from the baseline of the first line to the baseline of the last line (0 for one line). */
+    var baselineSpanPx: Float = 0f
 }
+
+/**
+ * The pixels that the lines of a text take above their line height. A line with CJK glyphs is not lower than its font, so with a
+ * large system font the lines of a wrapped text are farther apart than the line height of the style, and the text is higher than
+ * [monthTextBoxHeightPx]. [baselineSpanPx] is the real distance between the first and the last baseline of [lineCount] lines.
+ */
+internal fun monthTextLineGrowthPx(lineCount: Int, baselineSpanPx: Float, lineHeightPx: Int): Int =
+    if (lineCount < 2) 0 else maxOf(0, ceil(baselineSpanPx - (lineCount - 1) * lineHeightPx).toInt())
 
 /**
  * The height in pixels of a wrapping text: one line height for each line, and not lower than the line box of the frame. A text with
@@ -1027,18 +1040,26 @@ internal fun monthTextChildConstraints(parent: Constraints): Constraints = paren
 internal fun monthTextTopPx(boxHeightPx: Int, textHeightPx: Int): Int = (boxHeightPx - textHeightPx) / 2
 
 /**
+ * The height in pixels of the box of a text that takes one line: its line box, and with a larger system font the line height of its
+ * style (the line box as sp), so the next line starts under the glyphs. At font scale 1.0 it is the line box of the frame.
+ */
+internal fun Density.monthTextOneLineBoxHeightPx(role: MonthTextRole): Int = maxOf(role.lineBox.roundToPx(), role.lineHeight.roundToPx())
+
+/**
  * The box of a text of [role]: a wrapping text has [monthTextBoxHeightPx] of the lines that it reports in [lines] (it grows by
- * whole lines); any other text is exactly its line box.
+ * whole lines, and by [monthTextLineGrowthPx] when its lines are farther apart than the line height); any other text has
+ * [monthTextOneLineBoxHeightPx]. The text is centred in its box.
  */
 internal fun Modifier.monthTextBox(role: MonthTextRole, lines: MonthLineCount): Modifier =
-    if (!role.wraps) {
-        exactLineBox(role.lineBox)
-    } else {
-        layout { measurable, constraints ->
-            val placeable = measurable.measure(monthTextChildConstraints(constraints))
-            val height = monthTextRoleBoxHeightPx(role, lines.value, constraints.minHeight, constraints.maxHeight)
-            layout(placeable.width, height) { placeable.place(0, monthTextTopPx(height, placeable.height)) }
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(monthTextChildConstraints(constraints))
+        val height = if (role.wraps) {
+            val growth = monthTextLineGrowthPx(lines.value, lines.baselineSpanPx, monthTextLineHeightPx(role))
+            monthTextRoleBoxHeightPx(role, lines.value, constraints.minHeight, constraints.maxHeight - growth) + growth
+        } else {
+            monthTextOneLineBoxHeightPx(role).coerceIn(constraints.minHeight, maxOf(constraints.minHeight, constraints.maxHeight))
         }
+        layout(placeable.width, height) { placeable.place(0, monthTextTopPx(height, placeable.height)) }
     }
 
 /** One text of the month list: what it says, its text style, and the role of its colour. */
@@ -1433,14 +1454,24 @@ fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean
 
 /** A text of the month list in its style, its colour (for a card or table of [type]), and its line box. */
 @Composable
-private fun MonthLineText(text: MonthText, type: TransactionType?, modifier: Modifier = Modifier, textAlign: TextAlign? = null) {
+private fun MonthLineText(
+    text: MonthText,
+    type: TransactionType?,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign? = null,
+    overflow: TextOverflow = TextOverflow.Clip,
+) {
     val lines = remember { MonthLineCount() }
     Text(
         text.text,
         modifier.monthTextBox(text.style, lines),
-        onTextLayout = { lines.value = it.lineCount },
+        onTextLayout = {
+            lines.value = it.lineCount
+            lines.baselineSpanPx = if (it.lineCount > 1) it.multiParagraph.getLineBaseline(it.lineCount - 1) - it.multiParagraph.getLineBaseline(0) else 0f
+        },
         color = monthTextColor(text, type, MaterialTheme.colorScheme, MaterialTheme.extraColors),
         textAlign = textAlign,
+        overflow = overflow,
         maxLines = text.style.maxLines,
         softWrap = text.style.wraps,
         style = monthTextStyle(text.style, MaterialTheme.typography),
@@ -1495,13 +1526,15 @@ private fun TotalsCard(table: TotalsTableView) {
     }
 }
 
-/** A row of a table: the category in 196 of 324, the amount at the end of the rest. */
+/**
+ * A row of a table: the category at the start, the amount at the end. The amount takes the width that it needs, so it always shows
+ * whole; the category takes the rest (196 of 324 or more) and ends with an ellipsis when it is longer.
+ */
 @Composable
 private fun TotalsLine(line: TotalsPart.Line, type: TransactionType) {
-    val share = tealFinanceMonthTableLabelShare()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        MonthLineText(line.label, type, Modifier.weight(share))
-        MonthLineText(line.amount, type, Modifier.weight(1f - share), textAlign = TextAlign.End)
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MONTH_RECORD_COLUMN_GAP), Alignment.CenterVertically) {
+        MonthLineText(line.label, type, Modifier.weight(1f), overflow = TextOverflow.Ellipsis)
+        MonthLineText(line.amount, type, textAlign = TextAlign.End)
     }
 }
 
@@ -1513,20 +1546,39 @@ private fun TotalsLine(line: TotalsPart.Line, type: TransactionType) {
 private fun MonthRecordCardView(card: MonthRecordCard, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val extra = MaterialTheme.extraColors
-    Row(
-        Modifier.cardModifier().clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = TEAL_FINANCE_MONTH_RECORD_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL),
-        Arrangement.spacedBy(TEAL_FINANCE_MONTH_RECORD_COLUMN_GAP),
-    ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(TEAL_FINANCE_MONTH_RECORD_GAP)) {
-            MonthLineText(card.titleText, card.type)
-            Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_TAG_GAP)) {
-                card.tags.forEach { OutlineTag(it.text, monthTagColors(it.kind, scheme, extra)) }
+    Layout(
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_RECORD_GAP)) {
+                MonthLineText(card.titleText, card.type)
+                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_TAG_GAP)) {
+                    card.tags.forEach { OutlineTag(it.text, monthTagColors(it.kind, scheme, extra)) }
+                }
+                card.summaryTexts.forEach { MonthLineText(it, card.type) }
             }
-            card.summaryTexts.forEach { MonthLineText(it, card.type) }
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_AMOUNT_GAP)) {
-            card.amountLines.forEach { MonthLineText(it, card.type) }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_AMOUNT_GAP)) {
+                card.amountLines.forEach { MonthLineText(it, card.type) }
+            }
+        },
+        modifier = Modifier.cardModifier().clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = TEAL_FINANCE_MONTH_RECORD_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL),
+    ) { measurables, constraints ->
+        // The amounts are at the end of the card, beside the texts (frames 102:2, 102:186). When the amounts need more than
+        // MONTH_RECORD_AMOUNT_MAX_SHARE of the card (a large amount with a large system font), they go under the texts, so the texts
+        // keep the width of the card.
+        val gap = TEAL_FINANCE_MONTH_RECORD_COLUMN_GAP.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val amounts = measurables[1].measure(loose)
+        val beside = amounts.width <= constraints.maxWidth * MONTH_RECORD_AMOUNT_MAX_SHARE
+        val textWidth = if (beside) maxOf(0, constraints.maxWidth - amounts.width - gap) else constraints.maxWidth
+        val texts = measurables[0].measure(loose.copy(minWidth = textWidth, maxWidth = textWidth))
+        val under = TEAL_FINANCE_MONTH_RECORD_GAP.roundToPx()
+        val height = if (beside) maxOf(texts.height, amounts.height) else texts.height + under + amounts.height
+        layout(constraints.maxWidth, height.coerceIn(constraints.minHeight, maxOf(constraints.minHeight, constraints.maxHeight))) {
+            texts.place(0, 0)
+            amounts.place(constraints.maxWidth - amounts.width, if (beside) 0 else texts.height + under)
         }
     }
 }
+
+/** The largest share of the width of a record card that the amounts take beside the texts; wider amounts go under the texts. */
+private const val MONTH_RECORD_AMOUNT_MAX_SHARE = 0.6f
