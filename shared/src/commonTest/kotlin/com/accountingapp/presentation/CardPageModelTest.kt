@@ -418,6 +418,33 @@ class CardPageModelTest {
     }
 
     @Test
+    fun anUnpaidAmountOfExactlyMinusOneHasTheLabelOverpaidAndTheAmountOne() {
+        val card = world.card(name = "卡B", closingDay = null, dueDay = null, initialUnpaid = 0)
+        world.expense(card, 1_000, CalendarDate(2026, 11, 1))
+        world.pay(card, 1_000, CalendarDate(2026, 11, 2))
+        world.refund(card, 1, CalendarDate(2026, 11, 3))
+
+        val header = assertNotNullHeader(world.loaded(card).state)
+
+        assertEquals("溢繳", header.amounts.unpaidLabel)
+        assertEquals("NT$ 1", header.amounts.unpaidText)
+    }
+
+    @Test
+    fun anUnpaidAmountOfExactlyOneHasTheLabelUnpaidAndALargeAmountKeepsTheThousandsSeparator() {
+        val one = world.card(name = "一", closingDay = null, dueDay = null, initialUnpaid = 1)
+        val large = world.card(name = "大", closingDay = null, dueDay = null, initialUnpaid = 1_234_567)
+
+        val oneHeader = assertNotNullHeader(world.loaded(one).state)
+        val largeHeader = assertNotNullHeader(world.loaded(large).state)
+
+        assertEquals("未繳金額", oneHeader.amounts.unpaidLabel)
+        assertEquals("NT$ 1", oneHeader.amounts.unpaidText)
+        assertEquals("未繳金額", largeHeader.amounts.unpaidLabel)
+        assertEquals("NT$ 1,234,567", largeHeader.amounts.unpaidText)
+    }
+
+    @Test
     fun aCardWithoutAClosingDayShowsNeitherCurrentDueNorNotYetBilledNorTheNextDueDate() {
         val card = world.card(name = "卡B", closingDay = null, dueDay = null, initialUnpaid = 500)
 

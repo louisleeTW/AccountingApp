@@ -204,6 +204,36 @@ class AccountListCardRowsTest {
     }
 
     @Test
+    fun anUnpaidAmountOfExactlyMinusOneShowsTheLabelOverpaidAndTheAmountOne() {
+        val account = world.current("郵局活存")
+        val card = world.card(account, "卡B", initialUnpaid = 0)
+        world.addCardExpense(card, account, 1_000, CalendarDate(2026, 11, 1))
+        world.payments.add(card.id, CardPaymentDraft(1_000, CalendarDate(2026, 11, 2), account.id))
+        world.addCardRefund(card, account, 1, CalendarDate(2026, 11, 3))
+
+        val row = cardRowsOf(account).single()
+
+        assertEquals("溢繳", row.amounts.unpaidLabel)
+        assertEquals("NT$ 1", row.amounts.unpaidText)
+    }
+
+    @Test
+    fun anUnpaidAmountOfExactlyOneKeepsTheLabelUnpaidAndALargeAmountKeepsTheThousandsSeparator() {
+        val account = world.current("活存 A")
+        world.card(account, "一", closingDay = null, dueDay = null, initialUnpaid = 1)
+        world.card(account, "大", closingDay = null, dueDay = null, initialUnpaid = 1_234_567)
+
+        val rows = cardRowsOf(account)
+
+        val one = rows.single { it.name == "一" }
+        val large = rows.single { it.name == "大" }
+        assertEquals("未繳金額", one.amounts.unpaidLabel)
+        assertEquals("NT$ 1", one.amounts.unpaidText)
+        assertEquals("未繳金額", large.amounts.unpaidLabel)
+        assertEquals("NT$ 1,234,567", large.amounts.unpaidText)
+    }
+
+    @Test
     fun aCardWithoutAClosingDayShowsOnlyTheUnpaidAmount() {
         val account = world.current("活存 A")
         world.card(account, "卡B", closingDay = null, dueDay = null, initialUnpaid = 1_500)
