@@ -18,6 +18,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // The Compose runtime calls android.os.Trace; the redraw tests of the screen state run a real composition on the JVM.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {

@@ -17,6 +17,7 @@ import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -84,7 +85,7 @@ class BudgetPageModelTest {
     private val budgetRepo = FlakyBudgetRepository(InMemoryBudgetRepository())
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val budgets = BudgetService(budgetRepo, accounts, categories, transactionRepo)
     private var today = CalendarDate(2026, 11, 21)
     private val model by lazy { BudgetPageModel(budgets, today = { today }) }

@@ -15,6 +15,7 @@ import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -71,7 +72,7 @@ class RecordFormModelTest {
     private val flakyAccounts = FlakyRecordAccounts(accountRepo)
     private val accounts = AccountService(flakyAccounts)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(flakyTransactions, accountRepo, categoryRepo)
+    private val transactions = TransactionService(flakyTransactions, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val balances = BalanceService(accountRepo, storedTransactions)
     private val today = CalendarDate(2026, 11, 21)
 
@@ -594,7 +595,10 @@ class RecordFormModelTest {
         assertNull(m.view().amountError)
         m.setAmount("0")
         assertEquals("金額須為大於 0 的整數。", m.view().amountError)
+        // Stage 3: with no account chosen, the decimal places are not checked (RecordFormCurrencyTest holds the rule per currency).
         m.setAmount("1.5")
+        assertNull(m.view().amountError)
+        m.setAmount("-1.5")
         assertEquals("金額須為大於 0 的整數。", m.view().amountError)
         m.setAmount("1000000000")
         assertEquals("金額不可超過 999,999,999。", m.view().amountError)
@@ -631,16 +635,16 @@ class RecordFormModelTest {
         m.selectAccount(b.id)
 
         assertNull(m.view().form.toAccountId)
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         // The message stays through every other edit until a target is chosen.
         m.setAmount("5")
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.setNote("x")
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.setDate(CalendarDate(2026, 11, 20))
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.selectAccount(c.id)
-        assertEquals("請選擇轉入帳戶", m.view().toAccountError)
+        assertEquals("請選擇轉入帳戶。", m.view().toAccountError)
         m.selectToAccount(a.id)
         assertNull(m.view().toAccountError)
     }
@@ -674,7 +678,7 @@ class RecordFormModelTest {
         m.setDate(CalendarDate(2026, 11, 20))
 
         assertEquals(CalendarDate(2026, 11, 20), m.view().form.date)
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
     }
 
     @Test
@@ -691,7 +695,7 @@ class RecordFormModelTest {
 
     @Test
     fun cancelOfAnUnchangedFormLeaves() {
-        assertEquals(RecordCancelResult.Leave, opened().tapCancel())
+        assertEquals(FormCancelResult.Leave, opened().tapCancel())
     }
 
     @Test
@@ -699,7 +703,7 @@ class RecordFormModelTest {
         val m = opened()
         m.setNote("x")
 
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
         assertTrue(m.view().discardDialogOpen)
         m.cancelDiscard()
         assertFalse(m.view().discardDialogOpen)
@@ -723,7 +727,7 @@ class RecordFormModelTest {
         m.setNote("x")
         m.setNote("")
 
-        assertEquals(RecordCancelResult.Leave, m.tapCancel())
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
     }
 
     @Test
@@ -734,7 +738,7 @@ class RecordFormModelTest {
         fillExpense(m, bank, food)
         m.beginSave()
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
     }
 
     @Test
@@ -759,9 +763,9 @@ class RecordFormModelTest {
     fun cancelEditsAndSaveAreIgnoredWhileTheDiscardDialogIsOpen() {
         val (m, _, _) = readyToSave()
         m.setNote("x")
-        assertEquals(RecordCancelResult.ShowDiscardDialog, m.tapCancel())
+        assertEquals(FormCancelResult.ShowDiscardDialog, m.tapCancel())
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
         m.setNote("y")
         assertEquals("x", m.view().form.note)
         assertNull(m.beginSave())
@@ -1323,7 +1327,7 @@ class RecordFormModelTest {
         m.setAmount("400")
         m.finishSave(m.performSave(assertNotNull(m.beginSave())))
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
         m.setAmount("1")
         assertEquals("400", m.view().form.amountText)
         assertNull(m.beginSave())
@@ -1491,6 +1495,6 @@ class RecordFormModelTest {
         val (m, _) = editing()
         m.tapDelete()
 
-        assertEquals(RecordCancelResult.Ignored, m.tapCancel())
+        assertEquals(FormCancelResult.Ignored, m.tapCancel())
     }
 }

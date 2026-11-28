@@ -1,0 +1,4 @@
+-- Stage 3: the initial rate of a foreign-currency account, in millionths of TWD per unit (31.00 is 31000000).
+-- Existing accounts are TWD accounts and keep null. Amounts of an account are in the smallest unit of its currency
+-- (a whole dollar for TWD, as before).
+ALTER TABLE account ADD COLUMN initial_rate INTEGER;

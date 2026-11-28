@@ -5,9 +5,11 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.isoText
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
@@ -19,13 +21,20 @@ import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringRuleRepository
 import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.location.GeoPoint
+import com.accountingapp.domain.store.Store
+import com.accountingapp.domain.store.StoreRepository
+import com.accountingapp.domain.transaction.ItemsNotRead
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
+import com.accountingapp.data.db.Line_item as LineItemRow
 import com.accountingapp.data.db.Record as RecordRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
+import com.accountingapp.data.db.Store as StoreRow
 
 class SqlDelightAccountRepository(database: AccountingDatabase) : AccountRepository {
     private val queries = database.accountingQueries
@@ -41,22 +50,24 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 name = account.name,
                 type = account.type.name,
                 initial_balance = account.initialBalance,
-                maturity_date = account.maturityDate?.toIsoText(),
+                maturity_date = account.maturityDate?.isoText(),
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
+                initial_rate = account.initialRate?.micros,
             )
             queries.updateAccount(
                 id = account.id,
                 name = account.name,
                 type = account.type.name,
                 initial_balance = account.initialBalance,
-                maturity_date = account.maturityDate?.toIsoText(),
+                maturity_date = account.maturityDate?.isoText(),
                 interest_rate = account.interestRate?.toString(),
                 archived = account.archived.toLong(),
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
+                initial_rate = account.initialRate?.micros,
             )
         }
     }
@@ -71,6 +82,7 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         archived = archived != 0L,
         currency = Currency.valueOf(currency),
         minimumBalance = minimum_balance,
+        initialRate = initial_rate?.let(ExchangeRate::ofMicros),
     )
 }
 
@@ -112,16 +124,26 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
 class SqlDelightTransactionRepository(database: AccountingDatabase) : TransactionRepository {
     private val queries = database.accountingQueries
 
-    override fun get(id: String): Transaction? = queries.selectRecord(id).executeAsOneOrNull()?.toDomain()
+    override fun get(id: String): Transaction? =
+        queries.selectRecord(id).executeAsOneOrNull()?.toDomain(queries.selectLineItemsOf(id).executeAsList().map { it.toDomain() })
 
-    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain() }
+    override fun getAll(): List<Transaction> = queries.selectAllRecords().executeAsList().map { it.toDomain(ItemsNotRead) }
 
+    override fun getAllWithItems(): List<Transaction> {
+        val itemsByRecord = queries.selectAllLineItems().executeAsList().groupBy({ it.record_id }, { it.toDomain() })
+        return queries.selectAllRecords().executeAsList().map { it.toDomain(itemsByRecord[it.id].orEmpty()) }
+    }
+
+    /**
+     * The record and its line items are written together: the items of an earlier save are replaced. A record that
+     * [getAll] gave has no items to write, so the stored items stay.
+     */
     override fun save(transaction: Transaction) {
         queries.transaction {
             queries.insertRecordIfMissing(
                 id = transaction.id,
                 type = transaction.type.name,
-                date = transaction.date.toIsoText(),
+                date = transaction.date.isoText(),
                 amount = transaction.amount,
                 account_id = transaction.accountId,
                 to_account_id = transaction.toAccountId,
@@ -129,11 +151,16 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 note = transaction.note,
                 created_order = transaction.createdOrder,
                 recurring = transaction.recurring.toLong(),
+                rate = transaction.rate?.micros,
+                amount_in = transaction.amountIn,
+                saved_at = transaction.savedAt,
+                store_id = transaction.storeId,
+                receipt_discount = transaction.receiptDiscount,
             )
             queries.updateRecord(
                 id = transaction.id,
                 type = transaction.type.name,
-                date = transaction.date.toIsoText(),
+                date = transaction.date.isoText(),
                 amount = transaction.amount,
                 account_id = transaction.accountId,
                 to_account_id = transaction.toAccountId,
@@ -141,15 +168,36 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 note = transaction.note,
                 created_order = transaction.createdOrder,
                 recurring = transaction.recurring.toLong(),
+                rate = transaction.rate?.micros,
+                amount_in = transaction.amountIn,
+                saved_at = transaction.savedAt,
+                store_id = transaction.storeId,
+                receipt_discount = transaction.receiptDiscount,
             )
+            if (transaction.lineItems !== ItemsNotRead) {
+                queries.deleteLineItemsOf(transaction.id)
+                transaction.lineItems.forEachIndexed { position, item ->
+                    queries.insertLineItem(
+                        record_id = transaction.id,
+                        position = position.toLong(),
+                        name = item.name,
+                        unit_price = item.unitPrice,
+                        quantity = item.quantity.toLong(),
+                        discount = item.discount,
+                    )
+                }
+            }
         }
     }
 
     override fun delete(id: String) {
-        queries.deleteRecord(id)
+        queries.transaction {
+            queries.deleteLineItemsOf(id)
+            queries.deleteRecord(id)
+        }
     }
 
-    private fun RecordRow.toDomain() = Transaction(
+    private fun RecordRow.toDomain(lineItems: List<LineItem>) = Transaction(
         id = id,
         type = TransactionType.valueOf(type),
         date = parseIsoDate(date),
@@ -160,6 +208,51 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         note = note,
         createdOrder = created_order,
         recurring = recurring != 0L,
+        rate = rate?.let(ExchangeRate::ofMicros),
+        amountIn = amount_in,
+        savedAt = saved_at,
+        storeId = store_id,
+        lineItems = lineItems,
+        receiptDiscount = receipt_discount,
+    )
+
+    private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)
+}
+
+class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): Store? = queries.selectStore(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<Store> = queries.selectAllStores().executeAsList().map { it.toDomain() }
+
+    override fun save(store: Store) {
+        queries.transaction {
+            queries.insertStoreIfMissing(
+                id = store.id,
+                name = store.name,
+                latitude = store.location?.latitude,
+                longitude = store.location?.longitude,
+                note = store.note,
+                enabled = store.enabled.toLong(),
+            )
+            queries.updateStore(
+                id = store.id,
+                name = store.name,
+                latitude = store.location?.latitude,
+                longitude = store.location?.longitude,
+                note = store.note,
+                enabled = store.enabled.toLong(),
+            )
+        }
+    }
+
+    private fun StoreRow.toDomain() = Store(
+        id = id,
+        name = name,
+        location = if (latitude != null && longitude != null) GeoPoint(latitude, longitude) else null,
+        note = note,
+        enabled = enabled != 0L,
     )
 }
 
@@ -181,13 +274,15 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 to_account_id = rule.toAccountId,
                 category_id = rule.categoryId,
                 period = rule.period.name,
-                start_date = rule.startDate.toIsoText(),
-                anchor_date = rule.anchorDate.toIsoText(),
+                start_date = rule.startDate.isoText(),
+                anchor_date = rule.anchorDate.isoText(),
                 note = rule.note,
                 state = rule.state.name,
                 created_order = rule.createdOrder,
-                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
+                rate = rule.rate?.micros,
+                amount_in = rule.amountIn,
             )
             queries.updateRecurringRule(
                 id = rule.id,
@@ -197,13 +292,15 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 to_account_id = rule.toAccountId,
                 category_id = rule.categoryId,
                 period = rule.period.name,
-                start_date = rule.startDate.toIsoText(),
-                anchor_date = rule.anchorDate.toIsoText(),
+                start_date = rule.startDate.isoText(),
+                anchor_date = rule.anchorDate.isoText(),
                 note = rule.note,
                 state = rule.state.name,
                 created_order = rule.createdOrder,
-                last_processed_due = rule.lastProcessedDue?.toIsoText(),
+                last_processed_due = rule.lastProcessedDue?.isoText(),
                 generated = rule.generated.toLong(),
+                rate = rule.rate?.micros,
+                amount_in = rule.amountIn,
             )
         }
     }
@@ -235,6 +332,8 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
         anchorDate = parseIsoDate(anchor_date),
         lastProcessedDue = last_processed_due?.let(::parseIsoDate),
         generated = generated != 0L,
+        rate = rate?.let(ExchangeRate::ofMicros),
+        amountIn = amount_in,
     )
 }
 
@@ -264,10 +363,6 @@ class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepositor
 }
 
 private fun Boolean.toLong(): Long = if (this) 1L else 0L
-
-/** `2026-10-30`. Text order equals date order for years 1000 to 9999. */
-private fun CalendarDate.toIsoText(): String =
-    "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
 
 private fun parseIsoDate(text: String): CalendarDate {
     val (year, month, day) = text.split('-').map(String::toInt)

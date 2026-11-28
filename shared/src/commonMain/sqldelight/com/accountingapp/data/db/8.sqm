@@ -1,0 +1,6 @@
+-- Stage 3: a recurring rule keeps the rate that the user entered or fetched (millionths of TWD per unit of the foreign
+-- currency) and, for a transfer between a TWD account and a foreign account, the amount that the target account gets
+-- (smallest unit of the target currency). The amount of a rule is in the smallest unit of the currency of its account.
+-- Existing rules are TWD rules and keep null in both columns, so every stage-2 rule keeps its meaning.
+ALTER TABLE recurring_rule ADD COLUMN rate INTEGER;
+ALTER TABLE recurring_rule ADD COLUMN amount_in INTEGER;

@@ -15,3 +15,6 @@ val TealFinanceShapes = Shapes(
 
 /** Fully rounded shape of pill switches. */
 val TealFinancePillShape = RoundedCornerShape(percent = 50)
+
+/** The corner of the 18dp check box of a past-item row is 3dp (frame 78:895). */
+val TealFinanceCheckboxShape = RoundedCornerShape(3.dp)

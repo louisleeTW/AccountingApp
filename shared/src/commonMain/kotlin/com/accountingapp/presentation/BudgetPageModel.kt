@@ -382,7 +382,7 @@ class BudgetPageModel(
         progress = row.budget?.let { budget -> (row.used.toFloat() / budget.toFloat()).coerceIn(0f, 1f) },
     )
 
-    private fun grouped(amount: Long) = MoneyFormat.twd(amount).removePrefix("NT$ ")
+    private fun grouped(amount: Long) = TwdFormat.twd(amount).removePrefix("NT$ ")
 
     companion object {
         const val QUERY_FAILURE = "查詢失敗，請重新操作。"

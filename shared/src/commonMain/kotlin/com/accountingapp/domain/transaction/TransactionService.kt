@@ -1,25 +1,49 @@
 package com.accountingapp.domain.transaction
 
-import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.SequentialIds
+import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.AmountLimits
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.store.PastItem
+import com.accountingapp.domain.store.PastItems
+import com.accountingapp.domain.store.StoreRepository
+import kotlin.time.Clock
 
-/** Adds, edits, and deletes records. Balances are not checked; they can go negative. */
+/**
+ * Adds, edits, and deletes records. Balances are not checked; they can go negative.
+ * [clock] gives the save time in milliseconds; each save gets a time later than every stored one, also when the clock stands still or goes back.
+ */
 class TransactionService(
     private val repository: TransactionRepository,
     private val accounts: AccountRepository,
     private val categories: CategoryRepository,
     private val newId: () -> String = SequentialIds("transaction") { repository.getAll().map { it.id } },
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    /** The stores that a record can name. */
+    private val stores: StoreRepository,
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 
+    /**
+     * The past items of a store (收支紀錄-新增編輯.md 從過去品項帶入 Dialog): one entry for each item name in the saved records
+     * of the store whose account has [currency], with the unit price and date of its latest use. Reads the records with
+     * their line items.
+     */
+    fun pastItems(storeId: String, currency: Currency): List<PastItem> {
+        val currencies = accounts.getAll().associate { it.id to it.currency }
+        return PastItems.of(repository.getAllWithItems(), storeId) { currencies[it] == currency }
+    }
+
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
-        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder())
+        val transaction = draft.toTransaction(id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
         repository.save(transaction)
         return transaction
     }
@@ -29,7 +53,9 @@ class TransactionService(
         val original = repository.get(id) ?: fail(DomainError.TransactionNotFound)
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
-        val transaction = draft.toTransaction(id = id, createdOrder = original.createdOrder, recurring = original.recurring)
+        val transaction = draft.toTransaction(
+            id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
+        )
         repository.save(transaction)
         return transaction
     }
@@ -40,17 +66,23 @@ class TransactionService(
      */
     fun prepareRecurring(drafts: List<TransactionDraft>): List<Transaction> {
         val firstOrder = nextCreatedOrder()
+        val firstSavedAt = nextSavedAt()
         return drafts.mapIndexed { index, draft ->
-            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true)
+            draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
         }
     }
 
     /**
-     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds] and the category [keepCategoryId]
-     * may be archived or disabled, because the thing that is edited already uses them.
+     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds], the category [keepCategoryId] and the
+     * store [keepStoreId] may be archived or disabled, because the thing that is edited already uses them.
      */
-    fun check(draft: TransactionDraft, keepAccountIds: Set<String> = emptySet(), keepCategoryId: String? = null) {
-        validate(draft, keepAccountIds, keepCategoryId)
+    fun check(
+        draft: TransactionDraft,
+        keepAccountIds: Set<String> = emptySet(),
+        keepCategoryId: String? = null,
+        keepStoreId: String? = null,
+    ) {
+        validate(draft, keepAccountIds, keepCategoryId, keepStoreId)
     }
 
     fun delete(id: String) {
@@ -60,23 +92,108 @@ class TransactionService(
 
     private fun nextCreatedOrder(): Long = (repository.getAll().maxOfOrNull { it.createdOrder } ?: 0) + 1
 
+    private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
+
     private fun validate(draft: TransactionDraft, original: Transaction?) {
-        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId)
+        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId, original?.storeId)
     }
 
-    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?) {
-        if (draft.amount !in 1..Amounts.MAX_INPUT) fail(DomainError.AmountOutOfRange)
+    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?, originalStoreId: String?) {
+        val source = draft.accountId?.let(accounts::get)
+        if (draft.amount !in 1..AmountLimits.maxInput(source?.currency ?: Currency.TWD)) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
         checkAccount(draft.accountId, originalAccounts)
+        checkLineItems(draft)
         when (draft.type) {
             TransactionType.TRANSFER -> {
                 checkAccount(draft.toAccountId, originalAccounts)
                 if (draft.toAccountId == draft.accountId) fail(DomainError.SameTransferAccounts)
                 if (draft.categoryId != null) fail(DomainError.CategoryNotAllowed)
+                if (draft.storeId != null) fail(DomainError.StoreNotAllowed)
+                checkTransferCurrencies(draft, requireNotNull(source), requireNotNull(accounts.get(requireNotNull(draft.toAccountId))))
             }
-            TransactionType.EXPENSE -> checkCategory(draft.categoryId, CategoryType.EXPENSE, originalCategoryId)
-            TransactionType.INCOME -> checkCategory(draft.categoryId, CategoryType.INCOME, originalCategoryId)
+            TransactionType.EXPENSE, TransactionType.INCOME -> {
+                val expected = if (draft.type == TransactionType.EXPENSE) CategoryType.EXPENSE else CategoryType.INCOME
+                checkCategory(draft.categoryId, expected, originalCategoryId)
+                checkStore(draft.storeId, originalStoreId)
+                checkExpenseOrIncomeCurrency(draft, requireNotNull(source))
+            }
         }
+    }
+
+    /**
+     * A transfer has no line items and no receipt discount. A record without items has no receipt discount. A record
+     * with items has 1 to 100 of them, each valid, and its amount is the sum of the subtotals minus the receipt discount.
+     * The range of the amount is checked with the amount of every record.
+     */
+    private fun checkLineItems(draft: TransactionDraft) {
+        val items = draft.lineItems
+        if (draft.type == TransactionType.TRANSFER) {
+            if (items.isNotEmpty() || draft.receiptDiscount != 0L) fail(DomainError.LineItemsNotAllowed)
+            return
+        }
+        if (items.isEmpty()) {
+            if (draft.receiptDiscount != 0L) fail(DomainError.ReceiptDiscountWithoutItems)
+            return
+        }
+        if (items.size > LineItems.MAX_COUNT) fail(DomainError.TooManyLineItems)
+        items.forEach(::checkLineItem)
+        if (draft.receiptDiscount < 0) fail(DomainError.ReceiptDiscountOutOfRange)
+        val calculated = LineItems.amountOf(items, draft.receiptDiscount) ?: fail(DomainError.AmountOutOfRange)
+        if (calculated != draft.amount) fail(DomainError.LineItemsAmountMismatch)
+    }
+
+    private fun checkLineItem(item: LineItem) {
+        val name = item.name.trim()
+        if (name.isEmpty()) fail(DomainError.LineItemNameRequired)
+        if (name.length > LineItems.MAX_NAME_LENGTH) fail(DomainError.LineItemNameTooLong)
+        if (item.unitPrice < 1) fail(DomainError.LineItemPriceOutOfRange)
+        if (item.quantity !in LineItems.MIN_QUANTITY..LineItems.MAX_QUANTITY) fail(DomainError.LineItemQuantityOutOfRange)
+        // A product that does not fit in 64 bits is above any discount that fits.
+        val product = LineItems.productOf(item.unitPrice, item.quantity)
+        if (item.discount < 0 || (product != null && item.discount > product)) fail(DomainError.LineItemDiscountOutOfRange)
+    }
+
+    /** A foreign account needs a rate, a TWD account takes none, and neither takes an amount in. */
+    private fun checkExpenseOrIncomeCurrency(draft: TransactionDraft, account: Account) {
+        if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
+        if (account.currency == Currency.TWD) {
+            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+        } else {
+            val rate = (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
+            TwdConversion.toTwd(draft.amount, account.currency, rate)
+        }
+    }
+
+    /**
+     * Two accounts of one currency: one amount, no rate. A TWD account and a foreign account: the rate and the amount
+     * in of the target currency. Two different foreign currencies: not supported.
+     */
+    private fun checkTransferCurrencies(draft: TransactionDraft, from: Account, to: Account) {
+        if (from.currency == to.currency) {
+            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+            if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
+            return
+        }
+        if (from.currency != Currency.TWD && to.currency != Currency.TWD) fail(DomainError.UnsupportedTransfer)
+        val rate = (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
+        val amountIn = draft.amountIn ?: fail(DomainError.AmountInRequired)
+        if (amountIn !in 1..AmountLimits.maxInput(to.currency)) fail(DomainError.AmountInOutOfRange)
+        checkAmountInAgrees(draft.amount, amountIn, rate, from, to)
+    }
+
+    /**
+     * The amount in is the amount out converted at the rate, or the rate is the one that the edited amount in gives
+     * (TWD amount / foreign amount). Any other mix leaves the target balance, the latest rate and the TWD value
+     * of the foreign account out of line with the money that left the source account.
+     */
+    private fun checkAmountInAgrees(amount: Long, amountIn: Long, rate: ExchangeRate, from: Account, to: Account) {
+        val twdOut = from.currency == Currency.TWD
+        val recalculated = if (twdOut) TwdConversion.rateOf(amount, amountIn, to.currency)
+        else TwdConversion.rateOf(amountIn, amount, from.currency)
+        if (rate == recalculated) return
+        val converted = if (twdOut) TwdConversion.fromTwd(amount, to.currency, rate) else TwdConversion.toTwd(amount, from.currency, rate)
+        if (amountIn != converted) fail(DomainError.AmountInMismatch)
     }
 
     private fun checkAccount(accountId: String?, allowedArchived: Set<String>) {
@@ -92,13 +209,20 @@ class TransactionService(
         if (!category.enabled && categoryId != originalCategoryId) fail(DomainError.CategoryDisabled)
     }
 
+    /** The store is optional. It must exist, and it must be enabled unless the record already has it. */
+    private fun checkStore(storeId: String?, originalStoreId: String?) {
+        if (storeId == null) return
+        val store = stores.get(storeId) ?: fail(DomainError.StoreNotFound)
+        if (!store.enabled && storeId != originalStoreId) fail(DomainError.RecordStoreDisabled)
+    }
+
     companion object {
         const val MAX_NOTE_LENGTH = 100
     }
 }
 
 /** The record that a draft makes: the target account only for a transfer, the category only for the other types. */
-internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false) = Transaction(
+internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recurring: Boolean = false, savedAt: Long = 0) = Transaction(
     id = id,
     type = type,
     date = date,
@@ -109,4 +233,10 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     note = note,
     createdOrder = createdOrder,
     recurring = recurring,
+    rate = rate,
+    amountIn = amountIn.takeIf { type == TransactionType.TRANSFER },
+    savedAt = savedAt,
+    lineItems = lineItems.map { it.copy(name = it.name.trim()) },
+    receiptDiscount = receiptDiscount,
+    storeId = storeId.takeIf { type != TransactionType.TRANSFER },
 )

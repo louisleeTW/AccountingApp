@@ -5,6 +5,8 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringService
@@ -27,7 +29,10 @@ data class RecurringRowItem(
     /** For the colour of the amount: expense, income, or transfer. */
     val type: TransactionType,
     val typeText: String,
-    /** Whole New Taiwan dollars with thousands separators, without a currency sign (as in the frames). */
+    /**
+     * `NT$ 12,000` for TWD, the code and the amount for a foreign currency (`USD 1,234.56`, `JPY 12,000`), and
+     * `NT$ 3,200 → USD 100.00` (amount out → amount in) for a transfer between a TWD account and a foreign account.
+     */
     val amountText: String,
     /** The account name; a transfer shows `source → target`. The full text is the tooltip. */
     val accountText: String,
@@ -42,6 +47,9 @@ data class RecurringRowItem(
 ) {
     /** The lines of the 說明 column: the reasons, or `-` when there is none. */
     val reasonLines: List<String> get() = reasons.ifEmpty { listOf("-") }
+
+    /** The tooltip of the amount: the full amount, which the column cuts with an ellipsis when it is too long. */
+    val amountTooltip: String get() = amountText
 
     /** True when the 說明 column shows reasons (warning colour), false for the `-`. */
     val hasReasons: Boolean get() = reasons.isNotEmpty()
@@ -351,7 +359,7 @@ class RecurringListModel(
                 TransactionType.INCOME -> "收入"
                 TransactionType.TRANSFER -> "轉帳"
             },
-            amountText = MoneyFormat.twd(rule.amount).removePrefix("NT$ "),
+            amountText = amountText(rule),
             accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" } ?: account,
             categoryText = rule.categoryId?.let(::categoryName) ?: "-",
             periodText = when (rule.period) {
@@ -377,6 +385,16 @@ class RecurringListModel(
     }
 
     private fun accountName(id: String): String = accounts.get(id)?.name ?: "-"
+
+    /** An account that cannot be read counts as TWD, the currency of every rule before stage 3. */
+    private fun currencyOf(id: String?): Currency = id?.let { accounts.get(it)?.currency } ?: Currency.TWD
+
+    /** The amount of the rule in the currency of its account; a rule with an amount in shows `amount out → amount in`. */
+    private fun amountText(rule: RecurringRule): String {
+        val out = MoneyFormat.format(rule.amount, currencyOf(rule.accountId))
+        val amountIn = rule.amountIn ?: return out
+        return "$out → ${MoneyFormat.format(amountIn, currencyOf(rule.toAccountId))}"
+    }
 
     private fun categoryName(id: String): String = categories.get(id)?.name ?: "-"
 

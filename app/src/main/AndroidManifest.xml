@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 取得匯率 asks a public rate service over the network; only the currency code and the date are sent. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- 使用目前位置 and 依距離 of the store list read the position once, on request. The position stays on the device. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+
     <application
         android:name=".AccountingApplication"
         android:label="AccountingApp"

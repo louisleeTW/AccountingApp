@@ -3,23 +3,25 @@ package com.accountingapp.domain.account
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
 
 enum class AccountType { CURRENT, FIXED_DEPOSIT, CASH }
-
-enum class Currency { TWD }
 
 data class Account(
     val id: String,
     val name: String,
     val type: AccountType,
-    /** Whole New Taiwan dollars. Can be negative. */
+    /** In the smallest unit of [currency] (whole dollars for TWD, cents for USD). Can be negative. */
     val initialBalance: Long,
     val maturityDate: CalendarDate? = null,
     val interestRate: InterestRate? = null,
     val archived: Boolean = false,
     val currency: Currency = Currency.TWD,
-    /** Whole New Taiwan dollars, 0 to 999,999,999. Null means no minimum balance. Only a warning; it blocks nothing. */
+    /** In the smallest unit of [currency], 0 to 999,999,999 whole units. Null means no minimum balance. Only a warning; it blocks nothing. */
     val minimumBalance: Long? = null,
+    /** 1 unit of [currency] = this many TWD. Only for a foreign currency; null for a TWD account. */
+    val initialRate: ExchangeRate? = null,
 )
 
 /** Annual interest rate in percent, 0 to 100, at most two decimals. A note only; no interest is calculated. */

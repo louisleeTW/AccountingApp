@@ -1,6 +1,7 @@
 package com.accountingapp.domain.recurring
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -10,11 +11,18 @@ enum class RecurringState { ACTIVE, PAUSED }
 /**
  * A rule that generates one record per due date. For a transfer, [accountId] is the source account,
  * [toAccountId] the target account, and [categoryId] is null.
+ *
+ * The values follow the currencies of the accounts (週期紀錄.md 金額與匯率): a TWD rule, and a transfer in one currency,
+ * have only [amount]; an expense or income of a foreign account has [amount] and [rate]; a transfer between a TWD
+ * account and a foreign account has [amount], [rate] and [amountIn]. The record that the rule generates copies them.
  */
 data class RecurringRule(
     val id: String,
     val type: TransactionType,
-    /** Whole New Taiwan dollars, 1 or more. */
+    /**
+     * In the smallest unit of the currency of [accountId] (whole dollars for TWD, cents for USD), 1 or more. For a
+     * transfer it is the amount out of the source account.
+     */
     val amount: Long,
     val accountId: String,
     val toAccountId: String? = null,
@@ -34,11 +42,19 @@ data class RecurringRule(
     val lastProcessedDue: CalendarDate? = null,
     /** True once the rule has generated a record. The start date cannot change after that. */
     val generated: Boolean = false,
+    /**
+     * 1 unit of the foreign currency = this many TWD. It is fixed until the user edits the rule: a generated record
+     * copies it and never fetches a rate. Null for a rule that has no foreign currency, and for every rule of stage 2.
+     */
+    val rate: ExchangeRate? = null,
+    /** The amount that the target account gets, in the smallest unit of its currency. Only for a transfer between a TWD account and a foreign account. */
+    val amountIn: Long? = null,
 )
 
 /** The values that the user enters to create or edit a rule. */
 data class RecurringRuleDraft(
     val type: TransactionType,
+    /** In the smallest unit of the currency of [accountId]. */
     val amount: Long,
     val accountId: String?,
     val toAccountId: String? = null,
@@ -46,6 +62,8 @@ data class RecurringRuleDraft(
     val period: RecurringPeriod,
     val startDate: CalendarDate,
     val note: String = "",
+    val rate: ExchangeRate? = null,
+    val amountIn: Long? = null,
 )
 
 interface RecurringRuleRepository {

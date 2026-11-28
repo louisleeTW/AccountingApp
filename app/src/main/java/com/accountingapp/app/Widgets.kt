@@ -1,6 +1,17 @@
 package com.accountingapp.app
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -17,12 +28,20 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontWeight
+import com.accountingapp.app.theme.TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA
+import com.accountingapp.app.theme.TEAL_FINANCE_FETCH_RATE_SPINNER
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.RadioButton
@@ -84,6 +103,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.Typography
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.RadioOptionsStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_DIALOG_BUTTON_HEIGHT
@@ -106,6 +126,11 @@ import com.accountingapp.app.theme.DialogButtonSize
 import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_TABLE_MESSAGE_CARD_PADDING_VERTICAL
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_BORDER
+import com.accountingapp.app.theme.TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TealFinanceExtraColors
+import androidx.compose.material3.ColorScheme
 import com.accountingapp.app.theme.FieldLayout
 import com.accountingapp.app.theme.HintBlockStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_GAP
@@ -217,6 +242,8 @@ private fun FieldFrame(
     accentLabelWhenFocused: Boolean = false,
     /** The space above the label and the left of the message line; the budget dialog frame gives its own. */
     layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
+    /** False draws the error border and label but no message line: the page draws the message elsewhere (quantity and discount of an item). */
+    showMessage: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -225,7 +252,7 @@ private fun FieldFrame(
         focused -> scheme.primary
         else -> tealFinanceFieldOutlineColor(scheme)
     }
-    val message = error ?: helper
+    val message = if (showMessage) error ?: helper else null
     Column(Modifier.fillMaxWidth().alpha(alpha), Arrangement.spacedBy(TEAL_FINANCE_FIELD_MESSAGE_GAP)) {
         Row(
             modifier
@@ -282,6 +309,11 @@ fun FormTextField(
     emptyDisplay: String? = null,
     /** How the typed value is drawn (the amount fields draw thousands separators). The field text stays as typed. */
     valueTransformation: VisualTransformation? = null,
+    /**
+     * The currency code of a foreign amount: it stands inside the field before the amount, also while the field is empty (it then
+     * stands before the placeholder, [CurrencyPrefixTransformation]). It is a drawing only: the field text never holds it.
+     */
+    currencyCode: String? = null,
     /** Corner shape of the field box. */
     shape: Shape = MaterialTheme.shapes.small,
     /** Right-aligned text under the box, such as the note's `0 / 100`. */
@@ -290,6 +322,14 @@ fun FormTextField(
     accentLabelWhenFocused: Boolean = false,
     /** Box inset and message position of the frame of the form or dialog that draws the field. */
     layout: FieldLayout = TEAL_FINANCE_FORM_FIELD_LAYOUT,
+    /** The unit at the end of the box, such as the currency code `USD` (frame 75:184): 14 Medium, `muted`. */
+    suffix: String? = null,
+    /** False draws the field dimmed to 0.6 and takes no input (the amount that the line items calculate, frame 76:634). */
+    enabled: Boolean = true,
+    /** Spoken description of a field that is off, for the Title of the specification. */
+    disabledTitle: String? = null,
+    /** False draws the error border and label but not the message line (see [FieldFrame]). */
+    showMessage: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -297,13 +337,12 @@ fun FormTextField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
+        enabled = enabled,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
-        visualTransformation = when {
-            emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
-            valueTransformation != null -> valueTransformation
-            else -> VisualTransformation.None
-        },
+        visualTransformation = fieldVisualTransformation(
+            emptyDisplay, currencyCode, valueTransformation, placeholder, tealFinanceSecondaryTextColor(scheme),
+        ),
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         interactionSource = interactions,
@@ -317,14 +356,19 @@ fun FormTextField(
                 focused = focused,
                 minHeight = tealFinanceTextFieldMinHeight(singleLine, layout),
                 shape = shape,
-                alpha = 1f,
+                alpha = fieldAlpha(FieldKind.Calculated, enabled),
+                modifier = Modifier.disabledStateTitle(enabled, disabledTitle),
                 counter = counter,
                 accentLabelWhenFocused = accentLabelWhenFocused,
                 layout = layout,
+                showMessage = showMessage,
+                trailing = suffix?.let { unit ->
+                    { Text(unit, style = MaterialTheme.typography.labelLarge, color = tealFinanceSecondaryTextColor(scheme)) }
+                },
             ) {
                 // The value line is 24 high and its text is centred in it (frame 24:877), with or without a value.
                 Box(Modifier.heightIn(min = TEAL_FINANCE_FIELD_VALUE_LINE), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty() && emptyDisplay == null) {
+                    if (drawsPlaceholderText(value.isEmpty(), emptyDisplay, currencyCode)) {
                         Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tealFinanceSecondaryTextColor(scheme))
                     }
                     inner()
@@ -332,6 +376,109 @@ fun FormTextField(
             }
         },
     )
+}
+
+/**
+ * A field that shows a value and takes no input, as the frame draws 新台幣價值 (node 75:220): no border, the surface colour, a 12
+ * corner, the label above the value, and the value in Medium weight.
+ */
+@Composable
+fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = tealFinanceTextFieldMinHeight(singleLine = true))
+            .clip(MaterialTheme.shapes.small)
+            .background(scheme.surface)
+            .padding(horizontal = 16.dp, vertical = TEAL_FINANCE_FORM_FIELD_LAYOUT.textInset(hasError = false)),
+    ) {
+        Text(label, Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE), style = MaterialTheme.typography.bodySmall, color = tealFinanceFieldLabelColor(scheme, hasError = false, focused = false, accentWhenFocused = false))
+        Text(
+            value,
+            Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE),
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            color = scheme.onSurface,
+        )
+    }
+}
+
+/** The opacity of a pill button, a row of the past items, and the sort of the sheet while they cannot be used (frames 76:276, 78:424, 78:1010, 124:115). */
+internal fun pillButtonAlpha(enabled: Boolean): Float = if (enabled) 1f else TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA
+
+/**
+ * Gives [title] to accessibility as the state description while the element is off ([enabled] false). An element without a title
+ * (or while it is on) gets nothing from it.
+ */
+internal fun Modifier.disabledStateTitle(enabled: Boolean, title: String?): Modifier =
+    semantics { if (!enabled && title != null) stateDescription = title }
+
+/**
+ * The outlined pill that the form buttons share (取得匯率, 從過去品項帶入, the buttons of the sheets): the label in the accent colour, a 1dp
+ * border in the border colour, and [dimmed] to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA]. It takes no tap while [enabled] is false.
+ */
+@Composable
+internal fun OutlinedPill(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    dimmed: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val labelColor = tealFinanceOutlinedButtonLabelColor(scheme)
+    DrawnControlSizes {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.alpha(pillButtonAlpha(!dimmed)),
+            enabled = enabled,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = labelColor, disabledContentColor = labelColor),
+            border = BorderStroke(1.dp, tealFinanceFieldOutlineColor(scheme)),
+            content = content,
+        )
+    }
+}
+
+/**
+ * 取得匯率: an outlined button that is as wide as its content. While the rate loads ([loading]) it draws the spinner before the
+ * label and is dimmed to [TEAL_FINANCE_FETCH_RATE_BUTTON_DISABLED_ALPHA] (frame 76:276); [enabled] false dims it the same way and takes no tap.
+ */
+@Composable
+fun FetchRateButton(label: String, loading: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FetchRateButtonBody(
+        loading = loading,
+        enabled = enabled,
+        pill = { tappable, dimmed, content -> OutlinedPill(onClick, enabled = tappable, dimmed = dimmed, modifier = modifier) { content() } },
+        spinner = { TealFinanceSpinner(TEAL_FINANCE_FETCH_RATE_SPINNER) },
+        gap = { Spacer(Modifier.width(8.dp)) },
+        label = { Text(label) },
+    )
+}
+
+/** What 取得匯率 draws and does: the spinner before the label while the rate loads, dimmed, and a tap only when it is on and idle. */
+internal data class FetchRateButtonLook(val showsSpinner: Boolean, val tappable: Boolean, val dimmed: Boolean)
+
+internal fun fetchRateButtonLook(loading: Boolean, enabled: Boolean) =
+    FetchRateButtonLook(showsSpinner = loading, tappable = enabled && !loading, dimmed = loading || !enabled)
+
+/** The body of [FetchRateButton]; the slots let a test see what the button draws (the project has no Compose UI test library). */
+@Composable
+internal fun FetchRateButtonBody(
+    loading: Boolean,
+    enabled: Boolean,
+    pill: @Composable (tappable: Boolean, dimmed: Boolean, content: @Composable () -> Unit) -> Unit,
+    spinner: @Composable () -> Unit,
+    gap: @Composable () -> Unit,
+    label: @Composable () -> Unit,
+) {
+    val look = fetchRateButtonLook(loading, enabled)
+    pill(look.tappable, look.dimmed) {
+        if (look.showsSpinner) {
+            spinner()
+            gap()
+        }
+        label()
+    }
 }
 
 /**
@@ -358,19 +505,24 @@ internal class EmptyValueDisplay(
 }
 
 /**
- * Draws a whole number with a comma every three digits (`1250` as `1,250`). A text that is not only digits (a sign,
- * a point, a letter) is drawn as it is, so the message of the field still matches what the user sees.
- * The field text stays as typed; only the drawing and the cursor positions change.
+ * Draws a number with a comma every three digits of its whole part (`1250` as `1,250`, `1234567.89` as `1,234,567.89`). A text
+ * that is not digits with at most one decimal point (a sign, a letter, a second point, a comma) is drawn as it is, so the message of
+ * the field still matches what the user sees. The field text stays as typed; only the drawing and the cursor positions change.
  */
 internal object ThousandsSeparatorTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val digits = text.text
-        if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return TransformedText(text, OffsetMapping.Identity)
-        val n = digits.length
+        val typed = text.text
+        val point = typed.indexOf('.').let { if (it < 0) typed.length else it }
+        val whole = typed.substring(0, point)
+        val decimals = typed.substring(point).drop(1)
+        val plain = whole.all { it in '0'..'9' } && decimals.all { it in '0'..'9' }
+        // The first character after the whole part is the point; only one point is allowed.
+        if (typed.isEmpty() || !plain || whole.length <= 3) return TransformedText(text, OffsetMapping.Identity)
+        val n = whole.length
         // A comma goes before the digit at index i (1 until n) when the digits after it, counting it, are a multiple of three.
         fun commaBefore(i: Int) = i in 1 until n && (n - i) % 3 == 0
         val shown = buildString {
-            digits.forEachIndexed { i, c ->
+            typed.forEachIndexed { i, c ->
                 if (commaBefore(i)) append(',')
                 append(c)
             }
@@ -381,7 +533,7 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
             override fun transformedToOriginal(offset: Int): Int {
                 var original = 0
                 var position = 0
-                while (original < n && position < offset) {
+                while (original < typed.length && position < offset) {
                     if (commaBefore(original)) position++
                     if (position < offset) {
                         position++
@@ -395,9 +547,72 @@ internal object ThousandsSeparatorTransformation : VisualTransformation {
     }
 }
 
+/**
+ * Draws [code] and a space before an amount, after the thousands separators (`USD 1,000,000,000.00`, frame 110:486). An empty
+ * text draws the code before the [placeholder] (`USD 請輸入金額`; 週期紀錄-新增編輯.md 欄位說明: 外幣帳戶時欄位內金額前顯示幣別代碼), the
+ * placeholder in [placeholderColor] and the code in the value colour. The cursor positions skip the code: the cursor of an empty
+ * field stands after the code, and a position inside the code (or in the placeholder) maps to the start of the typed text. The
+ * field text, the selection, and the saved amount do not change; only the drawing does.
+ */
+internal class CurrencyPrefixTransformation(
+    private val code: String,
+    private val placeholder: String,
+    private val placeholderColor: Color,
+) : VisualTransformation {
+    private val prefix = "$code "
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        if (text.isEmpty()) {
+            val spans = if (placeholderColor == Color.Unspecified) {
+                emptyList()
+            } else {
+                listOf(AnnotatedString.Range(SpanStyle(color = placeholderColor), prefix.length, prefix.length + placeholder.length))
+            }
+            val mapping = object : OffsetMapping {
+                override fun originalToTransformed(offset: Int): Int = prefix.length
+
+                override fun transformedToOriginal(offset: Int): Int = 0
+            }
+            return TransformedText(AnnotatedString(prefix + placeholder, spans), mapping)
+        }
+        val inner = ThousandsSeparatorTransformation.filter(text)
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = inner.offsetMapping.originalToTransformed(offset) + prefix.length
+
+            override fun transformedToOriginal(offset: Int): Int =
+                inner.offsetMapping.transformedToOriginal((offset - prefix.length).coerceAtLeast(0))
+        }
+        return TransformedText(AnnotatedString(prefix + inner.text.text), mapping)
+    }
+}
+
+/**
+ * The transformation that a [FormTextField] draws its value with. The order decides: an [emptyDisplay] wins over a [currencyCode],
+ * a [currencyCode] wins over a [valueTransformation], and a field with none of them draws the text as typed.
+ */
+internal fun fieldVisualTransformation(
+    emptyDisplay: String?,
+    currencyCode: String?,
+    valueTransformation: VisualTransformation?,
+    placeholder: String,
+    placeholderColor: Color,
+): VisualTransformation = when {
+    emptyDisplay != null -> EmptyValueDisplay(emptyDisplay)
+    currencyCode != null -> CurrencyPrefixTransformation(currencyCode, placeholder, placeholderColor)
+    valueTransformation != null -> valueTransformation
+    else -> VisualTransformation.None
+}
+
+/**
+ * True when the field draws its placeholder as a separate text. With a value, an [emptyDisplay], or a currency code it does not:
+ * the transformation of the field draws the placeholder after the code itself ([CurrencyPrefixTransformation]).
+ */
+internal fun drawsPlaceholderText(valueIsEmpty: Boolean, emptyDisplay: String?, currencyCode: String?): Boolean =
+    valueIsEmpty && emptyDisplay == null && currencyCode == null
+
 /** Read-only field that opens a picker when pressed. */
 @Composable
-private fun PressField(
+internal fun PressField(
     value: String,
     label: String,
     placeholder: String,
@@ -413,6 +628,10 @@ private fun PressField(
     /** The kind of the field; it decides the opacity while the field cannot be used. */
     kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
+    /** Draws the 2dp accent border and the accent label while the menu of the field is open (frame 71:57). */
+    focused: Boolean = false,
+    /** The opacity that the frame draws for a state that [kind] does not know (the store field: dimmed while it loads, full when it failed); null takes it from [kind]. */
+    alpha: Float? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val focusManager = LocalFocusManager.current
@@ -421,15 +640,16 @@ private fun PressField(
         error = error,
         helper = helper,
         helperWarning = helperWarning,
-        focused = false,
+        focused = focused,
+        accentLabelWhenFocused = focused,
         minHeight = tealFinanceTextFieldMinHeight(singleLine = true),
         shape = shape,
-        alpha = fieldAlpha(kind, enabled),
+        alpha = alpha ?: fieldAlpha(kind, enabled),
         modifier = Modifier
             // A text field that had the focus releases it here. Else it gets the focus back when the picker closes, and the
             // keyboard opens again on a field that the user did not press.
             .clickable(enabled = enabled, role = Role.Button, onClick = { focusManager.clearFocus(); onClick() })
-            .semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            .disabledStateTitle(enabled, disabledTitle),
         trailing = trailing,
     ) {
         if (value.isEmpty()) {
@@ -449,13 +669,19 @@ enum class FieldKind {
 
     /** The account and category pick fields of the record and recurring rule forms (frames 36:223, 49:1447): 0.6. */
     OptionPick,
+
+    /** The date field of the record form while 取得匯率 runs (frame 76:276): 0.6, like the account field beside it. */
+    LockedByRequest,
+
+    /** A text field that shows a calculated value and takes no input, the amount of a record with line items (frame 76:634): 0.6. */
+    Calculated,
 }
 
 /** The opacity of a field of [kind]: full while it can be used, else the dimmed value of its kind. */
 internal fun fieldAlpha(kind: FieldKind, enabled: Boolean): Float =
     if (enabled) 1f else when (kind) {
         FieldKind.Plain -> DEFAULT_DISABLED_ALPHA
-        FieldKind.OptionPick -> DISABLED_FIELD_ALPHA
+        FieldKind.OptionPick, FieldKind.LockedByRequest, FieldKind.Calculated -> DISABLED_FIELD_ALPHA
     }
 
 /** What a date field draws at its end: the 清除 action ([clear]) and the calendar icon ([icon]). */
@@ -481,6 +707,8 @@ fun DateField(
     shape: Shape = MaterialTheme.shapes.small,
     /** The picker opens in a bottom sheet (the narrow layout of the record form) instead of a centred dialog. */
     asSheet: Boolean = false,
+    /** The kind of the field; it decides the opacity while the field cannot be used. */
+    kind: FieldKind = FieldKind.Plain,
 ) {
     var picking by remember { mutableStateOf(false) }
     PressField(
@@ -499,6 +727,7 @@ fun DateField(
             }
         },
         disabledTitle = disabledTitle,
+        kind = kind,
         shape = shape,
     )
     if (picking) {
@@ -600,6 +829,71 @@ fun PickerField(
         }
     }
 }
+
+/**
+ * A drop-down field over [options] (id, text), as the currency field of the account form draws it (frames 71:2, 71:57,
+ * 71:323): the arrow at the end, a menu as wide as the field with 40 high rows and the chosen row tinted, and the accent
+ * border and label while the menu is open. When [enabled] is false the field is dimmed, takes no tap, and [disabledTitle]
+ * is its spoken description.
+ */
+@Composable
+fun <T> FormDropdownField(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    enabled: Boolean,
+    onPick: (T) -> Unit,
+    disabledTitle: String? = null,
+) {
+    var open by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableIntStateOf(0) }
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
+        PressField(
+            value = options.firstOrNull { it.first == selected }?.second.orEmpty(),
+            label = label,
+            placeholder = "",
+            error = null,
+            enabled = enabled,
+            onClick = { open = true },
+            trailing = {
+                Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(scheme))
+            },
+            disabledTitle = disabledTitle,
+            focused = open,
+        )
+        DropdownMenu(
+            expanded = open && enabled,
+            onDismissRequest = { open = false },
+            modifier = Modifier.width(with(LocalDensity.current) { widthPx.toDp() }),
+            shape = MaterialTheme.shapes.small,
+            containerColor = scheme.surface,
+        ) {
+            options.forEach { (id, text) ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(FORM_DROPDOWN_ROW_HEIGHT)
+                        .background(if (id == selected) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
+                        .clickable(role = Role.Button) {
+                            open = false
+                            onPick(id)
+                        }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/** A row of the drop-down menu of [FormDropdownField] is 40 high (frame 71:57). */
+private val FORM_DROPDOWN_ROW_HEIGHT = 40.dp
+
+/** The chosen row of the menu is the accent colour at 14% (frame 71:106). */
+private const val FORM_DROPDOWN_SELECTED_ALPHA = 0.14f
 
 /** Opacity of an account or category field that cannot be used (options loading, or nothing to choose), by the frames. */
 internal const val DISABLED_FIELD_ALPHA = 0.6f
@@ -774,6 +1068,8 @@ fun FormOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     danger: Boolean = false,
+    /** Padding inside the button; the location buttons of the store dialog draw 14 and 16 (frame 93:313). */
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -781,6 +1077,7 @@ fun FormOutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        contentPadding = contentPadding,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(scheme, danger)),
         border = BorderStroke(1.dp, if (danger) scheme.error else tealFinanceFieldOutlineColor(scheme)),
         content = content,
@@ -917,7 +1214,7 @@ fun <T> RadioOptions(
             color = look.labelColor,
         )
         Row(
-            Modifier.fillMaxWidth().alpha(look.rowAlpha).semantics { if (!enabled && disabledTitle != null) stateDescription = disabledTitle },
+            Modifier.fillMaxWidth().alpha(look.rowAlpha).disabledStateTitle(enabled, disabledTitle),
             Arrangement.spacedBy(style.optionGap),
             Alignment.CenterVertically,
         ) {
@@ -1238,6 +1535,56 @@ private fun PressLayer(look: DialogButtonLook, content: @Composable () -> Unit) 
     if (look.showsPressLayer) content() else CompositionLocalProvider(LocalRippleConfiguration provides null, content = content)
 }
 
+/** The text colour and the outline colour of an outline tag. */
+internal data class OutlineTagColors(val text: Color, val outline: Color)
+
+/** `啟用中` is drawn in the success colour with a success outline; any other state is muted with the quiet outline. */
+internal fun statusTagColors(enabled: Boolean, scheme: ColorScheme, extra: TealFinanceExtraColors): OutlineTagColors =
+    if (enabled) OutlineTagColors(extra.success, extra.success)
+    else OutlineTagColors(tealFinanceSecondaryTextColor(scheme), scheme.outlineVariant)
+
+/**
+ * The state tag of a card: `啟用中` in the success colour, any other state in the muted colour, 1dp outline, 54 x 20 for a label of
+ * three characters (frame 90:49). It is an [OutlineTag], so a tag of the month list and a state tag have one size.
+ */
+@Composable
+fun StatusTag(text: String, enabled: Boolean, modifier: Modifier = Modifier) {
+    OutlineTag(text, statusTagColors(enabled, MaterialTheme.colorScheme, MaterialTheme.extraColors), modifier)
+}
+
+/** The colour of a tag role: expense danger, income success, transfer accent, item count muted (frame 102:2). */
+internal fun tagColor(role: TagRole, scheme: ColorScheme, extra: TealFinanceExtraColors): Color = when (role) {
+    TagRole.Danger -> scheme.error
+    TagRole.Success -> extra.success
+    TagRole.Accent -> scheme.primary
+    TagRole.Muted -> tealFinanceSecondaryTextColor(scheme)
+}
+
+/** A tag of the month list: the text and the outline have the colour of its kind (frames 102:2, 102:186). */
+internal fun monthTagColors(kind: MonthTagKind, scheme: ColorScheme, extra: TealFinanceExtraColors): OutlineTagColors =
+    tagColor(kind.role, scheme, extra).let { OutlineTagColors(text = it, outline = it) }
+
+/** The text of an outline tag: 12 medium (frames 102:2, 102:186). */
+internal fun tealFinanceOutlineTagTextStyle(typography: Typography): TextStyle = typography.labelMedium
+
+/**
+ * A tag with a 1dp outline and 12 medium text (frames 102:2, 102:186, 29:23): at least 20 high, 9 from the outer edge to the text on
+ * each side ([TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL]). The month list shows the type (支出, 收入, 轉帳) and the item count
+ * (明細 2) with it; the category and store cards show their state.
+ */
+@Composable
+internal fun OutlineTag(text: String, colors: OutlineTagColors, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .heightIn(min = TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT)
+            .border(TEAL_FINANCE_OUTLINE_TAG_BORDER, colors.outline, MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = tealFinanceOutlineTagTextStyle(MaterialTheme.typography), color = colors.text, maxLines = 1, softWrap = false)
+    }
+}
+
 @Composable
 fun SecondaryText(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
@@ -1267,6 +1614,57 @@ fun TableMessageCard(
     }
 }
 
+/** The tooltip of the `arrow_back` button of a page title row (the specification: 提示（Tooltip）為「返回」). */
+const val PAGE_BACK_TOOLTIP = "返回"
+
+/** The content description of the `arrow_back` button; it is the same text as [PAGE_BACK_TOOLTIP]. */
+const val PAGE_BACK_DESCRIPTION = PAGE_BACK_TOOLTIP
+
+/**
+ * Shows the plain tooltip [text] below [content] while the user presses and holds it. The release of that hold does nothing more.
+ * The tooltip is shown by the long press itself, so the built-in tooltip gesture is off. [content] draws the anchor and puts the
+ * `trigger` modifier on the element that takes the press. With an [onClick], a tap on that element runs it and a long press shows
+ * the tooltip instead of the tap (`combinedClickable`); without one, the element only takes the long press.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+internal fun TooltipOnLongPress(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable (trigger: Modifier) -> Unit,
+) {
+    val tooltipState = rememberTooltipState()
+    val scope = rememberCoroutineScope()
+    val show: () -> Unit = { scope.launch { tooltipState.show() } }
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(text) } },
+        state = tooltipState,
+        modifier = modifier,
+        enableUserInput = false,
+    ) {
+        content(
+            if (onClick != null) {
+                Modifier.combinedClickable(onClick = onClick, onLongClick = show)
+            } else {
+                Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { show() }) }
+            },
+        )
+    }
+}
+
+/**
+ * The `arrow_back` button of a page title row. A tap goes back. A press-and-hold shows the plain tooltip
+ * [PAGE_BACK_TOOLTIP] and the release of that hold does not go back ([TooltipOnLongPress]).
+ */
+@Composable
+private fun PageBackButton(onBack: () -> Unit) {
+    TooltipOnLongPress(PAGE_BACK_TOOLTIP, onClick = onBack) { trigger ->
+        Icon(TealFinanceIcons.ArrowBack, contentDescription = PAGE_BACK_DESCRIPTION, modifier = Modifier.size(24.dp).then(trigger))
+    }
+}
+
 /**
  * Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing]
  * after the title. [endContent] sits at the end of the bar (the 週期紀錄 button of the home page).
@@ -1283,13 +1681,7 @@ fun PageTopBar(
         Arrangement.spacedBy(16.dp),
         Alignment.CenterVertically,
     ) {
-        if (onBack != null) {
-            Icon(
-                TealFinanceIcons.ArrowBack,
-                contentDescription = "返回",
-                modifier = Modifier.size(24.dp).clickable(onClick = onBack),
-            )
-        }
+        if (onBack != null) PageBackButton(onBack)
         Text(title, if (endContent != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.titleLarge)
         trailing?.invoke()
         endContent?.invoke()
@@ -1353,4 +1745,12 @@ fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
     val latest by rememberUpdatedState(onChange)
     LaunchedEffect(open) { latest(open) }
     DisposableEffect(Unit) { onDispose { latest(false) } }
+}
+
+/** The icon button of a row action (edit, disable, enable), shared by the category and the store lists. */
+@Composable
+fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
+    IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
+        Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
 }

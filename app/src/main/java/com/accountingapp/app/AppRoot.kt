@@ -45,7 +45,7 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
-private enum class Tab(val label: String, val icon: ImageVector) {
+internal enum class Tab(val label: String, val icon: ImageVector) {
     Home("首頁", TealFinanceIcons.Home),
     Accounts("帳戶", TealFinanceIcons.Card),
     Categories("分類", TealFinanceIcons.Apps),
@@ -53,11 +53,33 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     Budget("預算", TealFinanceIcons.Wallet),
 }
 
+/**
+ * True only for the entry of the month list that follows the return from the edit of a record that was opened from the month list:
+ * the list then reads the month that was selected (月度檢視-月份清單 情境 點擊紀錄列). Every other entry (a tap on the bottom bar) opens
+ * the current month. `AppRoot` remembers one per composition, so a recreated activity (which shows Home) starts without it.
+ */
+internal class MonthReturnSignal {
+    var returning by mutableStateOf(false)
+        private set
+
+    /** The edit of a record or an account ends and the page of [returnTab] shows again. */
+    fun onBackFromRecord(returnTab: Tab) {
+        returning = returnTab == Tab.Month
+    }
+
+    /** Any tap on the bottom bar: the entry is a normal one. */
+    fun onBarTap() {
+        returning = false
+    }
+}
+
 private sealed class Page {
     data class Main(val tab: Tab) : Page()
     data class AccountForm(val editId: String?) : Page()
     data class RecordForm(val editId: String?) : Page()
     data object RecurringList : Page()
+    /** The store list, opened from the home page; it keeps the bottom bar with 首頁 selected (frame 90:2). */
+    data object StoreList : Page()
     data class RecurringForm(val editId: String?) : Page()
 }
 
@@ -73,6 +95,8 @@ private fun Page.kind(): PageKind = when (this) {
     is Page.AccountForm -> PageKind.AccountForm
     is Page.RecordForm -> PageKind.RecordForm
     Page.RecurringList -> PageKind.RecurringList
+    // A page that opens from the home page, with the bottom bar: the snackbar and the catch-up treat it as the home page.
+    Page.StoreList -> PageKind.Home
     is Page.RecurringForm -> PageKind.RecurringForm
 }
 
@@ -84,6 +108,7 @@ private fun Page.kind(): PageKind = when (this) {
 fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
+    val monthReturn = remember { MonthReturnSignal() }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
     // Whether a dialog of the page that is open is open (reported by the page), and the reload that it holds back.
@@ -135,12 +160,14 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
+        monthReturn.onBackFromRecord(returnTab)
         page = Page.Main(returnTab)
     }
 
     val current = page
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    if (current is Page.StoreList) BackHandler { page = Page.Main(Tab.Home); reload++ }
 
     CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
         // A form page moves above the keyboard (`takesKeyboardInset` of `:shared`). `imePadding` sits outside the Scaffold, so the
@@ -151,12 +178,13 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
         Box(Modifier.fillMaxSize().then(keyboardInset)) {
             Scaffold(
                 bottomBar = {
-                    if (current is Page.Main) {
+                    if (current is Page.Main || current is Page.StoreList) {
+                        val selectedTab = (current as? Page.Main)?.tab ?: Tab.Home
                         NavigationBar {
                             Tab.entries.forEach { tab ->
                                 NavigationBarItem(
-                                    selected = current.tab == tab,
-                                    onClick = { page = Page.Main(tab); reload++ },
+                                    selected = selectedTab == tab,
+                                    onClick = { monthReturn.onBarTap(); page = Page.Main(tab); reload++ },
                                     icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                     colors = NavigationBarItemDefaults.colors(
@@ -181,6 +209,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 app, reload, catchUp.holdsHome, ::say,
                                 onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
                                 onOpenRecurring = { page = Page.RecurringList },
+                                onOpenStores = { page = Page.StoreList },
                             )
                             Tab.Accounts -> AccountListScreen(
                                 app, reload, ::say,
@@ -191,11 +220,15 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                             ) { pendingCategoryAdd = null }
-                            Tab.Month -> MonthlyScreen(app, reload, ::say) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturn.returning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
+                        is Page.StoreList -> StoreListScreen(
+                            app, ::say, ::dialogChanged,
+                            onBack = { page = Page.Main(Tab.Home); reload++ },
+                        )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
-                        is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink)
+                        is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)
                         is Page.RecurringList -> RecurringListScreen(
                             app, reload, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },

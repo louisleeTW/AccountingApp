@@ -1,6 +1,7 @@
 package com.accountingapp.domain.transaction
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.money.ExchangeRate
 
 enum class TransactionType { EXPENSE, INCOME, TRANSFER }
 
@@ -12,7 +13,10 @@ data class Transaction(
     val id: String,
     val type: TransactionType,
     val date: CalendarDate,
-    /** Whole New Taiwan dollars, 1 or more. */
+    /**
+     * In the smallest unit of the currency of [accountId] (whole dollars for TWD, cents for USD), 1 or more.
+     * For a transfer it is the amount out of the source account.
+     */
     val amount: Long,
     val accountId: String,
     val toAccountId: String? = null,
@@ -22,7 +26,88 @@ data class Transaction(
     val createdOrder: Long,
     /** True for a record that a recurring rule generated. The mark stays when the rule is deleted or the record is edited. */
     val recurring: Boolean = false,
+    /**
+     * The rate used by the record: 1 unit of the foreign currency = this many TWD. Set for an expense or income of a
+     * foreign account and for a transfer between a TWD account and a foreign account; null otherwise.
+     */
+    val rate: ExchangeRate? = null,
+    /**
+     * The amount that the target account gets, in the smallest unit of its currency. Set only for a transfer between
+     * a TWD account and a foreign account; for every other transfer the target gets [amount].
+     */
+    val amountIn: Long? = null,
+    /** When the record was last saved (added or edited); a later save has a larger value. 0 for a record of stage 2. */
+    val savedAt: Long = 0,
+    /** The store of the record, or null. A record keeps the id; the name of the store is read from the store. */
+    val storeId: String? = null,
+    /** The line items of an expense or income in the order of adding; none for a transfer and for a record without items. */
+    val lineItems: List<LineItem> = emptyList(),
+    /** The discount of the whole receipt, in the smallest unit of the currency; 0 when the record has no line items. */
+    val receiptDiscount: Long = 0,
 )
+
+/**
+ * One line item of a record. The prices are in the smallest unit of the currency of the account of the record. The name
+ * has no space around it when the item is saved.
+ */
+data class LineItem(val name: String, val unitPrice: Long, val quantity: Int, val discount: Long) {
+    /**
+     * Unit price x quantity - discount, or null when the product, or the product minus the discount, does not fit in a
+     * 64-bit integer, in either direction. The service refuses a unit price below 1 and a discount below 0 or above the
+     * product; this property does not depend on that. The quantity is 0 or more.
+     */
+    val subtotal: Long?
+        get() {
+            val product = LineItems.productOf(unitPrice, quantity) ?: return null
+            if (discount < 0 && product > Long.MAX_VALUE + discount) return null
+            if (discount > 0 && product < Long.MIN_VALUE + discount) return null
+            return product - discount
+        }
+}
+
+/**
+ * The item list of a record that a repository read without its line items ([TransactionRepository.getAll]). It is
+ * empty and equal to every other empty list, so the record shows no items; a repository that gets such a record in
+ * [TransactionRepository.save] keeps the items that it has stored. Any other list, also an empty one, replaces them.
+ */
+internal object ItemsNotRead : AbstractList<LineItem>() {
+    override val size: Int get() = 0
+    override fun get(index: Int): LineItem = throw IndexOutOfBoundsException("Index: $index, Size: 0")
+}
+
+/** The limits and the calculation of the line items of a record. */
+object LineItems {
+    const val MAX_COUNT = 100
+    const val MAX_NAME_LENGTH = 50
+    const val MIN_QUANTITY = 1
+    const val MAX_QUANTITY = 999
+
+    /** Unit price x quantity, or null when it does not fit in a 64-bit integer, in either direction. The quantity is 0 or more. */
+    fun productOf(unitPrice: Long, quantity: Int): Long? {
+        if (unitPrice == 0L || quantity == 0) return 0
+        if (unitPrice > Long.MAX_VALUE / quantity) return null
+        if (unitPrice < Long.MIN_VALUE / quantity) return null
+        return unitPrice * quantity
+    }
+
+    /**
+     * The amount of a record with items: the sum of the subtotals minus [receiptDiscount]. Null when a product, the
+     * sum, or the result does not fit in a 64-bit integer, in either direction. The result can be 0 or below 0; the
+     * caller checks the range of an amount.
+     */
+    fun amountOf(items: List<LineItem>, receiptDiscount: Long): Long? {
+        var sum = 0L
+        for (item in items) {
+            val subtotal = item.subtotal ?: return null
+            if (subtotal > 0 && sum > Long.MAX_VALUE - subtotal) return null
+            if (subtotal < 0 && sum < Long.MIN_VALUE - subtotal) return null
+            sum += subtotal
+        }
+        if (receiptDiscount < 0 && sum > Long.MAX_VALUE + receiptDiscount) return null
+        if (receiptDiscount > 0 && sum < Long.MIN_VALUE + receiptDiscount) return null
+        return sum - receiptDiscount
+    }
+}
 
 /** The values that the user enters to add or edit a record. */
 data class TransactionDraft(
@@ -33,4 +118,11 @@ data class TransactionDraft(
     val toAccountId: String? = null,
     val categoryId: String? = null,
     val note: String = "",
+    val rate: ExchangeRate? = null,
+    val amountIn: Long? = null,
+    /** For an expense or income: the line items, and the amount is their sum minus [receiptDiscount]. */
+    val lineItems: List<LineItem> = emptyList(),
+    val receiptDiscount: Long = 0,
+    /** For an expense or income: the store of the record, or null. A transfer has none. */
+    val storeId: String? = null,
 )

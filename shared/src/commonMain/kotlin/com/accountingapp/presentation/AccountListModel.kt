@@ -6,13 +6,15 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.MoneyFormat
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
-object MoneyFormat {
-    fun twd(amount: Long): String {
-        val digits = kotlin.math.abs(amount).toString().reversed().chunked(3).joinToString(",").reversed()
-        return if (amount < 0) "-NT$ $digits" else "NT$ $digits"
-    }
+object TwdFormat {
+    fun twd(amount: Long): String = MoneyFormat.format(amount, Currency.TWD)
+
+    /** The TWD value of a foreign account: `約 NT$ 3,100`, and `約 -NT$ 1,200` for a negative value. */
+    fun approximately(amount: Long): String = "約 ${twd(amount)}"
 }
 
 /** The result of one user action: a message to show as success or as error. */
@@ -30,14 +32,17 @@ data class AccountRow(
     val id: String,
     val name: String,
     val typeLabel: String,
+    /** The balance in the currency of the account: `NT$ 1,200`, `-USD 1,200.00`, `JPY 12,000`. */
     val balanceText: String,
     /** Maturity date and rate of a fixed deposit, or `-`. */
     val detailText: String,
     val archived: Boolean,
-    /** Type, maturity date and rate in one line, for the card: `定存 · 2027/03/15 · 利率 1.55%`. */
+    /** Type, maturity date and rate in one line, for the card: `定存 · 2027/03/15、1.55%`. */
     val summaryText: String = typeLabel,
     /** The balance is below the minimum balance. Archived accounts show it too. */
     val belowMinimum: Boolean = false,
+    /** The second line of a foreign account: `約 NT$ 3,100`. Null for a TWD account, which shows no second line. */
+    val twdValueText: String? = null,
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) BELOW_MINIMUM_HINT else null
@@ -74,32 +79,30 @@ fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boo
 class AccountListModel(private val accounts: AccountService, private val balances: BalanceService) {
     fun load(showArchived: Boolean): AccountListState {
         val rows = accounts.list(includeArchived = showArchived).map {
-            val detail = listOfNotNull(
+            val dateAndRate = listOfNotNull(
                 it.maturityDate?.let(::formatDate),
                 it.interestRate?.let { rate -> "$rate%" },
-            ).joinToString("、").ifEmpty { "-" }
+            ).joinToString("、")
             val typeLabel = when (it.type) {
                 AccountType.CURRENT -> "活存"
                 AccountType.FIXED_DEPOSIT -> "定存"
                 AccountType.CASH -> "隨身現金"
             }
-            val balance = balances.balanceOf(it.id)
+            val shown = balances.accountBalanceOf(it.id)
+            val balance = shown.balance
             AccountRow(
                 id = it.id,
                 name = it.name,
                 typeLabel = typeLabel,
-                balanceText = MoneyFormat.twd(balance),
-                detailText = detail,
+                balanceText = MoneyFormat.format(balance, it.currency),
+                detailText = dateAndRate.ifEmpty { "-" },
                 archived = it.archived,
-                summaryText = listOfNotNull(
-                    typeLabel,
-                    it.maturityDate?.let(::formatDate),
-                    it.interestRate?.let { rate -> "利率 $rate%" },
-                ).joinToString(" · "),
+                summaryText = listOfNotNull(typeLabel, dateAndRate.ifEmpty { null }).joinToString(" · "),
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
+                twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
             )
         }
-        return AccountListState(rows, MoneyFormat.twd(balances.totalAssets()))
+        return AccountListState(rows, TwdFormat.twd(balances.totalAssets()))
     }
 
     fun archive(id: String): ActionOutcome = run(id, "封存", "封存成功，此帳戶(%s)已封存。", "封存失敗，此帳戶(%s)已封存。") {

@@ -10,7 +10,8 @@ CREATE TABLE account (
     interest_rate TEXT,
     archived INTEGER NOT NULL,
     currency TEXT NOT NULL,
-    minimum_balance INTEGER
+    minimum_balance INTEGER,
+    initial_rate INTEGER
 );
 
 CREATE TABLE category (
@@ -31,7 +32,33 @@ CREATE TABLE record (
     category_id TEXT,
     note TEXT NOT NULL,
     created_order INTEGER NOT NULL,
-    recurring INTEGER NOT NULL DEFAULT 0
+    recurring INTEGER NOT NULL DEFAULT 0,
+    rate INTEGER,
+    amount_in INTEGER,
+    saved_at INTEGER NOT NULL DEFAULT 0,
+    store_id TEXT,
+    receipt_discount INTEGER NOT NULL DEFAULT 0
+);
+
+-- The line items of a record, in the order of adding (position 0, 1, ...). They go with their record: the repository
+-- writes and deletes them in the same database transaction as the record.
+CREATE TABLE line_item (
+    record_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    unit_price INTEGER NOT NULL,
+    quantity INTEGER NOT NULL,
+    discount INTEGER NOT NULL,
+    PRIMARY KEY (record_id, position)
+);
+
+CREATE TABLE store (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    latitude REAL,
+    longitude REAL,
+    note TEXT NOT NULL,
+    enabled INTEGER NOT NULL
 );
 
 CREATE TABLE budget (
@@ -56,7 +83,9 @@ CREATE TABLE recurring_rule (
     state TEXT NOT NULL,
     created_order INTEGER NOT NULL,
     last_processed_due TEXT,
-    generated INTEGER NOT NULL
+    generated INTEGER NOT NULL,
+    rate INTEGER,
+    amount_in INTEGER
 );
 
 selectAccount:
@@ -66,12 +95,13 @@ selectAllAccounts:
 SELECT * FROM account ORDER BY rowid;
 
 insertAccountIfMissing:
-INSERT OR IGNORE INTO account (id, name, type, initial_balance, maturity_date, interest_rate, archived, currency, minimum_balance)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO account (id, name, type, initial_balance, maturity_date, interest_rate, archived, currency, minimum_balance, initial_rate)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateAccount:
 UPDATE account SET name = :name, type = :type, initial_balance = :initial_balance, maturity_date = :maturity_date,
-    interest_rate = :interest_rate, archived = :archived, currency = :currency, minimum_balance = :minimum_balance
+    interest_rate = :interest_rate, archived = :archived, currency = :currency, minimum_balance = :minimum_balance,
+    initial_rate = :initial_rate
 WHERE id = :id;
 
 selectCategory:
@@ -95,17 +125,45 @@ selectAllRecords:
 SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
-INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
+    rate, amount_in, saved_at, store_id, receipt_discount)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
-    recurring = :recurring
+    recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at, store_id = :store_id,
+    receipt_discount = :receipt_discount
 WHERE id = :id;
 
 deleteRecord:
 DELETE FROM record WHERE id = ?;
+
+selectLineItemsOf:
+SELECT * FROM line_item WHERE record_id = ? ORDER BY position;
+
+selectAllLineItems:
+SELECT * FROM line_item ORDER BY record_id, position;
+
+insertLineItem:
+INSERT INTO line_item (record_id, position, name, unit_price, quantity, discount) VALUES (?, ?, ?, ?, ?, ?);
+
+deleteLineItemsOf:
+DELETE FROM line_item WHERE record_id = ?;
+
+selectStore:
+SELECT * FROM store WHERE id = ?;
+
+selectAllStores:
+SELECT * FROM store ORDER BY rowid;
+
+insertStoreIfMissing:
+INSERT OR IGNORE INTO store (id, name, latitude, longitude, note, enabled)
+VALUES (?, ?, ?, ?, ?, ?);
+
+updateStore:
+UPDATE store SET name = :name, latitude = :latitude, longitude = :longitude, note = :note, enabled = :enabled
+WHERE id = :id;
 
 selectBudgetsOf:
 SELECT * FROM budget WHERE kind = ? AND target_id = ?;
@@ -125,13 +183,14 @@ SELECT * FROM recurring_rule ORDER BY rowid;
 
 insertRecurringRuleIfMissing:
 INSERT OR IGNORE INTO recurring_rule (id, type, amount, account_id, to_account_id, category_id, period, start_date,
-    anchor_date, note, state, created_order, last_processed_due, generated)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    anchor_date, note, state, created_order, last_processed_due, generated, rate, amount_in)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecurringRule:
 UPDATE recurring_rule SET type = :type, amount = :amount, account_id = :account_id, to_account_id = :to_account_id,
     category_id = :category_id, period = :period, start_date = :start_date, anchor_date = :anchor_date, note = :note,
-    state = :state, created_order = :created_order, last_processed_due = :last_processed_due, generated = :generated
+    state = :state, created_order = :created_order, last_processed_due = :last_processed_due, generated = :generated,
+    rate = :rate, amount_in = :amount_in
 WHERE id = :id;
 
 deleteRecurringRule:

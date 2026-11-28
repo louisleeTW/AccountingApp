@@ -133,3 +133,12 @@ fun loadingCardStyle(site: LoadingSite): LoadingCardStyle = when (site) {
 /** The text 載入中 of a loading card: 14 Regular, `muted`; the line height is that of [style]. */
 fun tealFinanceLoadingCardTextStyle(typography: Typography, style: LoadingCardStyle): TextStyle =
     typography.bodyMedium.copy(lineHeight = style.textLineHeight)
+
+/** Spinner in the 取得匯率 button while the rate loads: a 20 box, as the frame `stage-3 新增紀錄 外幣支出 取得匯率中` draws it (node 76:330). */
+val TEAL_FINANCE_FETCH_RATE_SPINNER = SpinnerKind.K5
+
+/** Spinner in the white circle of the record edit form while its record loads (frame `stage-3 編輯紀錄 載入中`, node 124:492). */
+val TEAL_FINANCE_RECORD_LOADING_SPINNER = SpinnerKind.K3
+
+/** The white circle of the loading state of the record edit form: 56 across, as the circle of the saving mask (frame node 124:492). */
+val TEAL_FINANCE_RECORD_LOADING_CIRCLE: Dp = 56.dp

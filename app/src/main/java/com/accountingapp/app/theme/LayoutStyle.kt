@@ -229,8 +229,11 @@ val TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT: Dp = 17.dp
 
 // Recurring rule list, recurring rule form and their dialogs (QA round 4, part E3).
 
-/** The note field of the recurring rule form is a one line field of 60 like the other fields (frames 40:1272, 40:1326, 49:1613); the record form draws 96 (frame 52:263). */
-const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = true
+/**
+ * The note field of the recurring rule form is a multi line box of 96 like the record form (stage-3 frames 108:58, 110:2; the spec
+ * calls the field 多行文字). The stage-2 frames (40:1272, 49:1613) drew one line of 60.
+ */
+const val TEAL_FINANCE_RECURRING_NOTE_SINGLE_LINE: Boolean = false
 
 /** The multi line text box of the record form note (frame 52:263). */
 val TEAL_FINANCE_NOTE_FIELD_MULTILINE_HEIGHT: Dp = 96.dp
@@ -466,3 +469,92 @@ fun tealFinanceDialogProperties(): DialogProperties =
  * (`decorFitsSystemWindows` true) lies between the status bar and the navigation bar and puts the dialog 12.4 too low.
  */
 fun tealFinanceDatePickerDialogProperties(): DialogProperties = tealFinanceDialogProperties()
+
+// Month list (frames `stage-3 月份清單 ...`, 102:2 and 102:186). The line boxes and gaps are the heights of the layers in the
+// Figma metadata of frame 102:2: record card 358 x 132 (title 19, tag row 20, three summary lines 17, 4 between the boxes, 1 dp
+// border + 12 padding), category table 358 x 178 (title 19, header row 17, category rows 19, divider 1, sum row 19, 10 between the
+// boxes, 1 dp border + 16 padding), label 紀錄清單 17 between two gaps of 12.
+
+/** The label 紀錄清單 (frame layer 紀錄清單 標題). */
+val TEAL_FINANCE_MONTH_LABEL_HEIGHT: Dp = 17.dp
+
+/** The card border and padding, on each side: record card 1 + 12 vertical (and 1 + 16 horizontal), table card 1 + 16. */
+val TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL: Dp = 13.dp
+val TEAL_FINANCE_MONTH_TABLE_PADDING: Dp = 17.dp
+
+/** Record card: title line, summary line (date, account, 商店 … · 備註 …), and the gap between the boxes of the text group. */
+val TEAL_FINANCE_MONTH_TITLE_LINE: Dp = 19.dp
+val TEAL_FINANCE_MONTH_SUMMARY_LINE: Dp = 17.dp
+val TEAL_FINANCE_MONTH_RECORD_GAP: Dp = 4.dp
+
+/** Category table: header row (分類, 金額), category row and sum row, the divider, and the gap between the boxes. */
+val TEAL_FINANCE_MONTH_TABLE_HEADER_LINE: Dp = 17.dp
+val TEAL_FINANCE_MONTH_TABLE_ROW_LINE: Dp = 19.dp
+val TEAL_FINANCE_MONTH_TABLE_DIVIDER: Dp = 1.dp
+val TEAL_FINANCE_MONTH_TABLE_GAP: Dp = 10.dp
+
+/** Height of a record card with [summaryLines] summary lines (3 for a record, 2 for a transfer, which has no account line): 132 / 111. */
+fun tealFinanceMonthRecordCardHeight(summaryLines: Int): Dp =
+    TEAL_FINANCE_MONTH_RECORD_PADDING_VERTICAL * 2 + TEAL_FINANCE_MONTH_TITLE_LINE + TEAL_FINANCE_MONTH_RECORD_GAP +
+        tealFinanceCategoryTagHeight() + (TEAL_FINANCE_MONTH_RECORD_GAP + TEAL_FINANCE_MONTH_SUMMARY_LINE) * summaryLines
+
+/** Height of a category table with [categoryRows] category rows: 178 for two rows, 149 for one. */
+fun tealFinanceMonthTableCardHeight(categoryRows: Int): Dp =
+    TEAL_FINANCE_MONTH_TABLE_PADDING * 2 + TEAL_FINANCE_MONTH_TITLE_LINE +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_HEADER_LINE) +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_ROW_LINE) * categoryRows +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_DIVIDER) +
+        (TEAL_FINANCE_MONTH_TABLE_GAP + TEAL_FINANCE_MONTH_TABLE_ROW_LINE)
+
+/**
+ * The outline tag of a record card and the state tag of a category or store card (frames 102:186, 29:23, 90:49): 20 high, and 9 from
+ * the outer edge to the text on each side. The 1 dp border of Compose takes no space of its own, so the padding is the whole 9.
+ * The height is a minimum: at a larger font scale the tag grows with its text and the outline stays around it.
+ */
+val TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL: Dp = 9.dp
+val TEAL_FINANCE_OUTLINE_TAG_MIN_HEIGHT: Dp = 20.dp
+
+/** Outer width of an outline tag whose text is [textWidth] wide: 支出 (24) is 42, 明細 3 (34) is 52, a three-character state (36) is 54. */
+fun tealFinanceOutlineTagWidth(textWidth: Dp): Dp = textWidth + TEAL_FINANCE_OUTLINE_TAG_PADDING_HORIZONTAL * 2
+
+/** The outline of a tag: 1 wide (frames 102:2, 102:186, 29:23). */
+val TEAL_FINANCE_OUTLINE_TAG_BORDER: Dp = 1.dp
+
+// Month list, more values of the Figma metadata of frame 102:186.
+
+/** Space around the items of the month list (content x 16, switcher y 16) and between them (the label 紀錄清單 too). */
+val TEAL_FINANCE_MONTH_LIST_PADDING: Dp = 16.dp
+val TEAL_FINANCE_MONTH_LIST_GAP: Dp = 12.dp
+
+/** Record card: 1 dp border + 16 to the text on each side, 12 between the summary column and the amount column. */
+val TEAL_FINANCE_MONTH_RECORD_PADDING_HORIZONTAL: Dp = 17.dp
+val TEAL_FINANCE_MONTH_RECORD_COLUMN_GAP: Dp = 12.dp
+
+/** Record card: 6 between two tags, 2 between two amount lines. */
+val TEAL_FINANCE_MONTH_TAG_GAP: Dp = 6.dp
+val TEAL_FINANCE_MONTH_AMOUNT_GAP: Dp = 2.dp
+
+/** Record card: the line box of the first amount (18 bold) and of the amount in of a transfer (16 medium). */
+val TEAL_FINANCE_MONTH_AMOUNT_LINE: Dp = 22.dp
+val TEAL_FINANCE_MONTH_TRANSFER_IN_LINE: Dp = 19.dp
+
+/** Category table: the category column is 196 of the row of 324; the amount takes the rest, at the end. */
+val TEAL_FINANCE_MONTH_TABLE_LABEL_WIDTH: Dp = 196.dp
+val TEAL_FINANCE_MONTH_TABLE_ROW_WIDTH: Dp = 324.dp
+
+/** The weight of the category column of a table row: 196 / 324. */
+fun tealFinanceMonthTableLabelShare(): Float = TEAL_FINANCE_MONTH_TABLE_LABEL_WIDTH / TEAL_FINANCE_MONTH_TABLE_ROW_WIDTH
+
+/** Month switcher (frame layer 月份切換器): a pill of 118 x 40, icons of 20 at 5 from each edge, the month in a line of 19. */
+val TEAL_FINANCE_MONTH_SWITCHER_HEIGHT: Dp = 40.dp
+val TEAL_FINANCE_MONTH_SWITCHER_MIN_WIDTH: Dp = 118.dp
+val TEAL_FINANCE_MONTH_SWITCHER_ICON: Dp = 20.dp
+val TEAL_FINANCE_MONTH_SWITCHER_ICON_INSET: Dp = 5.dp
+val TEAL_FINANCE_MONTH_SWITCHER_TEXT_LINE: Dp = 19.dp
+
+/** The touch box of an arrow of the switcher is 24 wide; the icon is centred in it. */
+val TEAL_FINANCE_MONTH_SWITCHER_ARROW_WIDTH: Dp = 24.dp
+
+/** The horizontal padding of the switcher that puts each icon [TEAL_FINANCE_MONTH_SWITCHER_ICON_INSET] from the outer edge: 3. */
+fun tealFinanceMonthSwitcherPadding(): Dp =
+    TEAL_FINANCE_MONTH_SWITCHER_ICON_INSET - (TEAL_FINANCE_MONTH_SWITCHER_ARROW_WIDTH - TEAL_FINANCE_MONTH_SWITCHER_ICON) / 2

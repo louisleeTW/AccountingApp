@@ -2,9 +2,10 @@ package com.accountingapp.domain
 
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.Currency
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -139,6 +140,43 @@ class AccountServiceTest {
     }
 
     @Test
+    fun updateStoresTheInterestRateOfAUsdFixedDepositAndReadsItBack() {
+        val account = service.create(
+            "Edit USD", AccountType.FIXED_DEPOSIT, 10_000,
+            currency = Currency.USD, initialRate = ExchangeRate.parse("31.00"),
+        )
+
+        service.update(
+            id = account.id,
+            name = "Edit USD",
+            initialBalance = 12_050,
+            maturityDate = CalendarDate(2028, 1, 31),
+            interestRate = InterestRate.parse("2.25"),
+            minimumBalance = 5_025,
+            initialRate = ExchangeRate.parse("31.50"),
+        )
+
+        val stored = service.get(account.id)!!
+        assertEquals("2.25", stored.interestRate.toString())
+        assertEquals(CalendarDate(2028, 1, 31), stored.maturityDate)
+        assertEquals(12_050L, stored.initialBalance)
+        assertEquals(5_025L, stored.minimumBalance)
+        assertEquals(ExchangeRate.parse("31.50"), stored.initialRate)
+        assertEquals(Currency.USD, stored.currency)
+    }
+
+    @Test
+    fun updateReplacesAnEarlierInterestRateWithTheNewOne() {
+        val account = service.create(
+            "定存", AccountType.FIXED_DEPOSIT, 5_000, interestRate = InterestRate.parse("1.5"),
+        )
+
+        service.update(account.id, "定存", 5_000, interestRate = InterestRate.parse("2.25"))
+
+        assertEquals("2.25", service.get(account.id)!!.interestRate.toString())
+    }
+
+    @Test
     fun updateMayKeepOwnNameButNotTakeAnotherAccountName() {
         val a = service.create("A", AccountType.CASH, 0)
         service.create("B", AccountType.CASH, 0)
@@ -147,6 +185,69 @@ class AccountServiceTest {
         val error = assertFailsWith<DomainException> { service.update(a.id, name = "b", initialBalance = 0) }
 
         assertEquals(DomainError.DuplicateName, error.error)
+    }
+
+    @Test
+    fun updateRefusedForADuplicateNameWithOtherCaseAndSpacesKeepsTheStoredAccount() {
+        val storeA = service.create("Store A", AccountType.CURRENT, 1_200)
+        val storeB = service.create("Store B", AccountType.CURRENT, 2_500, minimumBalance = 300)
+
+        val error = assertFailsWith<DomainException> {
+            service.update(storeB.id, name = " store a ", initialBalance = 9_999, minimumBalance = 777)
+        }
+
+        assertEquals(DomainError.DuplicateName, error.error)
+        val stored = service.get(storeB.id)!!
+        assertEquals("Store B", stored.name)
+        assertEquals(2_500L, stored.initialBalance)
+        assertEquals(300L, stored.minimumBalance)
+        assertEquals(storeB, stored)
+        assertEquals(storeA, service.get(storeA.id))
+    }
+
+    @Test
+    fun updateRefusedForTheNameOfAUsdFixedDepositKeepsTheStoredAccountAndTheOtherAccount() {
+        val editUsd = service.create(
+            "Edit USD", AccountType.FIXED_DEPOSIT, 10_000,
+            currency = Currency.USD, initialRate = ExchangeRate.parse("31.00"),
+        )
+        val storeB = service.create("Store B", AccountType.CURRENT, 2_500, minimumBalance = 300)
+
+        val error = assertFailsWith<DomainException> {
+            service.update(storeB.id, name = " EDIT usd ", initialBalance = 2_500, minimumBalance = 300)
+        }
+
+        assertEquals(DomainError.DuplicateName, error.error)
+        assertEquals("Store B", service.get(storeB.id)!!.name)
+        assertEquals(storeB, service.get(storeB.id))
+        assertEquals(editUsd, service.get(editUsd.id))
+    }
+
+    @Test
+    fun updateChangesTheNameBalanceAndMinimumBalanceOfATwdAccount() {
+        val storeA = service.create("Store A", AccountType.CURRENT, 1_200)
+
+        service.update(storeA.id, name = "Store B", initialBalance = 2_500, minimumBalance = 300)
+
+        val stored = service.get(storeA.id)!!
+        assertEquals("Store B", stored.name)
+        assertEquals(2_500L, stored.initialBalance)
+        assertEquals(300L, stored.minimumBalance)
+        assertEquals(Currency.TWD, stored.currency)
+    }
+
+    @Test
+    fun updateOfAnArchivedAccountIsRefusedAndTheStoredAccountStays() {
+        val account = service.create("Old Store", AccountType.CASH, 700, minimumBalance = 50)
+        val archived = service.archive(account.id)
+
+        val error = assertFailsWith<DomainException> {
+            service.update(account.id, name = "New Name", initialBalance = 1, minimumBalance = null)
+        }
+
+        assertEquals(DomainError.AccountArchived, error.error)
+        assertEquals(archived, service.get(account.id))
+        assertEquals("Old Store", service.get(account.id)!!.name)
     }
 
     @Test

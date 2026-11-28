@@ -8,6 +8,7 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
@@ -24,7 +25,7 @@ class TransactionFormModelTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val accounts = AccountService(accountRepo)
     private val categories = CategoryService(categoryRepo)
-    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo)
+    private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val model = TransactionFormModel(transactions, accounts, categories, BalanceService(accountRepo, transactionRepo))
     private val today = CalendarDate(2026, 11, 14)
 
@@ -47,7 +48,7 @@ class TransactionFormModelTest {
 
     @Test
     fun amountMessagesFollowTheSpec() {
-        assertEquals("請輸入金額", model.validate(expenseForm("")).amount)
+        assertEquals("請輸入金額。", model.validate(expenseForm("")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("0")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("1.5")).amount)
         assertEquals("金額須為大於 0 的整數。", model.validate(expenseForm("-3")).amount)
@@ -61,13 +62,13 @@ class TransactionFormModelTest {
         val form = TransactionForm(TransactionType.EXPENSE, today, "5", null, null, null, "字".repeat(101))
         val errors = model.validate(form)
 
-        assertEquals("請選擇帳戶", errors.account)
-        assertEquals("請選擇分類", errors.category)
+        assertEquals("請選擇帳戶。", errors.account)
+        assertEquals("請選擇分類。", errors.category)
         assertEquals("備註不可超過 100 字。", errors.note)
 
         val transfer = TransactionForm(TransactionType.TRANSFER, today, "5", null, null, null, "")
-        assertEquals("請選擇轉出帳戶", model.validate(transfer).account)
-        assertEquals("請選擇轉入帳戶", model.validate(transfer).toAccount)
+        assertEquals("請選擇轉出帳戶。", model.validate(transfer).account)
+        assertEquals("請選擇轉入帳戶。", model.validate(transfer).toAccount)
     }
 
     @Test

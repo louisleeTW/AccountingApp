@@ -13,6 +13,11 @@ data class CalendarDate(val year: Int, val month: Int, val day: Int) : Comparabl
         compareValuesBy(this, other, { it.year }, { it.month }, { it.day })
 }
 
+/** `yyyy-MM-dd`, for example `2026-10-30`: the year padded to 4 digits, the month and the day to 2.
+ * Text order equals date order for years 1000 to 9999. */
+internal fun CalendarDate.isoText(): String =
+    "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-${day.toString().padStart(2, '0')}"
+
 /** One calendar month, for example 2026/10. */
 data class YearMonth(val year: Int, val month: Int) : Comparable<YearMonth> {
     init {

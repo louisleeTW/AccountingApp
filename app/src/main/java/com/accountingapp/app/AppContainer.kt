@@ -3,10 +3,13 @@ package com.accountingapp.app
 import android.content.Context
 import com.accountingapp.data.AccountingServices
 import com.accountingapp.data.openAccountingDatabase
+import com.accountingapp.data.rate.HttpRateTransport
+import com.accountingapp.domain.rate.RateFetcher
 import com.accountingapp.domain.recurring.CatchUpResult
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.CatchUpCoordinator
 import com.accountingapp.presentation.RecurringListMemory
+import com.accountingapp.presentation.StoreListMemory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +27,15 @@ class AppContainer(private val context: Context) {
      * the process (see [AccountingApplication] and [RecurringListMemory]).
      */
     val recurringListMemory = RecurringListMemory()
+
+    /** The last store list that a query read, for the whole run of the app (the page shows it when a later query fails). */
+    val storeListMemory = StoreListMemory()
+
+    /** Keeps the month list model while the edit of a record is open, so the return reads the month that was selected. */
+    internal val monthlyPageKeeper = MonthlyPageKeeper()
+
+    /** 取得匯率 for the record form and the recurring rule form (收支紀錄, 週期紀錄); one per process. */
+    val rateFetcher = RateFetcher(HttpRateTransport())
 
     /** Decides when the catch-up of recurring records runs; one per process, so a recreated activity asks the same one. */
     val catchUp = CatchUpCoordinator()
