@@ -785,12 +785,12 @@ class ExchangeRateLimitServicesTest {
         f.transactions.edit(storedRecord.id, expense(accUsd, 1_000, ExchangeRate.parse("9999.999999")))
         f.recurring.update(storedRule.id, usdRule(accUsd, ExchangeRate.parse("9999.999999")), f.today)
 
-        val stored = "is 9999.999999 (9999999999 millionths)"
-        assertEquals(9_999_999_999L, f.accounts.get(account.id)!!.initialRate!!.micros, "the initial rate of the new account $stored")
-        assertEquals(9_999_999_999L, f.transactionRepo.get(record.id)!!.rate!!.micros, "the rate of the new record $stored")
-        assertEquals(9_999_999_999L, f.recurring.get(rule.id)!!.rate!!.micros, "the rate of the new rule $stored")
-        assertEquals(9_999_999_999L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros, "the rate of the edited record $stored")
-        assertEquals(9_999_999_999L, f.recurring.get(storedRule.id)!!.rate!!.micros, "the rate of the changed rule $stored")
+        val rateIsLimit = "is 9999.999999 (9999999999 millionths)"
+        assertEquals(9_999_999_999L, f.accounts.get(account.id)!!.initialRate!!.micros, "the initial rate of the new account $rateIsLimit")
+        assertEquals(9_999_999_999L, f.transactionRepo.get(record.id)!!.rate!!.micros, "the rate of the new record $rateIsLimit")
+        assertEquals(9_999_999_999L, f.recurring.get(rule.id)!!.rate!!.micros, "the rate of the new rule $rateIsLimit")
+        assertEquals(9_999_999_999L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros, "the rate of the edited record $rateIsLimit")
+        assertEquals(9_999_999_999L, f.recurring.get(storedRule.id)!!.rate!!.micros, "the rate of the changed rule $rateIsLimit")
         assertEquals("9999.999999", f.recurring.get(storedRule.id)!!.rate.toString())
         assertEquals(limit, f.transactionRepo.get(record.id)!!.rate)
     }
