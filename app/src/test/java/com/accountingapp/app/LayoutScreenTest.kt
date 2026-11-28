@@ -2,6 +2,7 @@ package com.accountingapp.app
 
 import android.app.Application
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -45,6 +46,7 @@ import com.accountingapp.domain.transaction.TransactionType
 import java.io.File
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -64,7 +66,7 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     val device = PhoneRule(phone)
 
     @get:Rule(order = 1)
-    val compose = createComposeRule()
+    val compose = layoutComposeRule()
 
     private val app: AppContainer by lazy { AppContainer(ApplicationProvider.getApplicationContext<Application>()) }
 
@@ -300,6 +302,15 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         fun phones(): List<Array<Any>> = Phones.ALL.map { arrayOf<Any>(it) }
     }
 }
+
+/**
+ * The Compose rule of the layout tests. Its coroutines (a `LaunchedEffect`, a `rememberCoroutineScope`) run as on the main dispatcher of
+ * the app ([MainThreadTestDispatcher]): the code after a read off the main thread (`AppContainer.db`) runs on the main thread of the test
+ * again. The default rule runs them on an unconfined dispatcher: the code after the read ran on the IO thread, wrote the state of the
+ * screen there, and could run a frame of the test clock there (CalledFromWrongThreadException under host load).
+ */
+@OptIn(ExperimentalTestApi::class)
+fun layoutComposeRule() = createComposeRule(effectContext = MainThreadTestDispatcher(TestCoroutineScheduler()))
 
 /** The ids of the data that [seedTypical] wrote. */
 class Seeded(
