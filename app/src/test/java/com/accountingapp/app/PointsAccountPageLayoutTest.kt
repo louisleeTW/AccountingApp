@@ -5,6 +5,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.points.PointsRecordType
 import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.performClick
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,6 +127,33 @@ class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         openPage("信用卡點數")
 
         check("empty", Allowed(wraps = setOf("尚無點數紀錄*")), tight + "信用卡點數")
+    }
+
+    @Test
+    fun theBackArrowReturnsToTheAccountList() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+
+        tap("返回")
+        waitFor("新增帳戶")
+        settle()
+
+        assertEquals(emptyList(), audit().controlsOf("減少"))
+        assertTrue(audit().texts.any { it.text == "信用卡點數" }, "the account list shows the card of the points account")
+    }
+
+    @Test
+    fun theSystemBackKeyReturnsToTheAccountList() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+
+        val activity = (compose as AndroidComposeTestRule<*, *>).activity
+        compose.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("新增帳戶")
+        settle()
+
+        assertEquals(emptyList(), audit().controlsOf("減少"))
+        assertTrue(audit().texts.any { it.text == "信用卡點數" }, "the account list shows the card of the points account")
     }
 
     @Test
