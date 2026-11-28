@@ -8,7 +8,6 @@ import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
 import com.accountingapp.domain.money.TwdSum
-import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsBalance
 import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.transaction.Transaction
@@ -52,7 +51,7 @@ data class AssetOverview(
 class BalanceService(
     private val accounts: AccountRepository,
     private val transactions: TransactionRepository,
-    private val pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
+    private val pointsRecords: PointsRecordRepository,
 ) {
     fun balanceOf(accountId: String): Long {
         val account = accounts.get(accountId) ?: fail(DomainError.AccountNotFound)

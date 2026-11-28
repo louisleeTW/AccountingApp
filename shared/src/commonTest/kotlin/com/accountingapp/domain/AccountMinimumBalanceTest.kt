@@ -3,6 +3,7 @@ package com.accountingapp.domain
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,7 +11,7 @@ import kotlin.test.assertNull
 
 class AccountMinimumBalanceTest {
     private val repository = InMemoryAccountRepository()
-    private val service = AccountService(repository)
+    private val service = AccountService(repository, InMemoryPointsRecordRepository())
 
     @Test
     fun newAccountHasNoMinimumBalanceWhenNoneIsGiven() {

@@ -10,6 +10,7 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -35,7 +36,7 @@ class BudgetServiceTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val budgets = BudgetService(InMemoryBudgetRepository(), accounts, categories, transactionRepo)

@@ -16,6 +16,7 @@ import com.accountingapp.domain.location.LocationMessages
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreDraft
 import com.accountingapp.domain.store.StoreService
@@ -66,12 +67,12 @@ internal class RecordStoreFixture {
     val categoryRepo = InMemoryCategoryRepository()
     val transactionRepo = ItemsReadFailingTransactionRepository()
     val storeRepo = FlakyStoreRepository()
-    val accounts = AccountService(accountRepo)
+    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone makes each save later than the one before. */
     val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = storeRepo)
-    val balances = BalanceService(accountRepo, transactionRepo)
+    val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     val storeService = StoreService(storeRepo, transactionRepo)
     val location = FakeLocationSource()
     val today = CalendarDate(2026, 11, 21)

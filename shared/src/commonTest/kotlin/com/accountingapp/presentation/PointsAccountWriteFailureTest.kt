@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +28,7 @@ private class WriteFailingAccountRepository(private val inner: AccountRepository
  */
 class PointsAccountWriteFailureTest {
     private val repository = WriteFailingAccountRepository(InMemoryAccountRepository())
-    private val service = AccountService(repository)
+    private val service = AccountService(repository, InMemoryPointsRecordRepository())
     private val model = AccountFormModel(service)
 
     private val failed = AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
@@ -129,7 +130,7 @@ class PointsAccountWriteFailureTest {
         }
 
         assertFailsWith<CancellationException> {
-            AccountFormModel(AccountService(cancelling)).create(addForm)
+            AccountFormModel(AccountService(cancelling, InMemoryPointsRecordRepository())).create(addForm)
         }
     }
 }

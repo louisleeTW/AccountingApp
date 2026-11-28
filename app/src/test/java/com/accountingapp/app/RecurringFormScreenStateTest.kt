@@ -10,6 +10,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.recurring.InMemoryRecurringRuleRepository
 import com.accountingapp.domain.recurring.RecurringPeriod
@@ -46,7 +47,7 @@ class RecurringFormScreenStateTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val recurring = RecurringService(InMemoryRecurringRuleRepository(transactionRepo), transactions, accountRepo, categoryRepo)
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
 
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")

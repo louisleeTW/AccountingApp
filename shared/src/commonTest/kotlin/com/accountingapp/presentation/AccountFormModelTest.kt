@@ -7,12 +7,13 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class AccountFormModelTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
     private val model = AccountFormModel(service)
 
     @Test

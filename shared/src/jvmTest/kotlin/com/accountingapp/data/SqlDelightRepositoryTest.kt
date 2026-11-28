@@ -9,6 +9,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
@@ -51,7 +52,7 @@ class SqlDelightPersistenceTest {
         val firstDriver = openDriver()
         AccountingDatabase.Schema.create(firstDriver)
         val first = AccountingDatabase(firstDriver)
-        val accounts = AccountService(SqlDelightAccountRepository(first))
+        val accounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository())
         val categories = CategoryService(SqlDelightCategoryRepository(first))
         val transactions = TransactionService(
             SqlDelightTransactionRepository(first),
@@ -66,7 +67,7 @@ class SqlDelightPersistenceTest {
 
         val secondDriver = openDriver()
         val second = AccountingDatabase(secondDriver)
-        val balances = BalanceService(SqlDelightAccountRepository(second), SqlDelightTransactionRepository(second))
+        val balances = BalanceService(SqlDelightAccountRepository(second), SqlDelightTransactionRepository(second), InMemoryPointsRecordRepository())
 
         assertEquals(listOf(wallet), SqlDelightAccountRepository(second).getAll())
         assertEquals(listOf(food), SqlDelightCategoryRepository(second).getAll())
@@ -80,7 +81,7 @@ class SqlDelightPersistenceTest {
         val firstDriver = openDriver()
         AccountingDatabase.Schema.create(firstDriver)
         val first = AccountingDatabase(firstDriver)
-        val firstAccounts = AccountService(SqlDelightAccountRepository(first))
+        val firstAccounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository())
         val firstCategories = CategoryService(SqlDelightCategoryRepository(first))
         val firstTransactions = TransactionService(
             SqlDelightTransactionRepository(first),
@@ -98,7 +99,7 @@ class SqlDelightPersistenceTest {
         // Act: second app start with new services creates new rows.
         val secondDriver = openDriver()
         val second = AccountingDatabase(secondDriver)
-        val accounts = AccountService(SqlDelightAccountRepository(second))
+        val accounts = AccountService(SqlDelightAccountRepository(second), InMemoryPointsRecordRepository())
         val categories = CategoryService(SqlDelightCategoryRepository(second))
         val transactions = TransactionService(
             SqlDelightTransactionRepository(second),
@@ -116,7 +117,7 @@ class SqlDelightPersistenceTest {
         assertEquals(listOf(wallet, bank), SqlDelightAccountRepository(second).getAll())
         assertEquals(listOf(food, transport), SqlDelightCategoryRepository(second).getAll())
         assertEquals(listOf(lunch, bus), SqlDelightTransactionRepository(second).getAll())
-        assertEquals(5_720, BalanceService(SqlDelightAccountRepository(second), SqlDelightTransactionRepository(second)).totalAssets())
+        assertEquals(5_720, BalanceService(SqlDelightAccountRepository(second), SqlDelightTransactionRepository(second), InMemoryPointsRecordRepository()).totalAssets())
         secondDriver.close()
     }
 }

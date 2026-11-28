@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountsScreenModelTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
     private val model = AccountsScreenModel(service)
 
     @Test

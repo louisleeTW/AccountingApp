@@ -16,6 +16,7 @@ import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreDraft
@@ -44,7 +45,7 @@ class MonthlyStage3Test {
     private val categoryRepo = InMemoryCategoryRepository()
     private val storeRepo = InMemoryStoreRepository()
     private val transactionRepo = ReadCountingTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = storeRepo)
     private val stores = StoreService(storeRepo, transactionRepo)

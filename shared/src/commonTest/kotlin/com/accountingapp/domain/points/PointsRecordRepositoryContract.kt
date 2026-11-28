@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 
 /** The contract that every [PointsRecordRepository] passes: the in-memory one and the SQLDelight one. */
 abstract class PointsRecordRepositoryContract {
-    abstract fun repository(): PointsRecordRepository
+    abstract fun newRepository(): PointsRecordRepository
 
     private fun record(
         id: String,
@@ -31,7 +31,7 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun aSavedRecordIsReadBackWithEveryField() {
-        val repository = repository()
+        val repository = newRepository()
         val saved = PointsRecord(
             id = "points-record-1",
             accountId = "account-3",
@@ -51,7 +51,7 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun theOriginOfACardRewardIsKept() {
-        val repository = repository()
+        val repository = newRepository()
         repository.save(record("a", origin = PointsRecordOrigin.CARD_REWARD, note = "信用卡回饋"))
 
         assertEquals(PointsRecordOrigin.CARD_REWARD, repository.get("a")!!.origin)
@@ -60,13 +60,13 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun aMissingIdGivesNull() {
-        assertNull(repository().get("nothing"))
-        assertTrue(repository().getAll().isEmpty())
+        assertNull(newRepository().get("nothing"))
+        assertTrue(newRepository().getAll().isEmpty())
     }
 
     @Test
     fun savingAnExistingIdReplacesTheWholeRecordAndKeepsItsPlaceInTheList() {
-        val repository = repository()
+        val repository = newRepository()
         repository.save(record("z", points = 1))
         repository.save(record("m", points = 2))
         repository.save(record("a", points = 3))
@@ -90,7 +90,7 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun theRecordsOfOneAccountAreSeparatedFromTheOthers() {
-        val repository = repository()
+        val repository = newRepository()
         repository.save(record("z", accountId = "account-1"))
         repository.save(record("m", accountId = "account-2"))
         repository.save(record("a", accountId = "account-1"))
@@ -102,7 +102,7 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun aDeletedRecordIsGoneAndTheOthersStay() {
-        val repository = repository()
+        val repository = newRepository()
         repository.save(record("z"))
         repository.save(record("m"))
         repository.save(record("a"))
@@ -115,7 +115,7 @@ abstract class PointsRecordRepositoryContract {
 
     @Test
     fun deletingAMissingIdChangesNothing() {
-        val repository = repository()
+        val repository = newRepository()
         repository.save(record("a"))
 
         repository.delete("nothing")

@@ -12,6 +12,7 @@ import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.LineItems
@@ -31,7 +32,7 @@ class RecordStoreTest {
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
     private val storeRepo = InMemoryStoreRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone makes each save later than the one before. */

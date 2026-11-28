@@ -14,6 +14,7 @@ import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.recurring.RecurringFixture
 import com.accountingapp.domain.recurring.RecurringPeriod
@@ -48,7 +49,7 @@ private object RateLimitTexts {
 }
 
 class ExchangeRateLimitAccountFormTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
     private val model = AccountFormModel(service)
 
     private fun form(rate: String, currency: Currency = Currency.USD) = AddAccountForm(
@@ -573,8 +574,8 @@ class ExchangeRateLimitRuleFormTest {
 class ExchangeRateLimitPagesTest {
     private val accountRepo = InMemoryAccountRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
-    private val balances = BalanceService(accountRepo, transactionRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
+    private val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     private val list = AccountListModel(accounts, balances)
     private val home = HomeModel(list)
 

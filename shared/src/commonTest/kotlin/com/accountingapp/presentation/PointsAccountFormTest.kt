@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,7 +21,7 @@ import kotlin.test.assertTrue
  */
 class PointsAccountFormTest {
     private val repository = InMemoryAccountRepository()
-    private val service = AccountService(repository)
+    private val service = AccountService(repository, InMemoryPointsRecordRepository())
     private val model = AccountFormModel(service)
 
     private fun pointsForm(
@@ -613,7 +614,7 @@ class PointsAccountFormTest {
     @Test
     fun theAccountListNamesTheTypeOfAPointsAccountAsPoints() {
         val account = storedPoints()
-        val balances = BalanceService(repository, InMemoryTransactionRepository())
+        val balances = BalanceService(repository, InMemoryTransactionRepository(), InMemoryPointsRecordRepository())
 
         val row = AccountListModel(service, balances).load(showArchived = false).rows.single()
 

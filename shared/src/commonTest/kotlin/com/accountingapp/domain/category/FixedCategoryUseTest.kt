@@ -13,6 +13,7 @@ import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.budget.InMemoryBudgetRepository
 import com.accountingapp.domain.monthly.MonthlyService
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -35,7 +36,7 @@ class FixedCategoryUseTest {
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
     private val budgetRepo = InMemoryBudgetRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo).also {
         it.seedDefaultsIfEmpty()
         it.ensureFixedCategories()
@@ -43,7 +44,7 @@ class FixedCategoryUseTest {
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val monthly = MonthlyService(transactionRepo, categoryRepo, accountRepo, InMemoryStoreRepository())
     private val budgets = BudgetService(budgetRepo, accounts, categories, transactionRepo)
-    private val form = TransactionFormModel(transactions, accounts, categories, BalanceService(accountRepo, transactionRepo))
+    private val form = TransactionFormModel(transactions, accounts, categories, BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository()))
 
     private val wallet = accounts.create("錢包", AccountType.CASH, 1_000)
     private val day = CalendarDate(2026, 11, 10)

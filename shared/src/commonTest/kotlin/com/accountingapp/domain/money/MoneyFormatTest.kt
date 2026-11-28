@@ -3,6 +3,7 @@ package com.accountingapp.domain.money
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -65,7 +66,7 @@ class MoneyFormatTest {
 
     @Test
     fun aStoredUsdBalanceOfTheLargestInputReadsBackExactlyAndFormatsWithGrouping() {
-        val service = AccountService(InMemoryAccountRepository())
+        val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
         val balance = usd("999999999.99")
 
         val created = service.create(

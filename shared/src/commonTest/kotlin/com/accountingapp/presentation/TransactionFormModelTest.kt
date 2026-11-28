@@ -8,6 +8,7 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
@@ -23,10 +24,10 @@ class TransactionFormModelTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val model = TransactionFormModel(transactions, accounts, categories, BalanceService(accountRepo, transactionRepo))
+    private val model = TransactionFormModel(transactions, accounts, categories, BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository()))
     private val today = CalendarDate(2026, 11, 14)
 
     private val wallet = accounts.create("錢包", AccountType.CASH, 0)

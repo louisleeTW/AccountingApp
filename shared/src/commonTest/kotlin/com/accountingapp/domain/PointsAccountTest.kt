@@ -7,6 +7,7 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -16,7 +17,7 @@ import kotlin.test.assertTrue
 
 /** The account type 點數 (specification 帳戶管理, sections 帳戶類型與幣別 and 點數帳戶, decisions D-92 and D-93). */
 class PointsAccountTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
 
     private fun createPoints(
         name: String = "航空哩程",

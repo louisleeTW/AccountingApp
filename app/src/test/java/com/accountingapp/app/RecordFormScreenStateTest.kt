@@ -14,6 +14,7 @@ import com.accountingapp.domain.location.LocationMessages
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreDraft
@@ -93,10 +94,10 @@ class RecordFormScreenStateTest {
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = RecordFormScreenItemsReadFailingRepository()
     private val storeRepo = WriteFailingStoreRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = storeRepo)
-    private val balances = BalanceService(accountRepo, transactionRepo)
+    private val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     private val storeService = StoreService(storeRepo, transactionRepo)
     private val today = CalendarDate(2026, 11, 21)
 

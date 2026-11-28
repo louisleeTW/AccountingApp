@@ -9,17 +9,16 @@ import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
-import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsBalance
 import com.accountingapp.domain.points.PointsRecordRepository
 
 class AccountService(
     private val repository: AccountRepository,
+    /** The records of the points accounts: an edit of the initial points checks the balance rule against them. */
+    private val pointsRecords: PointsRecordRepository,
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
     /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
     private val beforeUnarchive: (accountId: String) -> Unit = {},
-    /** The records of the points accounts: an edit of the initial points checks the balance rule against them. */
-    private val pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
 ) {
     fun get(id: String): Account? = repository.get(id)
 

@@ -241,10 +241,10 @@ class AccountListPointsTest {
                 note = "", origin = PointsRecordOrigin.MANUAL, savedAt = 0, createdOrder = 1,
             ),
         )
-        val model = AccountFormModel(accounts)
+        val formModel = AccountFormModel(accounts)
 
-        val same = model.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "10"))
-        val higher = model.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "12"))
+        val same = formModel.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "10"))
+        val higher = formModel.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "12"))
 
         assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(回饋點)已更新。"), same)
         assertEquals(AccountSaveOutcome.Saved("儲存成功，帳戶(回饋點)已更新。"), higher)
@@ -256,12 +256,12 @@ class AccountListPointsTest {
         val account = pointsAccount("回饋點", initial = 10)
         pointsAccount("另一個", initial = 0)
         points.add(account.id, PointsRecordType.DECREASE, 5, day)
-        val model = AccountFormModel(accounts)
+        val formModel = AccountFormModel(accounts)
 
-        val duplicate = model.update(account.id, AddAccountForm(name = "另一個", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2"))
-        val longUnit = model.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "哩哩哩哩哩哩", initialPointsText = "2"))
+        val duplicate = formModel.update(account.id, AddAccountForm(name = "另一個", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2"))
+        val longUnit = formModel.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "哩哩哩哩哩哩", initialPointsText = "2"))
         accounts.archive(account.id)
-        val archived = model.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2"))
+        val archived = formModel.update(account.id, AddAccountForm(name = "回饋點", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2"))
 
         assertEquals(AccountSaveOutcome.NameError("此帳戶名稱已存在。"), duplicate)
         assertEquals(AccountSaveOutcome.Failed("儲存失敗，請重新操作。"), longUnit)

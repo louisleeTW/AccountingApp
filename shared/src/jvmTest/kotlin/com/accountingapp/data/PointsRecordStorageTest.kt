@@ -12,6 +12,7 @@ import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.points.PointsRecord
 import com.accountingapp.domain.points.PointsRecordOrigin
+import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.points.PointsRecordRepositoryContract
 import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.recurring.RecurringState
@@ -24,8 +25,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** The SQLDelight repository passes the same contract as the in-memory one. */
-class SqlDelightPointsRecordRepositoryContractTest : PointsRecordRepositoryContract() {
-    override fun repository(): com.accountingapp.domain.points.PointsRecordRepository {
+class SqlDelightPointsRecordRepositoryTest : PointsRecordRepositoryContract() {
+    override fun newRepository(): PointsRecordRepository {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
         AccountingDatabase.Schema.create(driver)
         return SqlDelightPointsRecordRepository(AccountingDatabase(driver))
