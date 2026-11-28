@@ -1,6 +1,8 @@
 package com.accountingapp.presentation
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountType
@@ -1371,6 +1373,27 @@ class ReconciliationPageModelTest {
     }
 
     @Test
+    fun anAmountBeyondTheRangeOfAnIntegerForeignCurrencyShowsTheIntegerRangeMessage() {
+        val w = ReconciliationPageWorld()
+        w.world.accounts.create(
+            "日本旅遊金", AccountType.CASH, 12_000, currency = Currency.JPY, initialRate = ExchangeRate.parse("0.21"),
+        )
+        w.enter()
+
+        val high = w.dialogWith("日本旅遊金", "1,000,000,000")
+        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", high.error)
+        assertFalse(high.canSave)
+
+        w.page.setActualText("-1000000000")
+        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", w.state.inputDialog?.error)
+        assertFalse(w.state.inputDialog!!.canSave)
+
+        w.page.setActualText("999,999,999")
+        assertNull(w.state.inputDialog?.error)
+        assertTrue(w.state.inputDialog!!.canSave)
+    }
+
+    @Test
     fun anAmountBeyondTheRangeOfADecimalCurrencyShowsTheDecimalRangeMessage() {
         val w = ReconciliationPageWorld()
         w.world.usd("美元活存帳戶", 123_456)
@@ -1655,6 +1678,27 @@ class ReconciliationPageModelTest {
         assertTrue(dialog.canSave)
         assertEquals(SaveButtonLook.ENABLED, dialog.saveLook)
         assertEquals("-", w.row("活存").actualAmountText)
+    }
+
+    @Test
+    fun aRefusalOfTheServiceThatNamesNoRowKeepsTheInputDialogOpenWithTheInput() {
+        val w = ReconciliationPageWorld()
+        val bank = w.world.current("活存", 10_000)
+        w.enter()
+        w.page.tapNextMonth()
+        w.page.load()
+        w.dialogWith("活存", "11,400")
+        w.world.today = day(2026, 10, 20) // the month of the page is now a future month: the service refuses the write
+
+        assertTrue(w.page.beginSave())
+        w.page.save()
+
+        val dialog = assertNotNull(w.state.inputDialog)
+        assertFalse(dialog.saving)
+        assertEquals("11,400", dialog.amountText)
+        assertEquals("儲存失敗，請重新操作。", dialog.message?.text)
+        assertTrue(dialog.message!!.isError)
+        assertNull(w.world.rowOf(bank, month(2026, 11)).actualAmount)
     }
 
     @Test
@@ -2205,6 +2249,46 @@ class ReconciliationPageModelTest {
     }
 
     @Test
+    fun aDifferenceThatIsTooLargeAtTheConfirmShowsTheChangedErrorBecauseTheDialogNoLongerHolds() {
+        val w = ReconciliationPageWorld()
+        val bank = w.world.current("活存", 10_000)
+        val card = w.world.card(bank, "國泰卡", closingDay = null)
+        w.world.pay(card, 1, day(2026, 10, 3), bank)
+        w.world.saveActual(card, w.october, 999_999_999)
+        w.enter()
+        w.page.tapCreateAdjustment(w.row("國泰卡").key)
+        assertEquals(1_000_000_000L, assertNotNull(w.state.adjustmentDialog).expectedDifference)
+
+        w.page.beginAdjust()
+        w.page.adjust()
+
+        assertNull(w.state.adjustmentDialog)
+        assertEquals("建立失敗，此對象(國泰卡)的差額已改變，請重新確認。", w.state.message?.text)
+        assertEquals(emptyList(), w.world.adjustmentRecords())
+    }
+
+    @Test
+    fun aRefusalOfTheServiceThatNamesNoRowKeepsTheAdjustmentDialogOpen() {
+        val w = ReconciliationPageWorld()
+        val bank = w.world.current("活存", 10_000)
+        w.world.saveActual(bank, month(2026, 11), 9_900)
+        w.enter()
+        w.page.tapNextMonth()
+        w.page.load()
+        w.adjustmentDialogOf("活存")
+        w.world.today = day(2026, 10, 20) // the month of the page is now a future month: the service refuses the write
+
+        assertTrue(w.page.beginAdjust())
+        w.page.adjust()
+
+        val dialog = assertNotNull(w.state.adjustmentDialog)
+        assertFalse(dialog.saving)
+        assertEquals("建立失敗，請重新操作。", dialog.message?.text)
+        assertTrue(dialog.message!!.isError)
+        assertEquals(emptyList(), w.world.adjustmentRecords())
+    }
+
+    @Test
     fun aReconciledMonthAtTheConfirmShowsTheChangedErrorBecauseTheDialogNoLongerHolds() {
         val w = ReconciliationPageWorld()
         val bank = w.world.current("活存", 100)
@@ -2442,6 +2526,25 @@ class ReconciliationPageModelTest {
     }
 
     @Test
+    fun aRefusalOfTheServiceThatNamesNoRowKeepsTheCancelDialogOpenWithTheCancelFailureText() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.cathay, w.october, 1_300)
+        w.enter()
+        w.cancelDialogOf("國泰卡")
+        w.entries.saveFailure = DomainException(DomainError.AccountNotFound)
+
+        assertTrue(w.page.beginUndo())
+        w.page.undo()
+
+        val dialog = assertNotNull(w.state.cancelDialog)
+        assertFalse(dialog.saving)
+        assertEquals("取消對帳失敗，請重新操作。", dialog.message?.text)
+        assertTrue(dialog.message!!.isError)
+        assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.cathay, w.october))
+    }
+
+    @Test
     fun aRepeatedTapDuringTheCancelStartsNothingAndDismissIsRefused() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
@@ -2475,6 +2578,20 @@ class ReconciliationPageModelTest {
 
         assertNotNull(w.state.cancelDialog)
         assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.cathay, w.october))
+    }
+
+    @Test
+    fun aCancelledReadAtTheTapOfARowIsNotShownAsAFailure() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        w.entries.readFailure = CancellationException("left the page")
+        val serial = w.state.message?.serial
+
+        assertFailsWith<CancellationException> { w.page.tapEdit(w.row("活存").key) }
+
+        assertEquals(serial, w.state.message?.serial)
+        assertNull(w.state.inputDialog)
     }
 
     @Test

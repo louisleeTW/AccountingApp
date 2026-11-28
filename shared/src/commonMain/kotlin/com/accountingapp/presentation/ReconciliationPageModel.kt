@@ -564,10 +564,9 @@ class ReconciliationPageModel(
             service.cancel(dialog.target, dialog.month)
             reload(ReconciliationPageTexts.cancelDone(dialog.objectName), isError = false)
         } catch (e: DomainException) {
-            when (e.error) {
-                DomainError.AccountArchived, DomainError.CardArchived ->
-                    reload(ReconciliationPageTexts.cancelArchived(dialog.objectName), isError = true)
-                DomainError.ReconciliationNotReconciled ->
+            when {
+                isArchived(e.error) -> reload(ReconciliationPageTexts.cancelArchived(dialog.objectName), isError = true)
+                e.error == DomainError.ReconciliationNotReconciled ->
                     reload(ReconciliationPageTexts.cancelNotReconciled(dialog.objectName), isError = true)
                 else -> keepCancel(dialog)
             }
