@@ -4,6 +4,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.TooltipAnchorPosition
@@ -865,7 +867,8 @@ fun <T> FormDropdownField(
         DropdownMenu(
             expanded = open && enabled,
             onDismissRequest = { open = false },
-            modifier = Modifier.width(with(LocalDensity.current) { widthPx.toDp() }),
+            // As wide as the field; wider when an option needs more room with a large system font.
+            modifier = Modifier.widthIn(min = with(LocalDensity.current) { widthPx.toDp() }),
             shape = MaterialTheme.shapes.small,
             containerColor = scheme.surface,
         ) {
@@ -873,7 +876,7 @@ fun <T> FormDropdownField(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(FORM_DROPDOWN_ROW_HEIGHT)
+                        .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
                         .background(if (id == selected) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
                         .clickable(role = Role.Button) {
                             open = false
@@ -1186,6 +1189,7 @@ fun FormDiscardDialog(
  * how the group looks while it is disabled ([tealFinanceRadioGroupLook]). When [enabled] is false the group is drawn at
  * [disabledAlpha], [disabledTitle] is its spoken description, and a tap does nothing.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> RadioOptions(
     label: String,
@@ -1213,10 +1217,12 @@ fun <T> RadioOptions(
             style = MaterialTheme.typography.labelLarge,
             color = look.labelColor,
         )
-        Row(
+        // One row, as the frames draw it; with a large system font an option that has no room on the row goes to the next line.
+        FlowRow(
             Modifier.fillMaxWidth().alpha(look.rowAlpha).disabledStateTitle(enabled, disabledTitle),
-            Arrangement.spacedBy(style.optionGap),
-            Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(style.optionGap),
+            verticalArrangement = Arrangement.spacedBy(RADIO_OPTION_LINE_GAP),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEach { (value, text) ->
                 Row(
@@ -1248,6 +1254,9 @@ fun <T> RadioOptions(
  * accent arc with flat ends, and the track (kinds with a track node) as a full ring in the border colour under the arc with
  * no gap to it. Every spinner of the app is drawn by this function; none keeps a Material default.
  */
+/** The space between two lines of radio options when the options do not fit on one line. */
+private val RADIO_OPTION_LINE_GAP = 8.dp
+
 @Composable
 fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
     val spec = tealFinanceSpinnerSpec(MaterialTheme.colorScheme, kind)
@@ -1412,6 +1421,7 @@ fun TealFinanceSnackbar(message: String, style: SnackbarStyle) {
  * Size S dialog. While saving, a layer covers the whole dialog and shows only a spinner. [savingLayer] names the layer of
  * the frame ([savingLayerOf]: colour, alpha, spinner size, circle); without it the layer is the background colour at 0.6.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DialogFrame(
     title: String,
@@ -1443,14 +1453,15 @@ fun DialogFrame(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     content()
-                    // The buttons are 40 high in the layout (frames 24:710, 24:712); the touch target is still 48.
+                    // The buttons are 40 high in the layout (frames 24:710, 24:712); the touch target is still 48. With a large
+                    // system font a button that has no room on the row goes to the next line, so each label stays on one line.
                     DrawnControlSizes {
-                        Row(
+                        FlowRow(
                             Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_DIALOG_BUTTON_HEIGHT),
-                            Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.End),
-                            Alignment.CenterVertically,
-                            content = actions,
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_DIALOG_BUTTON_GAP, Alignment.CenterVertically),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) { actions() }
                     }
                 }
                 if (saving) {
@@ -1668,7 +1679,11 @@ private fun PageBackButton(onBack: () -> Unit) {
 /**
  * Top app bar of a page: the title on the surface color, with `arrow_back` in front when [onBack] is given and [trailing]
  * after the title. [endContent] sits at the end of the bar (the 週期紀錄 button of the home page).
+ *
+ * The bar is one row of [TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT], as the frames draw it. With a large system font the title stays
+ * whole on its line, and [trailing] or [endContent] go to a second line when the row has no room for them.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PageTopBar(
     title: String,
@@ -1676,17 +1691,24 @@ fun PageTopBar(
     trailing: (@Composable () -> Unit)? = null,
     endContent: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).height(TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
-        Arrangement.spacedBy(16.dp),
-        Alignment.CenterVertically,
+    FlowRow(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
+        horizontalArrangement = if (endContent != null) Arrangement.SpaceBetween else Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(PAGE_TOP_BAR_LINE_GAP, Alignment.CenterVertically),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) PageBackButton(onBack)
-        Text(title, if (endContent != null) Modifier.weight(1f) else Modifier, style = MaterialTheme.typography.titleLarge)
+        // The back button and the title stay together on the first line, which is as high as the bar of the frames.
+        Row(Modifier.heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            if (onBack != null) PageBackButton(onBack)
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
         trailing?.invoke()
         endContent?.invoke()
     }
 }
+
+/** The space between the two lines of a page top bar whose parts do not fit on one line. */
+private val PAGE_TOP_BAR_LINE_GAP = 4.dp
 
 /** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
 @Composable

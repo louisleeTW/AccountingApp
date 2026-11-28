@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
@@ -368,13 +370,21 @@ internal fun StorePickerSheet(state: StorePickerState, shownSort: StoreSort, han
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
-                PillButton(StorePickerTexts.ADD, enabled = true, onClick = handlers.onAdd, modifier = Modifier.weight(1f))
-                PillButton(StorePickerTexts.CANCEL, enabled = true, onClick = handlers.onCancel, modifier = Modifier.weight(1f))
+            // Two buttons of the same width at font scale 1.0. With a large system font 新增商店 takes the width of its label, so the
+            // label stays on one line, and 取消 takes the rest of the row.
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                val half = (maxWidth - STORE_SHEET_BUTTON_GAP) / 2
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(STORE_SHEET_BUTTON_GAP)) {
+                    PillButton(StorePickerTexts.ADD, enabled = true, onClick = handlers.onAdd, modifier = Modifier.widthIn(min = half))
+                    PillButton(StorePickerTexts.CANCEL, enabled = true, onClick = handlers.onCancel, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
 }
+
+/** The space between the two buttons of the sheet 選擇商店. */
+private val STORE_SHEET_BUTTON_GAP = 12.dp
 
 /** 排序 with its two options in one row (frame 78:261); dimmed while the position is requested. */
 @Composable
