@@ -738,17 +738,11 @@ class PaymentFormModel(
      * failed write, then the success. A delete shows no minimum balance dialog, because it raises the balance.
      */
     fun performDelete(id: String): PaymentDeleteOutcome = try {
-        if (payments.get(id) == null) {
-            PaymentDeleteOutcome.GoBack(PaymentFormTexts.DELETE_PAYMENT_GONE, returnTo)
-        } else {
-            try {
-                payments.delete(id)
-                PaymentDeleteOutcome.Deleted(PaymentFormTexts.DELETE_SUCCESS, returnTo)
-            } catch (e: DomainException) {
-                if (e.error == DomainError.PaymentNotFound) PaymentDeleteOutcome.GoBack(PaymentFormTexts.DELETE_PAYMENT_GONE, returnTo)
-                else deleteFailedOutcome()
-            }
-        }
+        payments.delete(id)
+        PaymentDeleteOutcome.Deleted(PaymentFormTexts.DELETE_SUCCESS, returnTo)
+    } catch (e: DomainException) {
+        if (e.error == DomainError.PaymentNotFound) PaymentDeleteOutcome.GoBack(PaymentFormTexts.DELETE_PAYMENT_GONE, returnTo)
+        else deleteFailedOutcome()
     } catch (e: Exception) {
         rethrowCancellation(e)
         deleteFailedOutcome()
