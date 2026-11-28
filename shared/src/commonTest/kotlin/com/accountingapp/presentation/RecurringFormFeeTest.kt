@@ -13,6 +13,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * The fee of a transfer rule in the rule form (週期紀錄-新增編輯.md 欄位說明 手續費, 匯率, 類型, 轉入金額 and 情境 點擊儲存; 週期紀錄.md 金額與匯率;
@@ -766,6 +767,67 @@ class RecurringFormFeeTest {
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), outcome)
         assertEquals(45L, f.storedRule().fee)
         assertEquals(listOf(30L), fx.records().map { it.fee })
+    }
+
+    @Test
+    fun aSaveOfTheUnchangedEditFormOfATwdRuleWithAFeeOf30KeepsTheFeeAndShowsTheUpdateMessage() {
+        val rule = storedRuleOf(
+            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, fx.today, fee = 30),
+        )
+        assertEquals(listOf(30L), fx.records().map { it.fee })
+        val m = f.opened(rule.id)
+        assertEquals("30", m.state.form.feeText)
+        assertTrue(m.view().showsFee)
+        assertTrue(m.canSave)
+
+        val outcome = f.save(m)
+
+        assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), outcome)
+        assertEquals(30L, f.storedRule().fee)
+        assertNull(f.storedRule().rate)
+        assertEquals(10_000L, f.storedRule().amount)
+        assertEquals(listOf(30L), fx.records().map { it.fee })
+    }
+
+    @Test
+    fun aSaveOfTheUnchangedEditFormOfAnUsdPairWithAFeeOfUsd2Point50AndTheRate32Point15KeepsBothAndShowsTheUpdateMessage() {
+        val rule = storedRuleOf(
+            RecurringRuleDraft(
+                TransactionType.TRANSFER, 10_000, f.usd.id, f.usdSavings.id, null, RecurringPeriod.MONTHLY, fx.today,
+                rate = f.rate("32.15"), fee = 250,
+            ),
+        )
+        assertEquals(listOf(250L), fx.records().map { it.fee })
+        val m = f.opened(rule.id)
+        assertEquals("2.50", m.state.form.feeText)
+        assertEquals("32.15", m.state.form.rateText)
+        assertTrue(m.view().showsRate)
+        assertTrue(m.canSave)
+
+        val outcome = f.save(m)
+
+        assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), outcome)
+        assertEquals(250L, f.storedRule().fee)
+        assertEquals(f.rate("32.15"), f.storedRule().rate)
+        assertEquals(listOf(250L), fx.records().map { it.fee })
+        assertEquals(emptyList(), f.fetchCalls)
+    }
+
+    @Test
+    fun theSaveOfARuleBetweenTwoUsdAccountsWithAFeeAndTheRateOfTheRuleFetchesNoRateAndTheGeneratedTransferCopiesTheRate() {
+        f.fetchAnswer = { fail("the rate fetch must not be called by a save or a generation") }
+        val m = usdPair("100")
+        m.selectStartDate(fx.today)
+        m.setFee("1.00")
+        m.setRate("32.15")
+
+        val outcome = f.save(m)
+
+        assertEquals(RecurringSaveOutcome.Saved("儲存成功，已建立此週期紀錄規則，並產生 1 筆紀錄。"), outcome)
+        assertEquals(0, f.fetchCalls.size)
+        val record = fx.records().single()
+        assertEquals(100L, record.fee)
+        assertEquals(f.rate("32.15"), record.rate)
     }
 
     @Test

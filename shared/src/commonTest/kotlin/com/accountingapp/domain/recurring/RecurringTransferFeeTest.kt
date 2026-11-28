@@ -255,6 +255,30 @@ class RecurringTransferFeeTest {
     }
 
     @Test
+    fun aRuleOfUsd100WithAFeeOfUsd1AndTheRate32Point15MakesOneTransferOnItsStartDayThatCopiesFeeAndRateAndTheFeeIsNt32() {
+        val usdA = f.accounts.create(
+            "美元甲", AccountType.CURRENT, 50_000, currency = Currency.USD, initialRate = ExchangeRate.parse("31"),
+        )
+        val usdB = f.accounts.create(
+            "美元乙", AccountType.CURRENT, 0, currency = Currency.USD, initialRate = ExchangeRate.parse("30"),
+        )
+        val day = date(2026, 11, 15)
+
+        generate(transfer(from = usdA, to = usdB, amount = 10_000, fee = 100, rate = rate("32.15"), startDate = day), today = day)
+
+        val record = f.records().single()
+        assertEquals(day, record.date)
+        assertEquals(TransactionType.TRANSFER, record.type)
+        assertEquals(10_000L, record.amount)
+        assertEquals(100L, record.fee)
+        assertEquals(rate("32.15"), record.rate)
+        assertNull(record.amountIn)
+        assertEquals(50_000L - 10_000L - 100L, f.balanceOf(usdA.id))
+        assertEquals(10_000L, f.balanceOf(usdB.id))
+        assertEquals(32L, f.balances.feeTwdValueOf(record))
+    }
+
+    @Test
     fun aRateEditOfTheRuleChangesTheRateOfLaterTransfersOnly() {
         val rule = generate(
             transfer(from = usd, to = usdSavings, amount = 10_000, fee = 100, rate = rate("31.8"), startDate = f.today),
