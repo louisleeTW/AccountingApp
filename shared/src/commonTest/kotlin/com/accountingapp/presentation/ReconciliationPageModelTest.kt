@@ -165,12 +165,14 @@ class ReconciliationPageModelTest {
         val w = ReconciliationPageWorld()
         w.example()
         w.enter()
-        assertTrue(w.state.nextMonthEnabled)
-        assertEquals("下個月", w.state.nextMonthTitle)
+        val enabledBefore = w.state.nextMonthEnabled
+        val titleBefore = w.state.nextMonthTitle
 
         w.page.tapNextMonth()
         w.page.load()
 
+        assertTrue(enabledBefore)
+        assertEquals("下個月", titleBefore)
         assertEquals(month(2026, 11), w.state.month)
         assertEquals("2026/11", w.state.monthText)
         assertFalse(w.state.nextMonthEnabled)
@@ -181,11 +183,12 @@ class ReconciliationPageModelTest {
     fun theTitleOfThePreviousMonthIsAlwaysThere() {
         val w = ReconciliationPageWorld()
         w.enter()
-        assertEquals("上個月", w.state.previousMonthTitle)
+        val titleBefore = w.state.previousMonthTitle
 
         w.page.tapNextMonth()
         w.page.load()
 
+        assertEquals("上個月", titleBefore)
         assertEquals("上個月", w.state.previousMonthTitle)
     }
 
@@ -229,15 +232,14 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val switching = w.page.tapPreviousMonth()
+        val needsLoadWhileSwitching = w.page.needsLoad
+        val loaded = w.page.load()
 
         assertTrue(switching.loading)
         assertEquals(month(2026, 9), switching.month)
         assertEquals(emptyList(), switching.rows)
         assertNull(switching.emptyText)
-        assertTrue(w.page.needsLoad)
-
-        val loaded = w.page.load()
-
+        assertTrue(needsLoadWhileSwitching)
         assertFalse(loaded.loading)
         assertEquals(3, loaded.rows.size)
         assertFalse(w.page.needsLoad)
@@ -252,26 +254,29 @@ class ReconciliationPageModelTest {
         w.page.load()
         w.page.tapPreviousMonth()
         w.page.load()
-        assertEquals(month(2026, 8), w.state.month)
+        val monthBeforeLeaving = w.state.month
 
         w.page.tapBack()
         val entered = w.page.open()
+        val loaded = w.page.load()
 
+        assertEquals(month(2026, 8), monthBeforeLeaving)
         assertEquals(month(2026, 10), entered.month)
         assertTrue(entered.loading)
-        assertEquals(month(2026, 10), w.page.load().month)
+        assertEquals(month(2026, 10), loaded.month)
     }
 
     @Test
     fun theDefaultMonthFollowsTheDateOfTodayAtEachEntry() {
         val w = ReconciliationPageWorld()
         w.enter()
-        assertEquals(month(2026, 10), w.state.month)
+        val firstEntryMonth = w.state.month
 
         w.world.today = day(2026, 12, 1)
         w.page.open()
         w.page.load()
 
+        assertEquals(month(2026, 10), firstEntryMonth)
         assertEquals(month(2026, 11), w.state.month)
     }
 
@@ -279,48 +284,94 @@ class ReconciliationPageModelTest {
     fun theLastMonthCanBeChosenOnTheNextDayOfTheMonthEnd() {
         val w = ReconciliationPageWorld(day(2026, 12, 31))
         w.enter()
-        assertEquals(month(2026, 11), w.state.month)
-        assertTrue(w.state.nextMonthEnabled)
+        val monthBefore = w.state.month
+        val enabledBefore = w.state.nextMonthEnabled
 
         w.page.tapNextMonth()
         w.page.load()
 
+        assertEquals(month(2026, 11), monthBefore)
+        assertTrue(enabledBefore)
         assertEquals(month(2026, 12), w.state.month)
         assertFalse(w.state.nextMonthEnabled)
     }
 
     @Test
-    fun theTapOnTheBackArrowLeavesInEverySituation() {
+    fun theTitleOfTheBackArrowIsBack() {
+        assertEquals("返回", ReconciliationPageTexts.BACK_TITLE)
+    }
+
+    @Test
+    fun theTapOnTheBackArrowLeavesWhileThePageLoads() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.page.open()
+
+        val leaves = w.page.tapBack()
+
+        assertTrue(leaves)
+    }
+
+    @Test
+    fun theTapOnTheBackArrowLeavesAfterThePageLoaded() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        val leaves = w.page.tapBack()
+
+        assertTrue(leaves)
+    }
+
+    @Test
+    fun theTapOnTheBackArrowLeavesWhileTheInputDialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        w.page.tapEdit(w.row("活存").key)
+        val dialogBefore = w.state.inputDialog
+
+        val leaves = w.page.tapBack()
+
+        assertNotNull(dialogBefore)
+        assertTrue(leaves)
+    }
+
+    @Test
+    fun theTapOnTheBackArrowLeavesWhileTheCancelWriteRuns() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
-
-        assertEquals("返回", ReconciliationPageTexts.BACK_TITLE)
-        w.page.open()
-        assertTrue(w.page.tapBack())
-        w.page.load()
-        assertTrue(w.page.tapBack())
-        w.page.tapEdit(w.row("活存").key)
-        assertNotNull(w.state.inputDialog)
-        assertTrue(w.page.tapBack())
-        w.page.dismissInput()
         w.world.saveActual(ex.bank, w.october, 11_700)
         w.enter()
         w.page.tapUndo(w.row("活存").key)
         w.page.beginUndo()
-        assertTrue(w.page.tapBack())
+
+        val leaves = w.page.tapBack()
+
+        assertTrue(leaves)
     }
 
     @Test
-    fun aTapOnTheMonthSwitchStartsNothingWhileThePageLoadsOrADialogIsOpen() {
+    fun aTapOnTheMonthSwitchStartsNothingWhileThePageLoads() {
         val w = ReconciliationPageWorld()
         w.example()
         w.page.open()
         val loading = w.state
+
         w.page.tapPreviousMonth()
-        assertEquals(loading, w.state)
+        val afterPrevious = w.state
         w.page.tapNextMonth()
-        assertEquals(loading, w.state)
-        w.page.load()
+        val afterNext = w.state
+
+        assertEquals(loading, afterPrevious)
+        assertEquals(loading, afterNext)
+    }
+
+    @Test
+    fun aTapOnTheMonthSwitchStartsNothingWhileADialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
         w.page.tapEdit(w.row("活存").key)
         val withDialog = w.state
 
@@ -339,6 +390,9 @@ class ReconciliationPageModelTest {
         w.example()
 
         val opened = w.page.open()
+        val needsLoadWhileOpening = w.page.needsLoad
+        val acceptsTapsWhileOpening = w.page.acceptsTaps
+        val loaded = w.page.load()
 
         assertTrue(opened.loading)
         assertEquals(emptyList(), opened.rows)
@@ -347,11 +401,8 @@ class ReconciliationPageModelTest {
         assertNull(opened.inputDialog)
         assertNull(opened.adjustmentDialog)
         assertNull(opened.cancelDialog)
-        assertTrue(w.page.needsLoad)
-        assertFalse(w.page.acceptsTaps)
-
-        val loaded = w.page.load()
-
+        assertTrue(needsLoadWhileOpening)
+        assertFalse(acceptsTapsWhileOpening)
         assertFalse(loaded.loading)
         assertEquals(listOf("活存", "國泰卡", "玉山卡"), loaded.rows.map { it.name })
         assertNull(loaded.emptyText)
@@ -489,12 +540,14 @@ class ReconciliationPageModelTest {
         val ex = w.example()
         w.world.saveActual(ex.cathay, w.october, 1_300)
         w.enter()
-        assertEquals("已對帳", w.row("國泰卡").statusText)
-        assertEquals("2026/11/05", w.row("國泰卡").reconcileDateText)
+        val statusAfterReconcile = w.row("國泰卡").statusText
+        val dateAfterReconcile = w.row("國泰卡").reconcileDateText
 
         w.world.cancel(w.world.target(ex.cathay), w.october)
         w.enter()
 
+        assertEquals("已對帳", statusAfterReconcile)
+        assertEquals("2026/11/05", dateAfterReconcile)
         assertEquals("未對帳", w.row("國泰卡").statusText)
         assertEquals("2026/11/05", w.row("國泰卡").reconcileDateText)
         assertFalse(w.row("國泰卡").reconciled)
@@ -763,10 +816,11 @@ class ReconciliationPageModelTest {
 
         w.page.tapPreviousMonth()
         w.page.load()
-        assertEquals(month(2026, 9), w.state.month)
+        val awayMonth = w.state.month
         w.page.tapNextMonth()
         w.page.load()
 
+        assertEquals(month(2026, 9), awayMonth)
         assertEquals(month(2026, 10), w.state.month)
         assertEquals(3, w.state.rows.size)
         assertNull(w.state.message)
@@ -792,12 +846,13 @@ class ReconciliationPageModelTest {
         val w = ReconciliationPageWorld()
         w.example()
         w.enter()
-        assertEquals(3, w.state.rows.size)
+        val rowCountOfTheFirstVisit = w.state.rows.size
 
         w.page.tapBack()
         w.entries.readFailure = IllegalStateException("read failed")
         val state = w.enter()
 
+        assertEquals(3, rowCountOfTheFirstVisit)
         assertEquals(emptyList(), state.rows)
         assertEquals(QUERY_FAILED_TEXT, state.message?.text)
     }
@@ -825,12 +880,13 @@ class ReconciliationPageModelTest {
     fun aFailedSwitchAfterALoadWithNoObjectKeepsTheEmptyText() {
         val w = ReconciliationPageWorld()
         w.enter()
-        assertEquals("尚無可對帳的帳戶或信用卡", w.state.emptyText)
+        val emptyTextBefore = w.state.emptyText
         w.entries.readFailure = IllegalStateException("read failed")
 
         w.page.tapPreviousMonth()
         val state = w.page.load()
 
+        assertEquals("尚無可對帳的帳戶或信用卡", emptyTextBefore)
         assertEquals("尚無可對帳的帳戶或信用卡", state.emptyText)
         assertEquals(month(2026, 10), state.month)
         assertEquals(QUERY_FAILED_TEXT, state.message?.text)
@@ -1006,10 +1062,11 @@ class ReconciliationPageModelTest {
         val ex = w.example()
         w.enter()
         w.world.expense(ex.bank, 1, day(2026, 10, 3))
-        assertEquals("NT$ 11,700", w.row("活存").bookAmountText)
+        val bookAmountBefore = w.row("活存").bookAmountText
 
         w.page.tapEdit("account-unknown")
 
+        assertEquals("NT$ 11,700", bookAmountBefore)
         assertNull(w.state.inputDialog)
         assertEquals(3, w.state.rows.size)
         assertEquals("NT$ 11,699", w.row("活存").bookAmountText)
@@ -1017,13 +1074,21 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun aTapOnEditStartsNothingWhileADialogIsOpenOrThePageLoads() {
+    fun aTapOnEditStartsNothingWhileThePageLoads() {
         val w = ReconciliationPageWorld()
         w.example()
         w.page.open()
+
         w.page.tapEdit("account-x")
+
         assertNull(w.state.inputDialog)
-        w.page.load()
+    }
+
+    @Test
+    fun aTapOnEditStartsNothingWhileADialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
         w.page.tapEdit(w.row("活存").key)
         val open = w.state
 
@@ -1035,30 +1100,42 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun aTapStartsNothingWhileTheAdjustmentDialogOrTheCancelDialogIsOpen() {
+    fun aTapStartsNothingWhileTheAdjustmentDialogIsOpen() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.yushan, w.october, 3_300)
         w.world.saveActual(ex.cathay, w.october, 1_300)
         w.enter()
-
         w.page.tapCreateAdjustment(w.row("玉山卡").key)
         val withAdjustment = w.state
-        assertFalse(w.page.acceptsTaps)
+        val acceptsTaps = w.page.acceptsTaps
+
         w.page.tapEdit(w.row("活存").key)
         w.page.tapUndo(w.row("國泰卡").key)
         w.page.tapPreviousMonth()
         w.page.tapNextMonth()
-        assertEquals(withAdjustment, w.state)
-        w.page.dismissAdjustment()
 
+        assertFalse(acceptsTaps)
+        assertEquals(withAdjustment, w.state)
+    }
+
+    @Test
+    fun aTapStartsNothingWhileTheCancelDialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.yushan, w.october, 3_300)
+        w.world.saveActual(ex.cathay, w.october, 1_300)
+        w.enter()
         w.page.tapUndo(w.row("國泰卡").key)
         val withCancel = w.state
-        assertFalse(w.page.acceptsTaps)
+        val acceptsTaps = w.page.acceptsTaps
+
         w.page.tapEdit(w.row("活存").key)
         w.page.tapCreateAdjustment(w.row("玉山卡").key)
         w.page.tapPreviousMonth()
         w.page.tapNextMonth()
+
+        assertFalse(acceptsTaps)
         assertEquals(withCancel, w.state)
     }
 
@@ -1313,11 +1390,13 @@ class ReconciliationPageModelTest {
         w.enter()
 
         w.page.tapEdit(w.row("美元活存帳戶").key)
-        assertEquals("1222.56", w.state.inputDialog?.amountText)
+        val foreignText = w.state.inputDialog?.amountText
         w.page.dismissInput()
         w.page.tapEdit(w.row("玉山卡").key)
+        val negativeText = w.state.inputDialog?.amountText
 
-        assertEquals("-300", w.state.inputDialog?.amountText)
+        assertEquals("1222.56", foreignText)
+        assertEquals("-300", negativeText)
     }
 
     @Test
@@ -1338,6 +1417,12 @@ class ReconciliationPageModelTest {
         return assertNotNull(state.inputDialog)
     }
 
+    /** The user types another text into the open input dialog. */
+    private fun ReconciliationPageWorld.typed(text: String): ReconciliationInputDialog {
+        page.setActualText(text)
+        return assertNotNull(state.inputDialog)
+    }
+
     @Test
     fun anAmountBeyondTheRangeOfAnIntegerCurrencyShowsTheIntegerRangeMessage() {
         val w = ReconciliationPageWorld()
@@ -1345,13 +1430,13 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val high = w.dialogWith("玉山卡", "1,000,000,000")
+        val low = w.typed("-1000000000")
+
         assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", high.error)
         assertFalse(high.canSave)
         assertEquals(SaveButtonLook.DISABLED, high.saveLook)
-
-        w.page.setActualText("-1000000000")
-        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", w.state.inputDialog?.error)
-        assertFalse(w.state.inputDialog!!.canSave)
+        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", low.error)
+        assertFalse(low.canSave)
     }
 
     @Test
@@ -1361,15 +1446,14 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val high = w.dialogWith("活存", "999,999,999")
+        val low = w.typed("-999999999")
+        val zero = w.typed("0")
+
         assertNull(high.error)
         assertTrue(high.canSave)
-
-        w.page.setActualText("-999999999")
-        assertNull(w.state.inputDialog?.error)
-        assertTrue(w.state.inputDialog!!.canSave)
-
-        w.page.setActualText("0")
-        assertTrue(w.state.inputDialog!!.canSave)
+        assertNull(low.error)
+        assertTrue(low.canSave)
+        assertTrue(zero.canSave)
     }
 
     @Test
@@ -1381,16 +1465,15 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val high = w.dialogWith("日本旅遊金", "1,000,000,000")
+        val low = w.typed("-1000000000")
+        val edge = w.typed("999,999,999")
+
         assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", high.error)
         assertFalse(high.canSave)
-
-        w.page.setActualText("-1000000000")
-        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", w.state.inputDialog?.error)
-        assertFalse(w.state.inputDialog!!.canSave)
-
-        w.page.setActualText("999,999,999")
-        assertNull(w.state.inputDialog?.error)
-        assertTrue(w.state.inputDialog!!.canSave)
+        assertEquals("金額需介於 -999,999,999 與 999,999,999 之間。", low.error)
+        assertFalse(low.canSave)
+        assertNull(edge.error)
+        assertTrue(edge.canSave)
     }
 
     @Test
@@ -1400,11 +1483,11 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val high = w.dialogWith("美元活存帳戶", "1,000,000,000.00")
+        val low = w.typed("-1000000000")
+
         assertEquals("金額需介於 -999,999,999.99 與 999,999,999.99 之間。", high.error)
         assertFalse(high.canSave)
-
-        w.page.setActualText("-1000000000")
-        assertEquals("金額需介於 -999,999,999.99 與 999,999,999.99 之間。", w.state.inputDialog?.error)
+        assertEquals("金額需介於 -999,999,999.99 與 999,999,999.99 之間。", low.error)
     }
 
     @Test
@@ -1414,12 +1497,12 @@ class ReconciliationPageModelTest {
         w.enter()
 
         val high = w.dialogWith("美元活存帳戶", "999,999,999.99")
+        val low = w.typed("-999,999,999.99")
+
         assertNull(high.error)
         assertTrue(high.canSave)
-
-        w.page.setActualText("-999,999,999.99")
-        assertNull(w.state.inputDialog?.error)
-        assertTrue(w.state.inputDialog!!.canSave)
+        assertNull(low.error)
+        assertTrue(low.canSave)
     }
 
     @Test
@@ -1519,7 +1602,7 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun cancelClosesTheInputDialogAndTheActualAmountStays() {
+    fun dismissClosesTheInputDialogAndTheActualAmountStays() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.bank, w.october, 11_600)
@@ -1666,10 +1749,12 @@ class ReconciliationPageModelTest {
         w.dialogWith("活存", "11,600")
         w.failTheNextWrites()
 
-        assertTrue(w.page.beginSave())
-        assertTrue(w.state.inputDialog!!.saving)
+        val began = w.page.beginSave()
+        val savingWhileTheWriteRuns = w.state.inputDialog!!.saving
         w.page.save()
 
+        assertTrue(began)
+        assertTrue(savingWhileTheWriteRuns)
         val dialog = assertNotNull(w.state.inputDialog)
         assertFalse(dialog.saving)
         assertEquals("11,600", dialog.amountText)
@@ -1777,14 +1862,17 @@ class ReconciliationPageModelTest {
         w.enter()
         w.dialogWith("國泰卡", "1300")
 
-        assertTrue(w.page.beginSave())
-        assertFalse(w.page.beginSave())
+        val firstBegin = w.page.beginSave()
+        val secondBegin = w.page.beginSave()
         val saved = w.page.save()
         val serial = saved.message?.serial
         val again = w.page.save()
+        val beginAfterTheWrite = w.page.beginSave()
 
+        assertTrue(firstBegin)
+        assertFalse(secondBegin)
         assertEquals(serial, again.message?.serial)
-        assertFalse(w.page.beginSave())
+        assertFalse(beginAfterTheWrite)
         assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.cathay, w.october))
         assertEquals(day(2026, 11, 5), w.world.rowOf(ex.cathay, w.october).reconcileDate)
     }
@@ -1858,15 +1946,18 @@ class ReconciliationPageModelTest {
         w.page.beginSave()
         w.page.save()
 
-        assertNull(w.state.inputDialog)
-        val message = assertNotNull(w.state.message)
+        val after = w.state
+        w.entries.repairReads()
+        val savedActual = w.world.rowOf(ex.bank, w.october).actualAmount
+
+        assertNull(after.inputDialog)
+        val message = assertNotNull(after.message)
         assertEquals(QUERY_FAILED_TEXT, message.text)
         assertTrue(message.isError)
-        assertEquals(before, w.state.rows)
-        assertEquals(month(2026, 10), w.state.month)
-        assertFalse(w.state.loading)
-        w.entries.repairReads()
-        assertEquals(11_600L, w.world.rowOf(ex.bank, w.october).actualAmount)
+        assertEquals(before, after.rows)
+        assertEquals(month(2026, 10), after.month)
+        assertFalse(after.loading)
+        assertEquals(11_600L, savedActual)
     }
 
     // ================= the adjustment dialog =================
@@ -1989,7 +2080,7 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun cancelClosesTheAdjustmentDialogAndCreatesNothing() {
+    fun dismissClosesTheAdjustmentDialogAndCreatesNothing() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.bank, w.october, 11_600)
@@ -2010,10 +2101,12 @@ class ReconciliationPageModelTest {
         w.enter()
         w.adjustmentDialogOf("活存")
 
-        assertTrue(w.page.beginAdjust())
-        assertTrue(w.state.adjustmentDialog!!.saving)
+        val began = w.page.beginAdjust()
+        val savingWhileTheWriteRuns = w.state.adjustmentDialog!!.saving
         w.page.adjust()
 
+        assertTrue(began)
+        assertTrue(savingWhileTheWriteRuns)
         assertNull(w.state.adjustmentDialog)
         val message = assertNotNull(w.state.message)
         assertEquals("建立成功，此對象(活存)的調整紀錄已建立，並已對帳。", message.text)
@@ -2206,15 +2299,19 @@ class ReconciliationPageModelTest {
         w.enter()
         w.adjustmentDialogOf("活存")
 
-        assertTrue(w.page.beginAdjust())
-        assertFalse(w.page.beginAdjust())
+        val firstBegin = w.page.beginAdjust()
+        val secondBegin = w.page.beginAdjust()
         w.page.dismissAdjustment()
-        assertNotNull(w.state.adjustmentDialog)
+        val dialogAfterDismiss = w.state.adjustmentDialog
         w.page.adjust()
         w.page.adjust()
+        val beginAfterTheWrite = w.page.beginAdjust()
 
+        assertTrue(firstBegin)
+        assertFalse(secondBegin)
+        assertNotNull(dialogAfterDismiss)
         assertEquals(1, w.world.adjustmentRecords().size)
-        assertFalse(w.page.beginAdjust())
+        assertFalse(beginAfterTheWrite)
     }
 
     @Test
@@ -2257,11 +2354,12 @@ class ReconciliationPageModelTest {
         w.world.saveActual(card, w.october, 999_999_999)
         w.enter()
         w.page.tapCreateAdjustment(w.row("國泰卡").key)
-        assertEquals(1_000_000_000L, assertNotNull(w.state.adjustmentDialog).expectedDifference)
+        val expectedDifferenceInTheDialog = w.state.adjustmentDialog?.expectedDifference
 
         w.page.beginAdjust()
         w.page.adjust()
 
+        assertEquals(1_000_000_000L, expectedDifferenceInTheDialog)
         assertNull(w.state.adjustmentDialog)
         assertEquals("建立失敗，此對象(國泰卡)的差額已改變，請重新確認。", w.state.message?.text)
         assertEquals(emptyList(), w.world.adjustmentRecords())
@@ -2296,11 +2394,12 @@ class ReconciliationPageModelTest {
         w.world.accountRepo.save(w.world.accountRepo.get(bank.id)!!.copy(initialBalance = 50))
         w.enter()
         w.page.tapCreateAdjustment(w.row("活存").key)
-        assertNotNull(w.state.adjustmentDialog)
+        val dialogBefore = w.state.adjustmentDialog
 
         w.page.beginAdjust()
         w.page.adjust()
 
+        assertNotNull(dialogBefore)
         assertNull(w.state.adjustmentDialog)
         assertEquals("建立失敗，此對象(活存)的差額已改變，請重新確認。", w.state.message?.text)
         assertEquals(emptyList(), w.world.adjustmentRecords())
@@ -2345,7 +2444,7 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun cancelClosesTheCancelDialogAndTheStatusStaysReconciled() {
+    fun dismissClosesTheUndoDialogAndTheStatusStaysReconciled() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.bank, w.october, 11_700)
@@ -2359,17 +2458,19 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun confirmingTheCancelSetsTheMonthUnreconciledAndKeepsTheActualAmountAndTheDate() {
+    fun confirmingTheUndoSetsTheMonthUnreconciledAndKeepsTheActualAmountAndTheDate() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.bank, w.october, 11_700)
         w.enter()
         w.cancelDialogOf("活存")
 
-        assertTrue(w.page.beginUndo())
-        assertTrue(w.state.cancelDialog!!.saving)
+        val began = w.page.beginUndo()
+        val savingWhileTheWriteRuns = w.state.cancelDialog!!.saving
         w.page.undo()
 
+        assertTrue(began)
+        assertTrue(savingWhileTheWriteRuns)
         assertNull(w.state.cancelDialog)
         val message = assertNotNull(w.state.message)
         assertEquals("取消成功，此對象(活存)已改為未對帳。", message.text)
@@ -2381,7 +2482,7 @@ class ReconciliationPageModelTest {
     }
 
     @Test
-    fun theCancelDoesNotDeleteAnAdjustmentRecordThatTheReconcileCreated() {
+    fun theUndoDoesNotDeleteAnAdjustmentRecordThatTheReconcileCreated() {
         val w = ReconciliationPageWorld()
         val ex = w.example()
         w.world.saveActual(ex.bank, w.october, 11_600)
@@ -2552,17 +2653,21 @@ class ReconciliationPageModelTest {
         w.enter()
         w.cancelDialogOf("國泰卡")
 
-        assertTrue(w.page.beginUndo())
-        assertFalse(w.page.beginUndo())
+        val firstBegin = w.page.beginUndo()
+        val secondBegin = w.page.beginUndo()
         w.page.dismissCancel()
-        assertNotNull(w.state.cancelDialog)
-        assertEquals(DialogButtonLook.BUSY, w.state.cancelDialog?.buttonLook)
+        val dialogAfterDismiss = w.state.cancelDialog
         w.page.undo()
         val serial = w.state.message?.serial
         w.page.undo()
+        val beginAfterTheWrite = w.page.beginUndo()
 
+        assertTrue(firstBegin)
+        assertFalse(secondBegin)
+        assertNotNull(dialogAfterDismiss)
+        assertEquals(DialogButtonLook.BUSY, dialogAfterDismiss.buttonLook)
         assertEquals(serial, w.state.message?.serial)
-        assertFalse(w.page.beginUndo())
+        assertFalse(beginAfterTheWrite)
         assertEquals(ReconciliationStatus.UNRECONCILED, w.world.status(ex.cathay, w.october))
     }
 
@@ -2638,10 +2743,11 @@ class ReconciliationPageModelTest {
         w.dialogWith("活存", "11,600")
         w.page.beginSave()
         w.page.save()
-        assertNotNull(w.state.message)
+        val messageBefore = w.state.message
 
         w.page.tapEdit(w.row("活存").key)
 
+        assertNotNull(messageBefore)
         assertNull(w.state.message)
     }
 
