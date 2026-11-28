@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -1342,6 +1344,40 @@ class CardFormContentTest {
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
         assertEquals(listOf(CardFormLeave("新增成功，信用卡(卡A)已建立。", false, null)), leaves)
+    }
+
+    private fun descendantsOf(node: SemanticsNode): List<SemanticsNode> = node.children.flatMap { listOf(it) + descendantsOf(it) }
+
+    @Test
+    fun theSavingMaskHoldsOnlyOneSpinnerInTheMiddleAndNothingElse() {
+        show()
+        actions.setName("卡A")
+        actions.selectBound(world.esun.id)
+        compose.waitForIdle()
+        gated.gate = CompletableDeferred()
+        compose.runOnUiThread { actions.save() }
+        compose.waitForIdle()
+
+        val density = compose.density.density
+        val window = compose.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().filter {
+            it.boundsInRoot.width >= phone.widthDp * density && it.boundsInRoot.height >= phone.heightDp * density
+        }
+        assertEquals(1, window.size, "one mask covers the window")
+        val mask = window.single()
+        val inside = descendantsOf(mask)
+        val spinners = inside.filter { SemanticsProperties.ProgressBarRangeInfo in it.config }
+        assertEquals(1, spinners.size, "the mask holds one spinner")
+        assertEquals(1, rings().size, "no other spinner is drawn on the form while the write waits")
+        assertTrue(inside.none { SemanticsProperties.Text in it.config || SemanticsProperties.EditableText in it.config }, "the mask holds no text")
+        assertTrue(inside.none { SemanticsProperties.ContentDescription in it.config }, "the mask holds no label")
+        assertTrue(inside.none { SemanticsActions.OnClick in it.config }, "the mask holds no button")
+        val ring = spinners.single().boundsInRoot
+        assertTrue(ring.width <= 56 * density && ring.height <= 56 * density, "the spinner fits in the 56 dp circle")
+        assertEquals(mask.boundsInRoot.center.x, ring.center.x, 1f, "the spinner is in the middle across")
+        assertEquals(mask.boundsInRoot.center.y, ring.center.y, 1f, "the spinner is in the middle down")
+
+        gated.gate!!.complete(Unit)
+        compose.waitForIdle()
     }
 
     @Test
