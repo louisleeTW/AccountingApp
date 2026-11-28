@@ -1,0 +1,369 @@
+package com.accountingapp.app
+
+import android.app.Application
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import com.accountingapp.app.theme.AccountingAppTheme
+import com.accountingapp.data.AccountingServices
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.location.GeoPoint
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRuleDraft
+import com.accountingapp.domain.store.StoreDraft
+import com.accountingapp.domain.systemToday
+import com.accountingapp.domain.transaction.LineItem
+import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionType
+import java.io.File
+import kotlin.test.assertEquals
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The base of a layout test of one screen. A test class runs once for each phone of [Phones.ALL]: it fills the database of the
+ * app, shows the whole app ([AppRoot], as `MainActivity` does) on that phone, goes to its screen with taps, and checks what the
+ * real layout drew with [check].
+ */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+abstract class LayoutScreenTest(protected val phone: Phone) {
+    @get:Rule(order = 0)
+    val device = PhoneRule(phone)
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private val app: AppContainer by lazy { AppContainer(ApplicationProvider.getApplicationContext<Application>()) }
+
+    /** Today, the date that the app reads: the month page and the budget page open on its month. */
+    protected val today: CalendarDate = systemToday()
+
+    /** Writes the data of the test with the services of the app, before the app shows. */
+    protected fun seed(block: (AccountingServices) -> Unit) = runBlocking { app.db(block) }
+
+    /** Shows the app. The home page is the first page. */
+    protected fun open() {
+        compose.setContent { AccountingAppTheme(dark = false) { AppRoot(app) } }
+        waitFor("新增紀錄")
+        settle()
+    }
+
+    /** Waits until a text [text] is on the screen (a page reads its data off the main thread). */
+    protected fun waitFor(text: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen. */
+    protected fun settle() {
+        compose.waitForIdle()
+        waitUntilGone("載入中")
+        compose.waitForIdle()
+    }
+
+    /** Waits until no text [text] is on the screen. */
+    protected fun waitUntilGone(text: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** Taps the control with the text or the description [label]; [index] chooses one when the screen has more than one. */
+    protected fun tap(label: String, index: Int = 0) {
+        val matcher: SemanticsMatcher = hasClickAction() and (hasText(label) or hasContentDescription(label))
+        val nodes = compose.onAllNodes(matcher)
+        val count = nodes.fetchSemanticsNodes().size
+        if (count <= index) error("No control [$label] number $index on the screen. Controls: ${audit().controls.map { it.label }}")
+        // A part of a form that is below the window comes into it first (a list has no such part: it draws only what shows).
+        runCatching { nodes[index].performScrollTo() }
+        nodes[index].performClick()
+        compose.waitForIdle()
+    }
+
+    /** Taps the last control with the text [label]: the one of the top window (a sheet or a menu above the page). */
+    protected fun tapTop(label: String) {
+        val matcher: SemanticsMatcher = hasClickAction() and hasText(label)
+        val count = compose.onAllNodes(matcher).fetchSemanticsNodes().size
+        if (count == 0) error("No control [$label] on the screen. Controls: ${audit().controls.map { it.label }}")
+        compose.onAllNodes(matcher)[count - 1].performClick()
+        compose.waitForIdle()
+    }
+
+    /** Opens the options of the field [field] and picks [option]. */
+    protected fun pick(field: String, option: String) {
+        tap(field)
+        settle()
+        tapTop(option)
+        settle()
+    }
+
+    /** Types [text] in the text field with the label [label]. */
+    protected fun type(label: String, text: String, index: Int = 0) {
+        val field = compose.onAllNodes(hasSetTextAction() and hasText(label))
+        if (field.fetchSemanticsNodes().size <= index) error("No text field [$label] number $index on the screen. Controls: ${audit().controls.map { it.label }}")
+        runCatching { field[index].performScrollTo() }
+        field[index].performTextReplacement(text)
+        compose.waitForIdle()
+    }
+
+    /** Goes to a page of the bottom bar. */
+    protected fun tab(label: String) {
+        compose.onAllNodes(hasText(label) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))[0].performClick()
+        compose.waitForIdle()
+    }
+
+    /** Reads the screen. */
+    protected fun audit(): LayoutAudit = compose.audit(phone)
+
+    /**
+     * Reads the screen and fails when it has a defect that [allowed] does not allow: a wrapped or cut text, clipped glyphs, a part
+     * outside the window, parts on each other, or a touch area below 48 x 48. With the largest font scale ([Phones.LARGEST_FONT])
+     * a wrap or an ellipsis counts only in the tight blocks, the parts whose text or label is in [tight]
+     * ([LayoutAudit.findingsOf]). With [top] only the top window counts: the dialog, the sheet or the menu above the page (the
+     * test of the page checks the page). The list of every part and every defect of the screen is written to
+     * `build/reports/layout-audit`.
+     */
+    protected fun check(case: String, allowed: Allowed = Allowed(), tight: Set<String> = emptySet(), top: Boolean = false): LayoutAudit {
+        val first = audit()
+        val audits = mutableListOf(first)
+        // The rest of a list or a form that scrolls: the same checks at each scroll position.
+        var steps = 0
+        while (steps++ < MAX_SCROLL_STEPS && scrollDown(top, first.topWindow)) audits += audit()
+        val found = audits.flatMap { audit ->
+            val all = if (largestFont) audit.findingsOf(tight, allowed) else audit.findings(allowed)
+            if (top) all.filter { it.window == audit.topWindow } else all
+        }.distinctBy { it.kind to it.subject }
+        val file = File("build/reports/layout-audit/${this::class.java.simpleName}/${"$case $phone".replace(Regex("[^A-Za-z0-9._-]+"), "_")}.txt")
+        file.parentFile?.mkdirs()
+        file.writeText(
+            audits.withIndex().joinToString("\n") { (i, a) -> "scroll position $i\n${a.dump()}all defects of this position:\n${a.findings(allowed).joinToString("\n")}\n" } +
+                "\ndefects that fail the test:\n${found.joinToString("\n")}\n",
+        )
+        assertEquals(emptyList(), found, "$case on $phone: layout defects\n${found.joinToString("\n")}\n")
+        return first
+    }
+
+    /**
+     * Scrolls the last list or form of the screen down by most of its height; with [top], the last one of the window [topWindow].
+     * False when nothing scrolls there, or it is at its end.
+     */
+    protected fun scrollDown(top: Boolean = false, topWindow: Int = 0): Boolean {
+        fun scrollable(): SemanticsNode? {
+            val all = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes()
+            if (!top) return all.lastOrNull()
+            val root = compose.onAllNodes(isRoot()).fetchSemanticsNodes().getOrNull(topWindow)?.root ?: return null
+            return all.lastOrNull { it.root === root }
+        }
+        val before = scrollable() ?: return false
+        val range = before.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return false
+        val start = range.value()
+        if (start >= range.maxValue()) return false
+        before.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, before.size.height * SCROLL_SHARE) ?: return false
+        compose.waitForIdle()
+        val end = scrollable()?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value?.invoke() ?: return false
+        return end > start
+    }
+
+    /** The font scale is the largest one of the system: a test checks only the tight blocks. */
+    protected val largestFont: Boolean get() = phone.fontScale >= Phones.LARGEST_FONT
+
+    /** The font scale is 1.0: the sizes of the design frames hold. */
+    protected val designFont: Boolean get() = phone.fontScale == 1f
+
+    companion object {
+        private const val WAIT_MS = 10_000L
+        private const val MAX_SCROLL_STEPS = 30
+
+        /** A scroll step is a part of the height of the scroll area, so every part shows whole in one of the positions. */
+        private const val SCROLL_SHARE = 0.6f
+
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun phones(): List<Array<Any>> = Phones.ALL.map { arrayOf<Any>(it) }
+    }
+}
+
+/** The ids of the data that [seedTypical] wrote. */
+class Seeded(
+    val salary: String,
+    val deposit: String,
+    val cash: String,
+    val usd: String,
+    val food: String,
+    val transport: String,
+    val salaryIncome: String,
+    val market: String,
+    val cafe: String,
+)
+
+/**
+ * Data of the lengths that the design frames show: four accounts (TWD current, fixed deposit, cash below its minimum balance, USD),
+ * an archived account, the default categories with one disabled, three stores, records of every type in the month of [today],
+ * budgets, and recurring rules.
+ */
+fun seedTypical(s: AccountingServices, today: CalendarDate): Seeded {
+    val month = YearMonth(today.year, today.month)
+    val first = CalendarDate(today.year, today.month, 1)
+    val salary = s.accounts.create("薪資帳戶", AccountType.CURRENT, 85_000).id
+    val deposit = s.accounts.create(
+        "定存一年期", AccountType.FIXED_DEPOSIT, 200_000,
+        maturityDate = CalendarDate(today.year + 1, 6, 30), interestRate = InterestRate.parse("1.6"),
+    ).id
+    val cash = s.accounts.create("現金", AccountType.CASH, 3_200, minimumBalance = 5_000).id
+    val usd = s.accounts.create("美元帳戶", AccountType.CURRENT, 150_000, currency = Currency.USD, initialRate = ExchangeRate.parse("32.5")).id
+    val old = s.accounts.create("舊帳戶", AccountType.CURRENT, 0).id
+    s.accounts.archive(old)
+
+    val expense = s.categories.list(CategoryType.EXPENSE)
+    val income = s.categories.list(CategoryType.INCOME)
+    val food = expense.first { it.name == "餐飲" }.id
+    val transport = expense.first { it.name == "交通" }.id
+    val salaryIncome = income.first { it.name == "薪資" }.id
+    s.categories.disable(expense.first { it.name == "娛樂" }.id)
+
+    val market = s.stores.add(StoreDraft("全聯福利中心", GeoPoint(25.033, 121.5654), "週三會員日")).id
+    val cafe = s.stores.add(StoreDraft("路易莎咖啡")).id
+    val closed = s.stores.add(StoreDraft("已歇業的早餐店", note = "已搬家")).id
+    s.stores.disable(closed)
+
+    s.transactions.add(TransactionDraft(TransactionType.INCOME, first, 62_000, salary, categoryId = salaryIncome, note = "十一月薪資"))
+    s.transactions.add(
+        TransactionDraft(
+            TransactionType.EXPENSE, first, 250, salary, categoryId = food, note = "晚餐食材", storeId = market,
+            lineItems = listOf(LineItem("鮮奶", 95, 2, 10), LineItem("雞蛋", 78, 1, 0)), receiptDiscount = 8,
+        ),
+    )
+    s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, 1_280, cash, categoryId = transport, note = "悠遊卡加值"))
+    s.transactions.add(TransactionDraft(TransactionType.INCOME, first, 1_280_000, salary, categoryId = income.first { it.name == "獎金" }.id, note = "年終獎金"))
+    s.transactions.add(TransactionDraft(TransactionType.TRANSFER, first, 5_000, salary, toAccountId = cash))
+    s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, 2_599, usd, categoryId = food, rate = ExchangeRate.parse("32.5"), storeId = cafe))
+    s.transactions.add(TransactionDraft(TransactionType.TRANSFER, first, 32_500, salary, toAccountId = usd, rate = ExchangeRate.parse("32.5"), amountIn = 100_000))
+
+    s.budgets.setAmount(BudgetTarget.account(salary), month, 30_000)
+    s.budgets.setAmount(BudgetTarget.category(food), month, 8_000)
+
+    val start = CalendarDate(today.year + 1, 1, 5)
+    s.recurring.create(RecurringRuleDraft(TransactionType.EXPENSE, 12_000, salary, categoryId = food, period = RecurringPeriod.MONTHLY, startDate = start, note = "房租"), today)
+    val paused = s.recurring.create(RecurringRuleDraft(TransactionType.INCOME, 62_000, salary, categoryId = salaryIncome, period = RecurringPeriod.MONTHLY, startDate = start), today).rule.id
+    s.recurring.pause(paused)
+    s.recurring.create(RecurringRuleDraft(TransactionType.TRANSFER, 3_000, salary, toAccountId = cash, period = RecurringPeriod.WEEKLY, startDate = start, note = "零用金"), today)
+    s.recurring.create(
+        RecurringRuleDraft(TransactionType.EXPENSE, 1_099, usd, categoryId = food, period = RecurringPeriod.YEARLY, startDate = start, rate = ExchangeRate.parse("32.5"), note = "訂閱"),
+        today,
+    )
+    return Seeded(salary, deposit, cash, usd, food, transport, salaryIncome, market, cafe)
+}
+
+/** The longest texts that the app accepts: 20 characters for an account or a category, 30 and 100 for a store, 100 for a note, 50 for an item. */
+object Longest {
+    /** A text of exactly [length] characters, made of [phrase]. */
+    private fun exactly(length: Int, phrase: String): String = buildString { while (this.length < length) append(phrase) }.take(length)
+
+    val ACCOUNT_A = exactly(20, "國泰世華銀行信用卡自動扣款專用帳戶甲乙丙")
+    val ACCOUNT_B = exactly(20, "台北富邦銀行數位存款高利活儲帳戶丁戊己庚")
+    val ACCOUNT_USD = exactly(20, "中國信託銀行外幣綜合存款美元帳戶辛壬癸子")
+    val ACCOUNT_DEPOSIT = exactly(20, "合作金庫銀行三年期整存整付定期存款丑寅卯")
+    val ACCOUNT_ARCHIVED = exactly(20, "已結清的第一銀行薪資轉帳活期儲蓄存款帳戶")
+    val EXPENSE = exactly(20, "交通與通勤費用含高鐵捷運公車計程車停車費")
+    val EXPENSE_2 = exactly(20, "居家修繕與家電家具汰換及管理費水電瓦斯費")
+    val INCOME = exactly(20, "年終獎金與績效獎金及員工分紅配股現金股利")
+    val STORE = exactly(30, "全聯福利中心台北市信義區松仁路旗艦店地下一樓生鮮超市與烘焙坊專櫃")
+    val STORE_2 = exactly(30, "家樂福量販店新北市板橋區文化路二段大遠百對面的那一間二十四小時店")
+    val NOTE = exactly(100, "每週三會員日全館商品九折，需出示會員條碼並使用指定信用卡結帳才有額外百分之三的現金回饋。")
+    val ITEM = exactly(50, "日本北海道十勝四葉特選鮮乳一公升家庭號保久包裝含運費")
+    val ITEM_2 = exactly(50, "台灣屏東萬丹紅豆與花蓮有機糙米製成的無糖紅豆紫米粥禮盒十二入裝")
+
+    /** The account names of [seedLongest]. */
+    val ACCOUNT_NAMES = setOf(ACCOUNT_A, ACCOUNT_B, ACCOUNT_USD, ACCOUNT_DEPOSIT, ACCOUNT_ARCHIVED)
+
+    /** The account names of [seedLongest], each as the start of a text (a name with something after it). */
+    val ACCOUNT_NAME_STARTS = ACCOUNT_NAMES.map { "$it*" }.toSet()
+    const val MAX_TWD = 999_999_999L
+    /** USD 9,999,999.99: its TWD value has nine digits, as the largest TWD amount. */
+    const val LARGE_USD_CENTS = 999_999_999L
+}
+
+/** The ids of the data that [seedLongest] wrote. */
+class LongestSeeded(val a: String, val b: String, val usd: String, val expense: String, val store: String)
+
+/**
+ * Data with the longest names and the largest amounts that the app accepts, on every list: accounts (one below its minimum balance,
+ * one foreign, one fixed deposit, one archived), categories, stores, records of every type in the month of [today], budgets and
+ * recurring rules.
+ */
+fun seedLongest(s: AccountingServices, today: CalendarDate): LongestSeeded {
+    val month = YearMonth(today.year, today.month)
+    val first = CalendarDate(today.year, today.month, 1)
+    val rate = ExchangeRate.parse("32.123456")
+    val a = s.accounts.create(Longest.ACCOUNT_A, AccountType.CURRENT, Longest.MAX_TWD, minimumBalance = Longest.MAX_TWD).id
+    val b = s.accounts.create(Longest.ACCOUNT_B, AccountType.CASH, -Longest.MAX_TWD).id
+    val usd = s.accounts.create(Longest.ACCOUNT_USD, AccountType.CURRENT, Longest.LARGE_USD_CENTS, currency = Currency.USD, initialRate = rate, minimumBalance = Longest.LARGE_USD_CENTS).id
+    s.accounts.create(
+        Longest.ACCOUNT_DEPOSIT, AccountType.FIXED_DEPOSIT, Longest.MAX_TWD,
+        maturityDate = CalendarDate(today.year + 1, 12, 31), interestRate = InterestRate.parse("12.34"), minimumBalance = Longest.MAX_TWD,
+    )
+    s.accounts.archive(s.accounts.create(Longest.ACCOUNT_ARCHIVED, AccountType.CURRENT, Longest.MAX_TWD).id)
+
+    // The default categories go to the end of the lists (a disabled category is after the enabled ones).
+    (s.categories.list(CategoryType.EXPENSE) + s.categories.list(CategoryType.INCOME)).forEach { s.categories.disable(it.id) }
+    val expense = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE).id
+    val expense2 = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE_2).id
+    val income = s.categories.add(CategoryType.INCOME, Longest.INCOME).id
+
+    val store = s.stores.add(StoreDraft(Longest.STORE, GeoPoint(25.033, 121.5654), Longest.NOTE)).id
+    s.stores.disable(s.stores.add(StoreDraft(Longest.STORE_2, GeoPoint(-89.999999, -179.999999), Longest.NOTE)).id)
+
+    s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, Longest.MAX_TWD, a, categoryId = expense, note = Longest.NOTE, storeId = store))
+    s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, Longest.MAX_TWD, b, categoryId = expense2, note = Longest.NOTE))
+    s.transactions.add(TransactionDraft(TransactionType.INCOME, first, Longest.MAX_TWD, a, categoryId = income, note = Longest.NOTE, storeId = store))
+    s.transactions.add(TransactionDraft(TransactionType.TRANSFER, first, Longest.MAX_TWD, a, toAccountId = b, note = Longest.NOTE))
+    s.transactions.add(TransactionDraft(TransactionType.EXPENSE, first, Longest.LARGE_USD_CENTS, usd, categoryId = expense, rate = rate, note = Longest.NOTE, storeId = store))
+    s.transactions.add(TransactionDraft(TransactionType.TRANSFER, first, Longest.MAX_TWD, a, toAccountId = usd, rate = ExchangeRate.parse("1000"), amountIn = 100_000_000, note = Longest.NOTE))
+
+    // A record with items, so the sheet 從過去品項帶入 of this store has rows: 999,999 x 999 + (1,000 - 2).
+    s.transactions.add(
+        TransactionDraft(
+            TransactionType.EXPENSE, first, 998_999_999, a, categoryId = expense, storeId = store,
+            lineItems = listOf(LineItem(Longest.ITEM, 999_999, 999, 0), LineItem(Longest.ITEM_2, 1_000, 1, 2)),
+        ),
+    )
+
+    s.budgets.setAmount(BudgetTarget.account(a), month, Longest.MAX_TWD)
+    s.budgets.setAmount(BudgetTarget.category(expense), month, Longest.MAX_TWD)
+
+    val start = CalendarDate(today.year + 1, 12, 31)
+    s.recurring.create(RecurringRuleDraft(TransactionType.EXPENSE, Longest.MAX_TWD, a, categoryId = expense, period = RecurringPeriod.MONTHLY, startDate = start, note = Longest.NOTE), today)
+    s.recurring.create(RecurringRuleDraft(TransactionType.TRANSFER, Longest.MAX_TWD, a, toAccountId = b, period = RecurringPeriod.WEEKLY, startDate = start, note = Longest.NOTE), today)
+    s.recurring.create(
+        RecurringRuleDraft(TransactionType.EXPENSE, Longest.LARGE_USD_CENTS, usd, categoryId = expense, period = RecurringPeriod.YEARLY, startDate = start, rate = rate, note = Longest.NOTE),
+        today,
+    )
+    return LongestSeeded(a, b, usd, expense, store)
+}
+
+/** The labels of the bottom bar. */
+val BOTTOM_BAR = setOf("首頁", "帳戶", "分類", "月份", "預算")
