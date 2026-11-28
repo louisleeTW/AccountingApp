@@ -380,7 +380,7 @@ class RecurringListModel(
             accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" }
                 ?: rule.cardId?.let { "$account（${cardName(it)}）" }
                 ?: account,
-            categoryText = rule.categoryId?.let(::categoryName) ?: "-",
+            categoryText = categoryTextOf(rule),
             periodText = when (rule.period) {
                 RecurringPeriod.DAILY -> "每日"
                 RecurringPeriod.WEEKLY -> "每週"
@@ -390,7 +390,7 @@ class RecurringListModel(
             },
             startDateText = formatDate(rule.startDate),
             stateText = if (paused) "暫停中" else "啟用中",
-            noteText = if (rule.note.isBlank()) NO_NOTE else rule.note.replace(LINE_BREAK, " "),
+            noteText = if (rule.note.isBlank()) NO_NOTE else noteLineOf(rule),
             noteTooltip = if (rule.note.isBlank()) NO_NOTE else rule.note,
             reasons = rules.blockers(rule).map {
                 when (it) {
@@ -413,16 +413,12 @@ class RecurringListModel(
      */
     private fun statsEntry(rule: RecurringRule): RecurringStatsEntry? {
         if (rule.state != RecurringState.ACTIVE || rules.blockers(rule).isNotEmpty()) return null
-        val note = rule.note.takeIf { it.isNotBlank() }?.let { "（${it.replace(LINE_BREAK, " ")}）" } ?: ""
+        val note = rule.note.takeIf { it.isNotBlank() }?.let { "（${noteLineOf(rule)}）" } ?: ""
         val (kind, amount, currency, name) = when (rule.type) {
-            TransactionType.INCOME -> StatsFigure(
-                RecurringStatsKind.INCOME, rule.amount, currencyOf(rule.accountId), rule.categoryId?.let(::categoryName) ?: "-",
-            )
-            TransactionType.EXPENSE -> StatsFigure(
-                RecurringStatsKind.EXPENSE, rule.amount,
-                if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId),
-                rule.categoryId?.let(::categoryName) ?: "-",
-            )
+            TransactionType.INCOME ->
+                StatsFigure(RecurringStatsKind.INCOME, rule.amount, amountCurrencyOf(rule), categoryTextOf(rule))
+            TransactionType.EXPENSE ->
+                StatsFigure(RecurringStatsKind.EXPENSE, rule.amount, amountCurrencyOf(rule), categoryTextOf(rule))
             TransactionType.TRANSFER -> {
                 if (rule.fee <= 0) return null
                 StatsFigure(RecurringStatsKind.EXPENSE, rule.fee, currencyOf(rule.accountId), FEE_NAME)
@@ -445,12 +441,22 @@ class RecurringListModel(
      * an amount in shows `amount out → amount in`.
      */
     private fun amountText(rule: RecurringRule): String {
-        val out = MoneyFormat.format(rule.amount, if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId))
+        val out = MoneyFormat.format(rule.amount, amountCurrencyOf(rule))
         val amountIn = rule.amountIn ?: return out
         return "$out → ${MoneyFormat.format(amountIn, currencyOf(rule.toAccountId))}"
     }
 
     private fun categoryName(id: String): String = categories.get(id)?.name ?: "-"
+
+    /** The category of the rule as the page shows it; `-` when the rule has none. */
+    private fun categoryTextOf(rule: RecurringRule): String = rule.categoryId?.let(::categoryName) ?: "-"
+
+    /** The note of the rule on one line: each line break is a space. */
+    private fun noteLineOf(rule: RecurringRule): String = rule.note.replace(LINE_BREAK, " ")
+
+    /** The currency of `rule.amount`: the consumption currency of a rule with a card, else the currency of its account. */
+    private fun amountCurrencyOf(rule: RecurringRule): Currency =
+        if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId)
 
     companion object {
         const val QUERY_FAILURE = "查詢失敗，請重新操作。"

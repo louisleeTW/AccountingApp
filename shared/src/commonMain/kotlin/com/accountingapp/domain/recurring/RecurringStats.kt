@@ -2,6 +2,7 @@ package com.accountingapp.domain.recurring
 
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.BigNat
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.MoneyFormat
@@ -145,19 +146,21 @@ data class RecurringStats(
             return shown + part(OTHER, BigNat.sum(rest.map { it.yearly }), isOther = true)
         }
 
-        /** [numerator] / [denominator] rounded to a whole number, .5 up; fails when the result does not fit in a `Long`. */
+        /** [numerator] / [denominator] rounded to a whole number, .5 up; fails when the result is above `Long.MAX_VALUE`. */
         private fun roundedDiv(numerator: BigNat, denominator: BigNat): Long {
             // floor((2n + d) / 2d): the largest q with q x 2d <= 2n + d.
             val twiceDenominator = denominator.times(BigNat.of(2))
             val limit = numerator.times(BigNat.of(2)).plus(denominator)
-            fun fits(q: Long) = BigNat.of(q).times(twiceDenominator) <= limit
-            if (fits(Long.MAX_VALUE)) fail(DomainError.TwdValueOutOfRange)
+            fun fits(q: BigNat) = q.times(twiceDenominator) <= limit
+            // The result is Long.MAX_VALUE or less exactly when MAX + 1 does not fit.
+            if (fits(BigNat.of(Long.MAX_VALUE).plus(BigNat.of(1)))) fail(DomainError.TwdValueOutOfRange)
+            if (fits(BigNat.of(Long.MAX_VALUE))) return Long.MAX_VALUE
             var low = 0L
             var high = Long.MAX_VALUE
             // Invariant: fits(low) and not fits(high).
             while (high - low > 1) {
                 val middle = low + (high - low) / 2
-                if (fits(middle)) low = middle else high = middle
+                if (fits(BigNat.of(middle))) low = middle else high = middle
             }
             return low
         }
@@ -205,79 +208,3 @@ data class RecurringStats(
 private const val MICROS_PER_UNIT = 1_000_000L
 private const val HUNDRED = 100L
 private const val HUNDRED_MILLION = 100_000_000L
-
-/**
- * A whole number of any size, not below 0, for the exact sums of [RecurringStats]. Base 10^9 limbs, least significant first, with no
- * zero limb at the top (so 0 has no limb).
- */
-internal class BigNat private constructor(private val limbs: LongArray) : Comparable<BigNat> {
-    val isZero: Boolean get() = limbs.isEmpty()
-
-    operator fun plus(other: BigNat): BigNat {
-        val size = maxOf(limbs.size, other.limbs.size) + 1
-        val result = LongArray(size)
-        var carry = 0L
-        for (i in 0 until size) {
-            val sum = (limbs.getOrElse(i) { 0L }) + other.limbs.getOrElse(i) { 0L } + carry
-            result[i] = sum % BASE
-            carry = sum / BASE
-        }
-        return trimmed(result)
-    }
-
-    fun times(other: BigNat): BigNat {
-        if (isZero || other.isZero) return ZERO
-        val result = LongArray(limbs.size + other.limbs.size)
-        for (i in limbs.indices) {
-            var carry = 0L
-            for (j in other.limbs.indices) {
-                val current = result[i + j] + limbs[i] * other.limbs[j] + carry
-                result[i + j] = current % BASE
-                carry = current / BASE
-            }
-            var k = i + other.limbs.size
-            while (carry > 0) {
-                val current = result[k] + carry
-                result[k] = current % BASE
-                carry = current / BASE
-                k++
-            }
-        }
-        return trimmed(result)
-    }
-
-    override fun compareTo(other: BigNat): Int {
-        if (limbs.size != other.limbs.size) return limbs.size.compareTo(other.limbs.size)
-        for (i in limbs.indices.reversed()) {
-            if (limbs[i] != other.limbs[i]) return limbs[i].compareTo(other.limbs[i])
-        }
-        return 0
-    }
-
-    override fun equals(other: Any?): Boolean = other is BigNat && compareTo(other) == 0
-    override fun hashCode(): Int = limbs.contentHashCode()
-
-    companion object {
-        private const val BASE = 1_000_000_000L
-        val ZERO = BigNat(LongArray(0))
-
-        fun of(value: Long): BigNat {
-            require(value >= 0)
-            val result = mutableListOf<Long>()
-            var rest = value
-            while (rest > 0) {
-                result += rest % BASE
-                rest /= BASE
-            }
-            return BigNat(result.toLongArray())
-        }
-
-        fun sum(values: List<BigNat>): BigNat = values.fold(ZERO) { acc, value -> acc + value }
-
-        private fun trimmed(limbs: LongArray): BigNat {
-            var size = limbs.size
-            while (size > 0 && limbs[size - 1] == 0L) size--
-            return BigNat(limbs.copyOf(size))
-        }
-    }
-}

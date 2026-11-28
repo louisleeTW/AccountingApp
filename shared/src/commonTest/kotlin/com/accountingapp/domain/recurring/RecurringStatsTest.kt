@@ -221,6 +221,28 @@ class RecurringStatsTest {
     }
 
     @Test
+    fun rulesWithTheSameNAddUpExactly() {
+        // 100 x 365 / 30 = 1,216.67 each: the exact sum of the two is 2,433.33, not 1,216.67 (one N counts once in the denominator).
+        val twoRules = RecurringStats.of(
+            listOf(
+                expense(100, RecurringPeriod.EVERY_N_DAYS, n = 30),
+                expense(100, RecurringPeriod.EVERY_N_DAYS, n = 30),
+            ),
+        )
+        val withAnotherN = RecurringStats.of(
+            listOf(
+                expense(100, RecurringPeriod.EVERY_N_DAYS, n = 30),
+                expense(100, RecurringPeriod.EVERY_N_DAYS, n = 30),
+                expense(1, RecurringPeriod.EVERY_N_DAYS, n = 2),
+            ),
+        )
+
+        assertEquals(2_433, twoRules.yearlyExpense)
+        // 2,433.33 + 182.5 = 2,615.83
+        assertEquals(2_616, withAnotherN.yearlyExpense)
+    }
+
+    @Test
     fun aTotalThatIsExactlyHalfRoundsUpWhateverThePartsAre() {
         // 182.5 a year from one rule every 2 days; the other rules every 3 and 7 days add exactly whole amounts.
         val stats = RecurringStats.of(
@@ -282,6 +304,18 @@ class RecurringStatsTest {
     fun anyTotalAboveZeroKeepsTheBars() {
         assertNull(RecurringStats.of(listOf(income(1_000))).barsEmptyText)
         assertNull(RecurringStats.of(listOf(expense(1_000))).barsEmptyText)
+    }
+
+    @Test
+    fun aYearlyTotalAboveZeroKeepsTheBarsEvenWhenBothMonthlyTotalsAreZero() {
+        // NT$ 5 a year is 0.4167 a month, which rounds to 0.
+        val stats = RecurringStats.of(listOf(expense(5, RecurringPeriod.YEARLY)))
+
+        assertEquals(0, stats.monthlyExpense)
+        assertEquals(0, stats.monthlyIncome)
+        assertEquals(5, stats.yearlyExpense)
+        assertNull(stats.barsEmptyText)
+        assertEquals(listOf("每年收入" to 0L, "每年支出" to 5L), stats.yearlyBars.map { it.name to it.amount })
     }
 
     // 圖表: the rings
@@ -532,6 +566,19 @@ class RecurringStatsTest {
 
         val error = errorOf { RecurringStats.of(List(400) { big }) }
 
+        assertEquals(DomainError.TwdValueOutOfRange, error)
+    }
+
+    @Test
+    fun aTotalOfExactlyTheLargestLongFitsAndOneMoreFails() {
+        val largest = Long.MAX_VALUE
+
+        val fits = RecurringStats.of(listOf(expense(largest, RecurringPeriod.YEARLY)))
+        val error = errorOf { RecurringStats.of(listOf(expense(largest, RecurringPeriod.YEARLY), expense(1, RecurringPeriod.YEARLY))) }
+
+        assertEquals(largest, fits.yearlyExpense)
+        // 9,223,372,036,854,775,807 / 12 = 768,614,336,404,564,650.58
+        assertEquals(768_614_336_404_564_651, fits.monthlyExpense)
         assertEquals(DomainError.TwdValueOutOfRange, error)
     }
 }
