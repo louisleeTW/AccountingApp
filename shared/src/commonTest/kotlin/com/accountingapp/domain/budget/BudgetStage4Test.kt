@@ -155,7 +155,7 @@ class BudgetStage4Test {
     }
 
     @Test
-    fun secondExampleHasNoRowForTheCardAndNoOtherAccountAndTheFiveCategoryRows() {
+    fun secondExampleHasNoRowForTheCardAndNoOtherAccountAndOnlyTheThreeExpenseCategoryRowsHaveAUsedAmount() {
         buildSecondExample()
 
         assertEquals(listOf("現金", "銀行"), budgets.accountRows(november).map { it.name }.sorted())
@@ -584,15 +584,23 @@ class BudgetStage4Test {
     }
 
     @Test
-    fun anArchivedAccountIsNotARowAndItsSettingStaysForTheRestore() {
-        val old = world.cash("舊現金", 0)
-        accountBudget(old, 900)
-        world.accounts.archive(old.id)
+    fun anArchivedAccountIsNotARow() {
+        val archived = world.cash("舊現金", 0)
+        accountBudget(archived, 900)
+        world.accounts.archive(archived.id)
 
-        assertTrue(budgets.accountRows(november).none { it.targetId == old.id })
+        assertTrue(budgets.accountRows(november).none { it.targetId == archived.id })
+    }
 
-        world.accounts.unarchive(old.id)
-        assertEquals(900L, accountRow(old.id).budget)
+    @Test
+    fun theSettingOfAnArchivedAccountShowsAgainAfterTheRestore() {
+        val archived = world.cash("舊現金", 0)
+        accountBudget(archived, 900)
+        world.accounts.archive(archived.id)
+
+        world.accounts.unarchive(archived.id)
+
+        assertEquals(900L, accountRow(archived.id).budget)
     }
 
     // ---- 固定分類的列 ----
@@ -689,23 +697,23 @@ class BudgetStage4Test {
 
     @Test
     fun anExistingCategoryOfAFixedNameBecomesTheFixedRowAndKeepsItsBudgetAndItsRecords() {
-        val old = CardRecordWorld()
+        val stage3World = CardRecordWorld()
         // A stage-3 category of the same name and type: the stage-4 rule keeps a fixed name from being added, so the row is written directly.
-        val oldFee = Category(id = "old-fee", type = CategoryType.EXPENSE, name = "手續費", createdOrder = 99)
-        old.categoryRepository.save(oldFee)
-        val cash = old.cash("現金", 0)
-        val oldBudgets = BudgetService(InMemoryBudgetRepository(), old.accounts, old.categories, old.transactionRepository)
-        oldBudgets.setAmount(BudgetTarget.category(oldFee.id), november, 100)
-        old.transactions.add(TransactionDraft(TransactionType.EXPENSE, day(11, 6), 30, cash.id, categoryId = oldFee.id))
+        val stage3Fee = Category(id = "old-fee", type = CategoryType.EXPENSE, name = "手續費", createdOrder = 99)
+        stage3World.categoryRepository.save(stage3Fee)
+        val cash = stage3World.cash("現金", 0)
+        val stage3Budgets = BudgetService(InMemoryBudgetRepository(), stage3World.accounts, stage3World.categories, stage3World.transactionRepository)
+        stage3Budgets.setAmount(BudgetTarget.category(stage3Fee.id), november, 100)
+        stage3World.transactions.add(TransactionDraft(TransactionType.EXPENSE, day(11, 6), 30, cash.id, categoryId = stage3Fee.id))
 
-        old.categories.ensureFixedCategories()
+        stage3World.categories.ensureFixedCategories()
 
-        val row = oldBudgets.categoryRows(november).first()
-        assertEquals(oldFee.id, row.targetId)
+        val row = stage3Budgets.categoryRows(november).first()
+        assertEquals(stage3Fee.id, row.targetId)
         assertEquals("手續費", row.name)
         assertEquals(100L, row.budget)
         assertEquals(30L, row.used)
-        assertEquals(1, oldBudgets.categoryRows(november).count { it.name == "手續費" })
+        assertEquals(1, stage3Budgets.categoryRows(november).count { it.name == "手續費" })
     }
 
     @Test
