@@ -2,6 +2,7 @@ package com.accountingapp.domain.reconciliation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
+import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import kotlin.math.absoluteValue
 
@@ -74,8 +75,8 @@ data class ReconciliationRow(
 
 object ReconciliationLimits {
     /** The largest difference that an adjustment record can hold: 999,999,999 whole units, in the smallest unit of [currency]. */
-    fun maxAdjustment(currency: Currency): Long = 999_999_999L * currency.minorPerUnit
+    fun maxAdjustment(currency: Currency): Long = AmountLimits.maxFee(currency)
 
     /** The range of an actual amount: minus 999,999,999 to 999,999,999, and with the two decimals of a decimal currency up to .99. */
-    fun maxActual(currency: Currency): Long = 999_999_999L * currency.minorPerUnit + (currency.minorPerUnit - 1)
+    fun maxActual(currency: Currency): Long = AmountLimits.maxInput(currency)
 }
