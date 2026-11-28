@@ -71,7 +71,7 @@ private class FlakyCardRepository(private val inner: CardRepository = InMemoryCa
     }
 }
 
-private class FlakyTransactionRepository(private val inner: TransactionRepository) : TransactionRepository by inner {
+private class ReadFailingTransactionRepository(private val inner: TransactionRepository) : TransactionRepository by inner {
     var failReads = false
 
     override fun getAll(): List<Transaction> {
@@ -119,7 +119,7 @@ private class PageWorld {
 
     val accountRepository = InMemoryAccountRepository()
     val cardRepository = FlakyCardRepository()
-    val transactionRepository = FlakyTransactionRepository(InMemoryTransactionRepository())
+    val transactionRepository = ReadFailingTransactionRepository(InMemoryTransactionRepository())
     val paymentRepository = FlakyPaymentRepository(InMemoryCardPaymentRepository())
     val categoryRepository = CountingCategoryRepository()
 
