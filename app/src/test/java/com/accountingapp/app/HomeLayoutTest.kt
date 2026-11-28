@@ -4,8 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The 首頁 page as a phone draws it (frames 44:2, 97:2, 97:80): the title row with the buttons 週期紀錄 and 商店, the total card, the
- * button 新增紀錄, the account cards and the bottom bar.
+ * The 首頁 page as a phone draws it (frames 97:2, 97:80, 97:97 of `HomeScreen`): the title row with the buttons 週期紀錄 and 商店, the
+ * total card, the button 新增紀錄, the account cards and the bottom bar.
  */
 class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     /** The fixed labels of the page: with the largest font they still take one line, whole, inside the window. */
@@ -20,7 +20,7 @@ class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         assertOneRow("title row", page.textsOf("首頁").first().laidOut, page.control("週期紀錄").rect, page.control("商店").rect)
         if (designFont) {
-            // Frame 44:2: the button 新增紀錄 is as wide as the content (16 from each edge) and 40 high.
+            // The sizes that `HomeScreen` draws at font scale 1.0: the button 新增紀錄 is as wide as the content (16 from each edge) and 40 high.
             assertEquals(phone.widthDp - 32f, page.control("新增紀錄").rect.width)
             assertEquals(40f, page.control("新增紀錄").rect.height)
             // The account cards are 70 high and 8 apart.

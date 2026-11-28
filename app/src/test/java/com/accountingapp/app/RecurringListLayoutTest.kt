@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The 週期紀錄 page as a phone draws it (frames 52:2 to 52:263, 84:2): the button 新增週期紀錄, the rule cards with the state tag,
+ * The 週期紀錄 page as a phone draws it (the frames that `RecurringListScreen` names in `RecurringScreens.kt`): the button 新增週期紀錄, the rule cards with the state tag,
  * the action buttons and the detail rows, and the dialog 刪除.
  */
 class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
@@ -35,7 +35,8 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertTrue(edit.bottom <= pause.top && pause.bottom <= delete.top, "the action buttons are one above the other")
         assertOneRow("detail row", page.textsOf("帳戶").first().laidOut, page.textsOf("美元帳戶").first().laidOut)
         if (designFont) {
-            // Frame 52:2: the button is as wide as the content and 40 high; a card is 182 high and the cards are 12 apart.
+            // The sizes that `RecurringListScreen` draws at font scale 1.0: the button is as wide as the content and 40 high; a card is
+            // 182 high and the cards are 12 apart.
             assertEquals(phone.widthDp - 32f, page.control("新增週期紀錄").rect.width)
             assertEquals(40f, page.control("新增週期紀錄").rect.height)
             assertEquals(194f, page.textsOf("轉帳").first().laidOut.top - page.textsOf("支出").first().laidOut.top)

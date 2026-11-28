@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The pages 新增帳戶 and 編輯帳戶 as a phone draws them (frames 24:862 to 24:1056, 71:2 to 71:323): the fields, the type options, the
+ * The pages 新增帳戶 and 編輯帳戶 as a phone draws them (frames 24:862 to 24:1056, 71:2 to 71:323 of `AccountFormScreen`): the fields, the type options, the
  * currency options, the button row, the date dialog of 到期日 and the dialog 捨棄變更.
  */
 class AccountFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {

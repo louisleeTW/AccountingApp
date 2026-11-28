@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The 帳戶 page as a phone draws it (frames 24:2 to 24:177, 70:2, 70:113): the row with the toggle 顯示已封存 and the button 新增帳戶,
+ * The 帳戶 page as a phone draws it (frames 24:6 to 24:177, 70:2, 70:113 of `AccountListScreen`): the row with the toggle 顯示已封存 and the button 新增帳戶,
  * the account cards with their action buttons, and the dialog 封存.
  */
 class AccountListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {

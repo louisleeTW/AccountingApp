@@ -9,7 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The pages 新增收支紀錄 and 編輯收支紀錄 as a phone draws them (frames 36:2 to 36:700, 75:2 to 76:634, 108:2): the type options, the
+ * The pages 新增收支紀錄 and 編輯收支紀錄 as a phone draws them (the frames that `TransactionFormScreen` and `RecordItemsAndStore.kt` name): the type options, the
  * fields, the store block, the line items, the button row and the dialogs. `RecordFormSheetsLayoutTest` checks the sheets.
  */
 class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
@@ -38,7 +38,7 @@ class RecordFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
         assertOneRow("button row", page.control("取消").rect, page.control("儲存").rect)
         if (designFont) {
-            // Frame 36:2: the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
+            // The button row of a form page (`FormButtonRow`): the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
             assertEquals(page.control("取消").rect.width, page.control("儲存").rect.width)
             assertEquals(40f, page.control("儲存").rect.height)
             assertEquals(phone.heightDp - 16f, page.control("儲存").rect.bottom)

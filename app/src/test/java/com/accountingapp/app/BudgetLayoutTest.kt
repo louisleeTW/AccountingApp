@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The 預算 page as a phone draws it (frames 19:2 to 19:474): the month switcher, the sections 帳戶預算 and 分類預算 with a card for each
+ * The 預算 page as a phone draws it (the frames that `BudgetScreen.kt` names, 19:43 to 19:578): the month switcher, the sections 帳戶預算 and 分類預算 with a card for each
  * account and category, and the dialog that sets a budget.
  */
 class BudgetLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
@@ -29,7 +29,7 @@ class BudgetLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val labels = page.textsOf("預算").first { it.fontPx < 20f * phone.fontScale && it.laidOut.top > 150f }
         assertOneRow("summary columns", labels.laidOut, page.textsOf("已用金額").first().laidOut, page.textsOf("剩餘金額").first().laidOut)
         if (designFont) {
-            // Frame 19:2: a card without a progress bar is 117 high and the cards are 16 apart.
+            // Frames 19:43, 19:57: a card without a progress bar is 117 high; the cards are 16 apart.
             assertEquals(133f, page.text("現金").laidOut.top - page.text("定存一年期").laidOut.top)
         }
     }

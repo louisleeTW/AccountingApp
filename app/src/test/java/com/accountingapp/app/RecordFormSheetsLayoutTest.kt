@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The sheets of the record form as a phone draws them (frames 36:566, 108:2 to 110:2, 113:2): the options of an account and of a
+ * The sheets of the record form as a phone draws them (frame 36:566 of the bottom sheet, and the frames that `RecordItemsAndStore.kt` names): the options of an account and of a
  * category, the date sheet, 選擇商店 with its sort field and the dialog 新增商店, and 從過去品項帶入.
  */
 class RecordFormSheetsLayoutTest(phone: Phone) : LayoutScreenTest(phone) {

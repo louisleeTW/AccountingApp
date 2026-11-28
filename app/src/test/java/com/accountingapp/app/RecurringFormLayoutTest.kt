@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The pages 新增週期紀錄 and 編輯週期紀錄 as a phone draws them (frames 52:263 to 52:420, 84:2 to 84:420): the type options, the fields,
+ * The pages 新增週期紀錄 and 編輯週期紀錄 as a phone draws them (the frames that `RecurringFormScreen` names in `RecurringScreens.kt`): the type options, the fields,
  * the period options, the hint of an archived account, the button row and the dialog 捨棄變更.
  */
 class RecurringFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
@@ -37,7 +37,7 @@ class RecurringFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertOneRow("type options", page.control("支出").rect, page.control("收入").rect, page.control("轉帳").rect)
         assertOneRow("button row", page.control("取消").rect, page.control("儲存").rect)
         if (designFont) {
-            // Frame 52:263: the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
+            // The button row of a form page (`FormButtonRow`): the two buttons are 40 high, as wide as each other, and end 16 above the page bottom.
             assertEquals(page.control("取消").rect.width, page.control("儲存").rect.width)
             assertEquals(40f, page.control("儲存").rect.height)
             assertEquals(phone.heightDp - 16f, page.control("儲存").rect.bottom)

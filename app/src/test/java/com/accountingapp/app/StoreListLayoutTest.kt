@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The 商店清單 page as a phone draws it (frames 90:2 to 94:1496): the sort field and the button 新增商店, the store cards with their
+ * The 商店清單 page as a phone draws it (frames 90:34 to 94:1496 of `StoreScreens.kt`): the sort field and the button 新增商店, the store cards with their
  * action buttons, the sort options, and the dialogs 新增商店, 編輯商店 and 停用. `StoreListActionRowLayoutTest` checks the action row
  * alone at more widths.
  */

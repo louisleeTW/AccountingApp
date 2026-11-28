@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The 月份清單 page as a phone draws it (frames 102:2, 102:186): the month switcher, the tables 支出 and 收入, and the record cards.
+ * The 月份清單 page as a phone draws it (frames 102:2, 102:186 of `MonthlyScreen`): the month switcher, the tables 支出 and 收入, and the record cards.
  */
 class MonthListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     private val month = "%d/%02d".format(today.year, today.month)

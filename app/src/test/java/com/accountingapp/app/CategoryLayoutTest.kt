@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The 分類列表 page as a phone draws it (frames 31:2 to 31:190): the tabs 支出 and 收入, the button 新增分類, the category cards with
+ * The 分類列表 page as a phone draws it (the frames that `CategoryScreen.kt` names, 29:8 to 31:1320): the tabs 支出 and 收入, the button 新增分類, the category cards with
  * their action buttons, and the dialogs 新增分類, 改名 and 停用.
  */
 class CategoryLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
@@ -27,7 +27,7 @@ class CategoryLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertOneRow("page action row", page.control("支出").rect, page.control("收入").rect, page.control("新增分類").rect)
         assertOneRow("card actions", page.controlsOf("改名").first().rect, page.controlsOf("停用").first().rect)
         if (designFont) {
-            // Frames 31:8, 31:14: the button is 130 x 40, a card is 68 high and the cards are 12 apart.
+            // The sizes that `CategoryScreen` draws at font scale 1.0: the button is 130 x 40, a card is 68 high and the cards are 12 apart.
             assertEquals(130f, page.control("新增分類").rect.width)
             assertEquals(40f, page.control("新增分類").rect.height)
             assertEquals(80f, page.text("交通").laidOut.top - page.text("餐飲").laidOut.top)
