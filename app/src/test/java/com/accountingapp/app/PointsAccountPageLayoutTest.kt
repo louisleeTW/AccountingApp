@@ -286,6 +286,9 @@ class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         waitFor("新增帳戶")
         settle()
         compose.onNode(isToggleable()).performClick()
+        // The list reads the archived accounts off the main thread: the loading card is not on the screen yet when the click
+        // returns, so settle() alone can pass before the card of the archived account is drawn. Wait for the card itself.
+        waitFor("信用卡點數")
         settle()
         tap("信用卡點數")
         waitFor("目前餘額")
