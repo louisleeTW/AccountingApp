@@ -512,6 +512,60 @@ class RecordFormCardTest {
     }
 
     @Test
+    fun aCreditedAmountOf1000And2000OverUsd300GiveTheRates333_333333And666_666667RoundedHalfUp() {
+        val checking = f.current()
+        val m = f.foreignCardForm(f.card(checking), checking, amount = "3.00", rate = "1")
+
+        m.setCredited("1000")
+        assertEquals("333.333333", m.view().form.rateText)
+        m.setCredited("2000")
+        assertEquals("666.666667", m.view().form.rateText)
+    }
+
+    @Test
+    fun aCreditedAmountOf1OverJpy2000000IsATieAtTheSeventhDecimalAndRoundsUpToTheRate0_000001() {
+        val checking = f.current()
+        val m = f.foreignCardForm(f.card(checking), checking, currency = Currency.JPY, amount = "2000000", rate = "1")
+
+        m.setCredited("1")
+
+        assertEquals("0.000001", m.view().form.rateText)
+        assertNull(m.view().rateError)
+        assertEquals("1", m.view().form.creditedText)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun aRateThatRoundedToZeroIsLeftByTheRate32WhichRecalculatesTheCreditedAmountAndClearsTheMessage() {
+        val checking = f.current()
+        val m = f.foreignCardForm(f.card(checking), checking, currency = Currency.JPY, amount = "2000000", rate = "1")
+        m.setCredited("1")
+        m.setAmount("3000000")
+        m.setCredited("1")
+
+        assertEquals("0", m.view().form.rateText)
+        assertEquals("匯率須為大於 0 的數字，最多 6 位小數。", m.view().rateError)
+        assertFalse(m.view().canSave)
+
+        m.setRate("32")
+
+        assertEquals("96000000", m.view().form.creditedText)
+        assertNull(m.view().rateError)
+        assertNull(m.view().creditedError)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
+    fun aTenUsdAt3215GivesTheCreditedAmount322BecauseTheHalfRoundsUp() {
+        val checking = f.current()
+        val m = f.foreignCardForm(f.card(checking), checking, amount = "10.00", rate = "32.15")
+
+        assertEquals("322", m.view().form.creditedText)
+        assertNull(m.view().creditedError)
+        assertTrue(m.view().canSave)
+    }
+
+    @Test
     fun aCreditedAmountChangeKeepsTheRateWhenTheForeignAmountIsEmptyOrNotValid() {
         val checking = f.current()
         val m = f.foreignCardForm(f.card(checking), checking, amount = "", rate = "32.15")
