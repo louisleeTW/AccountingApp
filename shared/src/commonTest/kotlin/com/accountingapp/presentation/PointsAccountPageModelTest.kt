@@ -194,6 +194,24 @@ class PointsAccountPageModelTest {
         assertTrue(model.state.archived)
     }
 
+    private fun archivedAccountWithACardReward(): Account {
+        val account = pointsAccount(initialPoints = 100, name = "Pts Z")
+        seed(account, PointsRecordType.INCREASE, 20, note = "M1")
+        seed(account, PointsRecordType.INCREASE, 5, origin = PointsRecordOrigin.CARD_REWARD, note = "R1")
+        accounts.archive(account.id)
+        return account
+    }
+
+    @Test
+    fun anArchivedAccountShowsItsName() {
+        assertEquals("Pts Z", opened(archivedAccountWithACardReward()).state.title)
+    }
+
+    @Test
+    fun anArchivedAccountShowsTheBalanceWithTheCardRewardCounted() {
+        assertEquals("125 點", opened(archivedAccountWithACardReward()).state.balanceText)
+    }
+
     @Test
     fun theButtonAndColumnTextsAreThoseOfTheDocument() {
         assertEquals("返回", PointsPageTexts.BACK)
@@ -347,6 +365,16 @@ class PointsAccountPageModelTest {
         assertTrue(model.needsLoad)
         assertFalse(model.load().loading)
         assertFalse(model.needsLoad)
+    }
+
+    @Test
+    fun enteringThePageForTheFirstTimeShowsNoRowWhileTheReadRuns() {
+        val account = pointsAccount()
+        seed(account, PointsRecordType.INCREASE, 5, note = "已存在")
+
+        val entered = modelOf(account).open()
+
+        assertEquals(emptyList(), entered.rows)
     }
 
     @Test
@@ -976,6 +1004,30 @@ class PointsAccountPageModelTest {
         assertNull(model.recordDialog().noteError)
     }
 
+    @Test
+    fun theSaveButtonIsEnabledForANoteOfExactly100Characters() {
+        val model = opened(pointsAccount())
+        model.tapAdd(PointsRecordType.INCREASE)
+        model.setPointsText("5")
+
+        model.setNote("a".repeat(100))
+
+        assertTrue(model.recordDialog().canSave)
+    }
+
+    @Test
+    fun theSaveButtonIsEnabledAgainWhenTheNoteGoesFrom101To100Characters() {
+        val model = opened(pointsAccount())
+        model.tapAdd(PointsRecordType.INCREASE)
+        model.setPointsText("5")
+        model.setNote("a".repeat(101))
+        assertFalse(model.recordDialog().canSave)
+
+        model.setNote("a".repeat(100))
+
+        assertEquals(SaveButtonLook.ENABLED, model.recordDialog().saveLook)
+    }
+
     // ---- 點數紀錄 Dialog: the save button ----
 
     @Test
@@ -1301,6 +1353,19 @@ class PointsAccountPageModelTest {
     }
 
     @Test
+    fun theSaveChecksTheMissingRecordBeforeTheWriteFailure() {
+        val account = pointsAccount()
+        val gone = seed(account, PointsRecordType.INCREASE, 5, note = "加五")
+        val model = opened(account)
+        model.tapEdit(model.state.rows.single().id)
+        model.setPointsText("6")
+        recordStore.delete(gone.id)
+        recordStore.failWrites = true
+
+        assertEquals("儲存失敗，此點數紀錄已不存在。", model.saveNow().message?.text)
+    }
+
+    @Test
     fun theSaveChecksTheBalanceBeforeTheWrite() {
         val account = pointsAccount(initialPoints = 5)
         val model = opened(account)
@@ -1409,6 +1474,22 @@ class PointsAccountPageModelTest {
 
         assertFalse(secondTap)
         assertEquals(listOf(5L), storedPoints(account))
+    }
+
+    @Test
+    fun aSecondTapOnSaveWhileTheSaveRunsShowsTheSuccessMessageOnceAndNoOtherMessage() {
+        val account = pointsAccount()
+        val model = opened(account)
+        model.tapAdd(PointsRecordType.INCREASE)
+        model.setPointsText("5")
+        val serialBefore = model.state.message?.serial ?: 0L
+        assertTrue(model.beginSave())
+
+        model.beginSave()
+        model.save()
+        model.save()
+
+        assertEquals(UserMessage("新增成功，點數紀錄已建立。", false, serialBefore + 1L), model.state.message)
     }
 
     @Test
@@ -1795,6 +1876,18 @@ class PointsAccountPageModelTest {
     }
 
     @Test
+    fun theDeleteChecksTheMissingRecordBeforeTheWriteFailure() {
+        val account = pointsAccount()
+        val gone = seed(account, PointsRecordType.INCREASE, 5, note = "加五")
+        val model = opened(account)
+        model.tapDelete(model.state.rows.single().id)
+        recordStore.delete(gone.id)
+        recordStore.failWrites = true
+
+        assertEquals("刪除失敗，此點數紀錄已不存在。", model.confirmDeleteNow().message?.text)
+    }
+
+    @Test
     fun theDeleteChecksTheBalanceBeforeTheWrite() {
         val account = pointsAccount()
         seed(account, PointsRecordType.INCREASE, 3, note = "加三")
@@ -1883,6 +1976,22 @@ class PointsAccountPageModelTest {
 
         assertFalse(secondTap)
         assertEquals(emptyList(), stored(model))
+    }
+
+    @Test
+    fun aSecondTapOnConfirmWhileTheDeleteRunsShowsTheSuccessMessageAndNeverTheMissingRecordMessage() {
+        val account = pointsAccount()
+        seed(account, PointsRecordType.INCREASE, 5)
+        val model = opened(account)
+        model.tapDelete(model.state.rows.single().id)
+        val serialBefore = model.state.message?.serial ?: 0L
+        assertTrue(model.beginDelete())
+
+        model.beginDelete()
+        model.confirmDelete()
+        model.confirmDelete()
+
+        assertEquals(UserMessage("刪除成功，點數紀錄已被刪除。", false, serialBefore + 1L), model.state.message)
     }
 
     @Test
