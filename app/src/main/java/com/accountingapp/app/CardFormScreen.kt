@@ -357,21 +357,9 @@ internal fun CardFormScreen(
 internal fun CardFormContent(editId: String?, screen: CardFormScreenState, actions: CardFormScreenActions) {
     BackHandler { actions.cancel() }
 
-    val view = screen.view
-    val parts = cardFormParts(view, editId)
+    val parts = cardFormParts(screen.view, editId)
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            PageTopBar(parts.title, onBack = actions::cancel)
-            when (parts.area) {
-                // Frame 202:148: the white circle with the spinner, centred under the bar, and no button row.
-                CardFormArea.Loading -> Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
-                CardFormArea.Blank -> Unit
-                CardFormArea.Form -> if (view != null) {
-                    CardFormFields(view, actions, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TEAL_FINANCE_CARD_FORM_PADDING))
-                    FormButtonRow(onCancel = actions::cancel, saveLook = view.saveLook, onSave = actions::save)
-                }
-            }
-        }
+        CardFormBody(editId, screen, actions)
         // Frame 200:623: the mask covers the whole screen, the top bar too, with the spinner in a white circle.
         if (parts.showsSavingMask) BusyScrim()
     }
@@ -384,6 +372,25 @@ internal fun CardFormContent(editId: String?, screen: CardFormScreenState, actio
             onCancel = actions::cancelDiscard,
             onConfirm = actions::confirmDiscard,
         )
+    }
+}
+
+/** The bar, the area under it, and the button row of the form: everything the form draws except the saving mask and the discard dialog. */
+@Composable
+internal fun CardFormBody(editId: String?, screen: CardFormScreenState, actions: CardFormScreenActions) {
+    val view = screen.view
+    val parts = cardFormParts(view, editId)
+    Column(Modifier.fillMaxSize()) {
+        PageTopBar(parts.title, onBack = actions::cancel)
+        when (parts.area) {
+            // Frame 202:148: the white circle with the spinner, centred under the bar, and no button row.
+            CardFormArea.Loading -> Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
+            CardFormArea.Blank -> Unit
+            CardFormArea.Form -> if (view != null) {
+                CardFormFields(view, actions, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TEAL_FINANCE_CARD_FORM_PADDING))
+                FormButtonRow(onCancel = actions::cancel, saveLook = view.saveLook, onSave = actions::save)
+            }
+        }
     }
 }
 

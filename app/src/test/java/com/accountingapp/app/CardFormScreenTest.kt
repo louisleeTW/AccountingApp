@@ -2,7 +2,16 @@ package com.accountingapp.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -15,6 +24,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import com.accountingapp.app.theme.AccountingAppTheme
+import com.accountingapp.app.theme.tealFinanceScrimColor
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -51,6 +61,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -1318,13 +1330,24 @@ class CardFormContentTest {
         screen, CoroutineScope(Job() + Dispatchers.Unconfined), gated, { _, _ -> }, { leaves += it }, { },
     )
 
+    /** The colour scheme that the form is drawn with, read inside the theme. */
+    private lateinit var scheme: ColorScheme
+
+    /** True: the content draws the form without the saving mask and the dialog (the reference frame of the mask test). */
+    private var withoutMask by mutableStateOf(false)
+
     private fun show(editId: String? = null) {
         runBlocking { actions.enter { world.model(editId) } }
-        compose.setContent { AccountingAppTheme { CardFormContent(editId, screen, actions) } }
+        compose.setContent {
+            AccountingAppTheme {
+                scheme = MaterialTheme.colorScheme
+                if (withoutMask) Box(Modifier.fillMaxSize()) { CardFormBody(editId, screen, actions) } else CardFormContent(editId, screen, actions)
+            }
+        }
         compose.waitForIdle()
     }
 
-    private fun fullWindowControls() = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().filter {
+    private fun fullWindowControls(unmerged: Boolean = false) = compose.onAllNodes(hasClickAction(), useUnmergedTree = unmerged).fetchSemanticsNodes().filter {
         it.boundsInRoot.width >= phone.widthDp * compose.density.density && it.boundsInRoot.height >= phone.heightDp * compose.density.density
     }
 
@@ -1346,6 +1369,20 @@ class CardFormContentTest {
         assertEquals(listOf(CardFormLeave("新增成功，信用卡(卡A)已建立。", false, null)), leaves)
     }
 
+    /** The window drawn into a bitmap (the capture of the compose test waits for a frame that this test environment never draws). */
+    private fun drawnWindow(): Bitmap {
+        val view = (compose as AndroidComposeTestRule<*, *>).activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap
+    }
+
+    private fun assertPixelNear(expected: Color, actual: Int, message: String) {
+        val a = Color(actual)
+        val ok = abs(expected.red - a.red) <= 2 / 255f && abs(expected.green - a.green) <= 2 / 255f && abs(expected.blue - a.blue) <= 2 / 255f
+        assertTrue(ok, "$message: expected $expected, drawn ${Integer.toHexString(actual)}")
+    }
+
     private fun descendantsOf(node: SemanticsNode): List<SemanticsNode> = node.children.flatMap { listOf(it) + descendantsOf(it) }
 
     @Test
@@ -1359,9 +1396,7 @@ class CardFormContentTest {
         compose.waitForIdle()
 
         val density = compose.density.density
-        val window = compose.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().filter {
-            it.boundsInRoot.width >= phone.widthDp * density && it.boundsInRoot.height >= phone.heightDp * density
-        }
+        val window = fullWindowControls(unmerged = true)
         assertEquals(1, window.size, "one mask covers the window")
         val mask = window.single()
         val inside = descendantsOf(mask)
@@ -1371,10 +1406,42 @@ class CardFormContentTest {
         assertTrue(inside.none { SemanticsProperties.Text in it.config || SemanticsProperties.EditableText in it.config }, "the mask holds no text")
         assertTrue(inside.none { SemanticsProperties.ContentDescription in it.config }, "the mask holds no label")
         assertTrue(inside.none { SemanticsActions.OnClick in it.config }, "the mask holds no button")
-        val ring = spinners.single().boundsInRoot
+        val ring = spinners.single().boundsInRoot // the spinner box, read before the mask leaves the tree
         assertTrue(ring.width <= 56 * density && ring.height <= 56 * density, "the spinner fits in the 56 dp circle")
         assertEquals(mask.boundsInRoot.center.x, ring.center.x, 1f, "the spinner is in the middle across")
         assertEquals(mask.boundsInRoot.center.y, ring.center.y, 1f, "the spinner is in the middle down")
+
+        // The drawn window: a part of the mask without semantics (an icon without a description, a box, a shape) shows only in the pixels.
+        // The reference is the same form in the same state of the save, drawn without the mask. Outside the white circle every pixel of the mask
+        // frame is the reference pixel under the scrim; inside it, outside the spinner, every pixel is the surface.
+        val during = drawnWindow()
+        val centre = mask.boundsInRoot.center // read before the mask leaves the tree
+        withoutMask = true
+        compose.waitForIdle()
+        val before = drawnWindow()
+        withoutMask = false
+        compose.waitForIdle()
+        assertEquals(before.width to before.height, during.width to during.height, "the window keeps its size")
+        val scrim = tealFinanceScrimColor(scheme)
+        val radius = 28 * density
+        val margin = 2f
+        var checkedOutside = 0
+        var checkedInside = 0
+        for (y in 0 until during.height) for (x in 0 until during.width) {
+            val distance = hypot(x + 0.5f - centre.x, y + 0.5f - centre.y)
+            val where = "pixel ($x, $y)"
+            if (distance >= radius + margin) {
+                assertPixelNear(scrim.compositeOver(Color(before.getPixel(x, y))), during.getPixel(x, y), "$where outside the circle is the form under the scrim")
+                checkedOutside++
+            } else if (distance <= radius - margin &&
+                (x + 0.5f < ring.left - margin || x + 0.5f > ring.right + margin || y + 0.5f < ring.top - margin || y + 0.5f > ring.bottom + margin)
+            ) {
+                assertPixelNear(scheme.surface, during.getPixel(x, y), "$where inside the circle and outside the spinner is the surface")
+                checkedInside++
+            }
+        }
+        assertTrue(checkedOutside > 0.8 * during.width * during.height, "the check covers the form: $checkedOutside pixels")
+        assertTrue(checkedInside > 0, "the check covers the circle: $checkedInside pixels")
 
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
