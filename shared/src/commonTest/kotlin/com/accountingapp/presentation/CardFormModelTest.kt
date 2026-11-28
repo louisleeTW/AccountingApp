@@ -21,8 +21,8 @@ import kotlin.test.assertTrue
  * D-88). The card records, the payments and the rewards are other subtasks.
  */
 class CardFormModelTest {
-    private val flakyCards = FlakyCardStore(InMemoryCardRepository())
-    private val flakyAccounts = FlakyAccountStore(InMemoryAccountRepository())
+    private val flakyCards = UnreliableCardRepository(InMemoryCardRepository())
+    private val flakyAccounts = UnreliableAccountRepository(InMemoryAccountRepository())
     private val world = CardWorld(flakyCards, flakyAccounts)
     private val bound = world.current("活存 A")
     private val reward = world.points("點數 B")

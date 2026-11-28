@@ -494,22 +494,22 @@ class PaymentFormModel(
 
     // Validation
 
-    private sealed class AmountCheck {
-        data class Valid(val amount: Long) : AmountCheck()
+    private sealed class PaymentAmountCheck {
+        data class Valid(val amount: Long) : PaymentAmountCheck()
 
-        data object Missing : AmountCheck()
+        data object Missing : PaymentAmountCheck()
 
-        data class Invalid(val message: String) : AmountCheck()
+        data class Invalid(val message: String) : PaymentAmountCheck()
     }
 
-    private fun amountCheck(text: String): AmountCheck = when (val parsed = parseAmount(text, Currency.TWD, 1, Amounts.MAX_INPUT)) {
-        AmountParse.Blank -> AmountCheck.Missing
-        is AmountParse.Value -> AmountCheck.Valid(parsed.minor)
+    private fun amountCheck(text: String): PaymentAmountCheck = when (val parsed = parseAmount(text, Currency.TWD, 1, Amounts.MAX_INPUT)) {
+        AmountParse.Blank -> PaymentAmountCheck.Missing
+        is AmountParse.Value -> PaymentAmountCheck.Valid(parsed.minor)
         is AmountParse.Invalid ->
-            AmountCheck.Invalid(if (parsed.problem == AmountProblem.OutOfRange) PaymentFormTexts.AMOUNT_OUT_OF_RANGE else PaymentFormTexts.AMOUNT_NOT_INTEGER)
+            PaymentAmountCheck.Invalid(if (parsed.problem == AmountProblem.OutOfRange) PaymentFormTexts.AMOUNT_OUT_OF_RANGE else PaymentFormTexts.AMOUNT_NOT_INTEGER)
     }
 
-    private val parsedAmount: Long? get() = (amountCheck(state.form.amountText) as? AmountCheck.Valid)?.amount
+    private val parsedAmount: Long? get() = (amountCheck(state.form.amountText) as? PaymentAmountCheck.Valid)?.amount
 
     private val noteTooLong: Boolean get() = state.form.note.length > CardPaymentService.MAX_NOTE_LENGTH
 
@@ -519,9 +519,9 @@ class PaymentFormModel(
      */
     fun shownError(field: PaymentField): String? = when (field) {
         PaymentField.Amount -> when (val check = amountCheck(state.form.amountText)) {
-            is AmountCheck.Invalid -> check.message
-            AmountCheck.Missing -> PaymentFormTexts.AMOUNT_REQUIRED.takeIf { PaymentField.Amount in state.touched }
-            is AmountCheck.Valid -> null
+            is PaymentAmountCheck.Invalid -> check.message
+            PaymentAmountCheck.Missing -> PaymentFormTexts.AMOUNT_REQUIRED.takeIf { PaymentField.Amount in state.touched }
+            is PaymentAmountCheck.Valid -> null
         }
         PaymentField.Account -> PaymentFormTexts.ACCOUNT_REQUIRED.takeIf { state.form.accountId == null && PaymentField.Account in state.touched }
         PaymentField.Note -> PaymentFormTexts.NOTE_TOO_LONG.takeIf { noteTooLong }

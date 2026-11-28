@@ -9,7 +9,7 @@ import com.accountingapp.domain.card.CardRepository
 import kotlinx.coroutines.CancellationException
 
 /** A card repository whose read, write and visibility fail or change on demand. */
-class FlakyCardStore(val delegate: CardRepository) : CardRepository {
+class UnreliableCardRepository(val delegate: CardRepository) : CardRepository {
     var failGet = false
     var cancelGet = false
     var failSave = false
@@ -34,7 +34,7 @@ class FlakyCardStore(val delegate: CardRepository) : CardRepository {
 }
 
 /** An account repository whose list read fails or is cancelled on demand. */
-class FlakyAccountStore(val delegate: AccountRepository) : AccountRepository {
+class UnreliableAccountRepository(val delegate: AccountRepository) : AccountRepository {
     var failGetAll = false
     var cancelGetAll = false
 
@@ -50,7 +50,7 @@ class FlakyAccountStore(val delegate: AccountRepository) : AccountRepository {
 }
 
 /** A payment repository whose read, write and delete fail or are cancelled on demand. */
-class FlakyPaymentStore(val delegate: CardPaymentRepository) : CardPaymentRepository {
+class UnreliablePaymentRepository(val delegate: CardPaymentRepository) : CardPaymentRepository {
     var failGet = false
     var cancelGet = false
     var failSave = false

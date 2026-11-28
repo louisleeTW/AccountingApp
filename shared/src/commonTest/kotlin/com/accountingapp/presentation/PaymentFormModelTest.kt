@@ -31,9 +31,9 @@ import kotlin.test.assertTrue
  */
 class PaymentFormModelTest {
     private var today = CalendarDate(2026, 11, 25)
-    private val flakyAccounts = FlakyAccountStore(InMemoryAccountRepository())
-    private val flakyCards = FlakyCardStore(InMemoryCardRepository())
-    private val flakyPayments = FlakyPaymentStore(InMemoryCardPaymentRepository())
+    private val flakyAccounts = UnreliableAccountRepository(InMemoryAccountRepository())
+    private val flakyCards = UnreliableCardRepository(InMemoryCardRepository())
+    private val flakyPayments = UnreliablePaymentRepository(InMemoryCardPaymentRepository())
     private val world = CardRecordWorld(flakyAccounts, flakyCards, flakyPayments)
     private val bank = world.current("玉山銀行活存帳戶", 10_000)
     private val cardA = world.card(bank, "卡A", closingDay = 5, dueDay = 20, initialUnpaid = 2_000)
