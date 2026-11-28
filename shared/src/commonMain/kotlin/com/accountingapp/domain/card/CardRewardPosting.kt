@@ -57,7 +57,8 @@ internal class CardRewardPosting(
      * The reward of [draft]; the record service has checked its form value ([checkRewardRange]) before. Then:
      * - only an expense with a card has a reward; a refund, a record without a card, and a card expense in the category
      *   対帳調整 have none (0);
-     * - a card with a rate gives the form value, or the calculation with the rate of the card now when the draft has none;
+     * - a card with a rate gives the form value; when the draft has none, an edit of the same card keeps the saved value (always
+     *   for a manual one; for another one while 入帳金額 is the same), else the calculation with the rate of the card now;
      * - a card without a rate gives none, except for the record that has a posted reward and keeps the same card: it keeps the
      *   saved value, or takes the form value.
      */
@@ -73,7 +74,15 @@ internal class CardRewardPosting(
             if (!kept) return NONE
             return if (formValue != null) Outcome(formValue, draft.rewardManual) else Outcome(original.reward, original.rewardManual)
         }
-        return Outcome(formValue ?: CardReward.calculate(creditedOf(draft), rate), manual = formValue != null && draft.rewardManual)
+        if (formValue != null) return Outcome(formValue, draft.rewardManual)
+        // An edit that carries no value shows the saved reward: a change of the rate of the card does not touch it, and a
+        // manual value stays until the user asks for the calculation. Only a new record, another card or payment method, a
+        // record that had no reward because of its category, or a changed 入帳金額 of a record that is not manual is calculated.
+        if (original != null && original.type == TransactionType.EXPENSE && original.cardId == cardId && !isReconciliationAdjustment(original.categoryId)) {
+            if (original.rewardManual) return Outcome(original.reward, true)
+            if (original.creditedTwd == creditedOf(draft)) return Outcome(original.reward, false)
+        }
+        return Outcome(CardReward.calculate(creditedOf(draft), rate), manual = false)
     }
 
     /**

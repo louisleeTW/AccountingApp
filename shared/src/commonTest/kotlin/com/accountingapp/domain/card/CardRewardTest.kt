@@ -465,6 +465,122 @@ class CardRewardTest {
         assertEquals(30L, world.postedCash(record.id).single().amount)
     }
 
+    // ---- an edit without a form value keeps the saved reward (收支紀錄-新增編輯.md 回饋; 信用卡.md 回饋) ----
+
+    private fun withNote(draft: TransactionDraft, note: String) = draft.copy(note = note)
+
+    @Test
+    fun anEditOfOnlyTheNoteAfterTheRateOfTheCardChangedKeepsTheSavedRewardAndThePostedCashReward() {
+        val record = world.add(cashCard, 1_000)
+        world.setRate(cashCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, withNote(world.expense(cashCard, 1_000), "午餐"))
+
+        assertEquals(15L, edited.reward)
+        assertFalse(edited.rewardManual)
+        assertEquals(15L, world.transactions.get(record.id)!!.reward)
+        assertEquals(15L, world.postedCash(record.id).single().amount)
+        assertEquals(1_015L, world.balance(world.rewardBank))
+    }
+
+    @Test
+    fun anEditOfOnlyTheNoteAfterTheRateOfTheCardChangedKeepsTheSavedRewardAndThePostedPointsReward() {
+        val record = world.add(pointsCard, 1_000)
+        world.setRate(pointsCard, "3", world.pointsA)
+
+        val edited = world.transactions.edit(record.id, withNote(world.expense(pointsCard, 1_000), "午餐"))
+
+        assertEquals(10L, edited.reward)
+        assertEquals(10L, world.postedPoints(record.id).single().points)
+        assertEquals(10L, world.pointsBalance(world.pointsA))
+    }
+
+    @Test
+    fun anEditOfOnlyTheNoteOfARecordWithAManualRewardKeepsTheValueTheMarkAndThePostedReward() {
+        val record = world.add(cashCard, 1_000, reward = 12, manual = true)
+
+        val edited = world.transactions.edit(record.id, withNote(world.expense(cashCard, 1_000), "午餐"))
+
+        assertEquals(12L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertTrue(world.transactions.get(record.id)!!.rewardManual)
+        assertEquals(12L, world.postedCash(record.id).single().amount)
+        assertEquals(1_012L, world.balance(world.rewardBank))
+    }
+
+    @Test
+    fun aManualRewardStaysWhenTheAmountChangesAndTheDraftCarriesNoValue() {
+        val record = world.add(cashCard, 1_000, reward = 12, manual = true)
+
+        val edited = world.transactions.edit(record.id, world.expense(cashCard, 2_000))
+
+        assertEquals(12L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertEquals(12L, world.postedCash(record.id).single().amount)
+    }
+
+    @Test
+    fun aManualRewardOfZeroStaysWhenTheNoteChangesAndPostsNothing() {
+        val record = world.add(cashCard, 1_000, reward = 0, manual = true)
+
+        val edited = world.transactions.edit(record.id, withNote(world.expense(cashCard, 1_000), "午餐"))
+
+        assertEquals(0L, edited.reward)
+        assertTrue(edited.rewardManual)
+        assertTrue(world.postedCash(record.id).isEmpty())
+    }
+
+    @Test
+    fun anEditOfOnlyTheNoteOfAForeignCurrencyExpenseKeepsTheSavedReward() {
+        val oneCard = world.card("一趴卡", "1", world.rewardBank)
+        val draft = world.expense(oneCard, 2_000, currency = Currency.USD, rate = "31.5", twdAmount = 630)
+        val record = world.transactions.add(draft)
+        world.setRate(oneCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, withNote(draft, "午餐"))
+
+        assertEquals(6L, record.reward)
+        assertEquals(6L, edited.reward)
+        assertEquals(6L, world.postedCash(record.id).single().amount)
+    }
+
+    @Test
+    fun aChangeOfTheCreditedAmountOfARecordThatIsNotManualCalculatesTheRewardAgainWithTheCurrentRate() {
+        val record = world.add(cashCard, 1_000)
+        world.setRate(cashCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, world.expense(cashCard, 1_100))
+
+        assertEquals(22L, edited.reward)
+        assertEquals(22L, world.postedCash(record.id).single().amount)
+    }
+
+    @Test
+    fun aChangeOfThePaymentMethodToTheCardCalculatesTheRewardWithTheCurrentRateOfTheCard() {
+        val record = world.add(null, 1_000)
+        world.setRate(cashCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, world.expense(cashCard, 1_000))
+
+        assertEquals(20L, edited.reward)
+        assertEquals(20L, world.postedCash(record.id).single().amount)
+    }
+
+    @Test
+    fun aChangeBackFromTheCategoryReconciliationAdjustmentCalculatesTheRewardWithTheCurrentRate() {
+        val adjustment = world.fixedCategory(CategoryType.EXPENSE, "對帳調整")
+        val record = world.add(cashCard, 1_000)
+        world.transactions.edit(record.id, world.expense(cashCard, 1_000, categoryId = adjustment.id))
+        assertTrue(world.postedCash(record.id).isEmpty())
+        world.setRate(cashCard, "2", world.rewardBank)
+
+        val edited = world.transactions.edit(record.id, world.expense(cashCard, 1_000))
+
+        assertEquals(20L, edited.reward)
+        assertFalse(edited.rewardManual)
+        assertEquals(20L, world.postedCash(record.id).single().amount)
+    }
+
     @Test
     fun aChangeOfTheRewardToZeroDeletesThePostedRewardAndAChangeBackPostsItAgain() {
         val record = world.add(cashCard, 1_000)

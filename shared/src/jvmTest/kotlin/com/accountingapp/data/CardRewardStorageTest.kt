@@ -495,9 +495,12 @@ class CardRewardStorageTest {
         assertEveryOldRecordHasNoReward(services)
 
         services.categories.ensureFixedCategories()
-        val edited = services.transactions.edit(
-            "record-6", TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 12), 500, "account-5", categoryId = "category-1", cardId = "card-1"),
-        )
+        val draft = TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 12), 500, "account-5", categoryId = "category-1", cardId = "card-1")
+        // An edit that carries no reward value shows the saved reward (0 here): it posts nothing.
+        assertEquals(0L, services.transactions.edit("record-6", draft).reward)
+        assertTrue(services.points.list("account-4").isEmpty())
+        // The form gives the value that 重新計算 shows (500 x 1.5% = 8); the card record takes it as a points reward.
+        val edited = services.transactions.edit("record-6", draft.copy(reward = 8))
 
         assertEquals(8L, edited.reward)
         val reopened = reopen()
