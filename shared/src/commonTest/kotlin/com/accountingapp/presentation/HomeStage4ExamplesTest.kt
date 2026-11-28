@@ -137,12 +137,14 @@ class HomeStage4ExamplesTest {
 
         val holdOn = page.view(holdLoading = true)
         val holdOff = page.view(holdLoading = false)
-        assertFalse(model.state.loading)
+        val loadedLoading = model.state.loading
         // The return to the foreground starts a reload: the page is loading again, and the earlier content stays.
         model.beginLoad()
-        assertTrue(model.state.loading)
+        val reloading = model.state.loading
         val returned = model.state.view(holdLoading = false)
 
+        assertFalse(loadedLoading)
+        assertTrue(reloading)
         assertEquals(HomeBody.Loading, holdOn.body)
         assertEquals(listOf("—", "—", "—"), listOf(holdOn.totalText, holdOn.creditCardUnpaidText, holdOn.netAssetsText))
         assertEquals(listOf("NT$ 10,000", "NT$ 1,343", "NT$ 8,657"), listOf(holdOff.totalText, holdOff.creditCardUnpaidText, holdOff.netAssetsText))
