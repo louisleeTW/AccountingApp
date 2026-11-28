@@ -37,6 +37,11 @@ class FixedCategoryUpgradeTest {
     }
 
     @Test
+    fun theCurrentSchemaIsExactlyOneVersionAboveStage3() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 1L, AccountingDatabase.Schema.version)
+    }
+
+    @Test
     fun theFixedMarkSurvivesClosingAndReopeningTheDatabaseFile() {
         val firstDriver = databaseFile.openDriver()
         AccountingDatabase.Schema.create(firstDriver)

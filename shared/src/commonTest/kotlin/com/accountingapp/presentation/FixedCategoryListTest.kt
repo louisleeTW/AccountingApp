@@ -140,6 +140,47 @@ class FixedCategoryListTest {
         assertEquals(NameOutcome.FieldError("此名稱已存在。"), bare.add(CategoryType.EXPENSE, "手續費"))
     }
 
+    // Order of the name checks: spaces are trimmed, then the length, then the duplicate (名稱規則).
+
+    @Test
+    fun aFixedNameWithEighteenSpacesGivesTheDuplicateMessageNotTheLengthMessageAndSavesNothing() {
+        val padded = "手續費" + " ".repeat(18)
+        val before = model.load(CategoryType.EXPENSE)
+
+        assertEquals(21, padded.length)
+        assertEquals("此名稱已存在。", model.validateName(CategoryType.EXPENSE, padded, null))
+        assertEquals(NameOutcome.FieldError("此名稱已存在。"), model.add(CategoryType.EXPENSE, padded))
+        assertEquals(before, model.load(CategoryType.EXPENSE))
+    }
+
+    @Test
+    fun twentyOneLettersGiveTheLengthMessageThroughTheLiveCheckAndTheAddAndSaveNothing() {
+        val name = "ABCDEFGHIJKLMNOPQRSTU"
+        val before = model.load(CategoryType.EXPENSE)
+
+        assertEquals("名稱最多 20 字。", model.validateName(CategoryType.EXPENSE, name, null))
+        assertEquals(NameOutcome.FieldError("名稱最多 20 字。"), model.add(CategoryType.EXPENSE, name))
+        assertEquals(before, model.load(CategoryType.EXPENSE))
+    }
+
+    @Test
+    fun aNameOfThreeSpacesGivesNoMessageAndCannotBeSaved() {
+        val before = model.load(CategoryType.EXPENSE)
+
+        assertNull(model.validateName(CategoryType.EXPENSE, "   ", null))
+        assertFalse(canSaveCategoryName("   ", model.validateName(CategoryType.EXPENSE, "   ", null), saving = false, currentName = null))
+        assertEquals(NameOutcome.Failed("新增失敗，請重新操作。"), model.add(CategoryType.EXPENSE, "   "))
+        assertEquals(before, model.load(CategoryType.EXPENSE))
+    }
+
+    @Test
+    fun aNameOfTwentyCharactersAfterTrimmingIsNotTooLongEvenWithSpacesAroundIt() {
+        val name = " " + "字".repeat(20) + " "
+
+        assertNull(model.validateName(CategoryType.EXPENSE, name, null))
+        assertEquals(NameOutcome.Saved("新增成功，分類(${"字".repeat(20)})已新增。"), model.add(CategoryType.EXPENSE, name))
+    }
+
     private companion object {
         val FIXED = listOf(
             CategoryType.EXPENSE to "手續費",
