@@ -24,7 +24,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import com.accountingapp.app.theme.AccountingAppTheme
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER
 import com.accountingapp.app.theme.tealFinanceScrimColor
+import com.accountingapp.app.theme.tealFinanceSpinnerSpec
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -1383,6 +1385,29 @@ class CardFormContentTest {
         assertTrue(ok, "$message: expected $expected, drawn ${Integer.toHexString(actual)}")
     }
 
+    /**
+     * The drawn pixel is one of [colours] or a blend of them (a point of the polygon between them, found on a segment between two of them or
+     * inside the triangle that three of them span), within the tolerance of [assertPixelNear]. A colour of another source, such as red, fails.
+     */
+    private fun assertPixelOnSpinnerColours(colours: List<Color>, actual: Int, message: String) {
+        val a = Color(actual)
+        val p = floatArrayOf(a.red, a.green, a.blue)
+        val corners = colours.map { floatArrayOf(it.red, it.green, it.blue) }
+        val tolerance = 2 / 255f
+        fun near(q: FloatArray) = (0..2).all { abs(p[it] - q[it]) <= tolerance }
+        // A blend of two colours (the edge of the arc or of the track), at steps of 1/64 of the way between them.
+        val onASegment = corners.indices.any { i ->
+            corners.indices.any { j ->
+                j > i && (0..64).any { step -> near(FloatArray(3) { corners[i][it] + (corners[j][it] - corners[i][it]) * step / 64f }) }
+            }
+        }
+        // A blend of the three (the pixel where the end of the arc meets the track at the edge of the ring), on a grid of the triangle.
+        val inTheTriangle = corners.size == 3 && (0..32).any { u -> (0..32 - u).any { v ->
+            near(FloatArray(3) { corners[0][it] + (corners[1][it] - corners[0][it]) * u / 32f + (corners[2][it] - corners[0][it]) * v / 32f })
+        } }
+        assertTrue(onASegment || inTheTriangle, "$message: expected the surface or a blend with the ring colours $colours, drawn ${Integer.toHexString(actual)}")
+    }
+
     private fun descendantsOf(node: SemanticsNode): List<SemanticsNode> = node.children.flatMap { listOf(it) + descendantsOf(it) }
 
     @Test
@@ -1413,7 +1438,8 @@ class CardFormContentTest {
 
         // The drawn window: a part of the mask without semantics (an icon without a description, a box, a shape) shows only in the pixels.
         // The reference is the same form in the same state of the save, drawn without the mask. Outside the white circle every pixel of the mask
-        // frame is the reference pixel under the scrim; inside it, outside the spinner, every pixel is the surface.
+        // frame is the reference pixel under the scrim; inside it, outside the spinner box, every pixel is the surface; inside the spinner box
+        // every pixel is the surface or a blend of the surface, the arc, and the track colours of the spinner (nothing else is drawn there).
         val during = drawnWindow()
         val centre = mask.boundsInRoot.center // read before the mask leaves the tree
         withoutMask = true
@@ -1427,21 +1453,28 @@ class CardFormContentTest {
         val margin = 2f
         var checkedOutside = 0
         var checkedInside = 0
+        var checkedSpinnerBox = 0
+        val spinner = tealFinanceSpinnerSpec(scheme, TEAL_FINANCE_ACCOUNT_FORM_BUSY_SPINNER) // the kind that CardFormContent gives to BusyScrim
         for (y in 0 until during.height) for (x in 0 until during.width) {
             val distance = hypot(x + 0.5f - centre.x, y + 0.5f - centre.y)
             val where = "pixel ($x, $y)"
             if (distance >= radius + margin) {
                 assertPixelNear(scrim.compositeOver(Color(before.getPixel(x, y))), during.getPixel(x, y), "$where outside the circle is the form under the scrim")
                 checkedOutside++
-            } else if (distance <= radius - margin &&
-                (x + 0.5f < ring.left - margin || x + 0.5f > ring.right + margin || y + 0.5f < ring.top - margin || y + 0.5f > ring.bottom + margin)
-            ) {
-                assertPixelNear(scheme.surface, during.getPixel(x, y), "$where inside the circle and outside the spinner is the surface")
-                checkedInside++
+            } else if (distance <= radius - margin) {
+                val inSpinnerBox = x + 0.5f in (ring.left - margin)..(ring.right + margin) && y + 0.5f in (ring.top - margin)..(ring.bottom + margin)
+                if (inSpinnerBox) {
+                    assertPixelOnSpinnerColours(listOf(scheme.surface, spinner.arc, spinner.track), during.getPixel(x, y), "$where in the spinner box")
+                    checkedSpinnerBox++
+                } else {
+                    assertPixelNear(scheme.surface, during.getPixel(x, y), "$where inside the circle and outside the spinner is the surface")
+                    checkedInside++
+                }
             }
         }
         assertTrue(checkedOutside > 0.8 * during.width * during.height, "the check covers the form: $checkedOutside pixels")
         assertTrue(checkedInside > 0, "the check covers the circle: $checkedInside pixels")
+        assertTrue(checkedSpinnerBox > 0, "the check covers the spinner box: $checkedSpinnerBox pixels")
 
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
