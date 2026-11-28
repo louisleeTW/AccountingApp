@@ -43,6 +43,9 @@ sealed class DomainError {
     data object CategoryNotFound : DomainError()
     data object CategoryDisabled : DomainError()
     data object CategoryNotDisabled : DomainError()
+
+    /** A rename, a disable, or an enable of a fixed category. */
+    data object CategoryFixed : DomainError()
     data object CategoryTypeMismatch : DomainError()
     data object TransactionNotFound : DomainError()
     data object TransactionTypeChanged : DomainError()

@@ -58,6 +58,7 @@ class AppContainer(private val context: Context) {
         mutex.withLock {
             val s = services ?: AccountingServices(openAccountingDatabase(context)).also {
                 it.categories.seedDefaultsIfEmpty()
+                it.categories.ensureFixedCategories()
                 services = it
             }
             block(s)

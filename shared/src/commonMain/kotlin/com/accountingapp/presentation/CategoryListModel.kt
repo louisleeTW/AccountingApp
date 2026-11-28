@@ -3,9 +3,10 @@ package com.accountingapp.presentation
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.category.FixedCategories
 import com.accountingapp.domain.category.CategoryType
 
-data class CategoryRow(val number: Int, val id: String, val name: String, val enabled: Boolean)
+data class CategoryRow(val number: Int, val id: String, val name: String, val enabled: Boolean, val fixed: Boolean = false)
 
 /** Result of add or rename: saved with a message, or a validation message for the name field. */
 sealed class NameOutcome {
@@ -17,7 +18,7 @@ sealed class NameOutcome {
 /** Screen logic of the category list and its add, rename, disable, and enable actions. */
 class CategoryListModel(private val categories: CategoryService) {
     fun load(type: CategoryType): List<CategoryRow> =
-        categories.list(type).mapIndexed { i, c -> CategoryRow(i + 1, c.id, c.name, c.enabled) }
+        categories.list(type).mapIndexed { i, c -> CategoryRow(i + 1, c.id, c.name, c.enabled, c.fixed) }
 
     /** Live check of the name field; null when the name is fine or still empty. */
     fun validateName(type: CategoryType, name: String, exceptId: String?): String? {
@@ -26,7 +27,7 @@ class CategoryListModel(private val categories: CategoryService) {
         if (trimmed.length > 20) return "名稱最多 20 字。"
         val clash = categories.list(type).any {
             it.id != exceptId && it.name.trim().lowercase() == trimmed.lowercase()
-        }
+        } || FixedCategories.ALL.any { it.type == type && it.name.lowercase() == trimmed.lowercase() }
         return if (clash) "此名稱已存在。" else null
     }
 
@@ -72,8 +73,15 @@ class CategoryListModel(private val categories: CategoryService) {
 /** Action icons of a category card. Which of them show depends on the state of the category. */
 enum class CategoryAction { RENAME, DISABLE, ENABLE }
 
-fun categoryActions(enabled: Boolean): List<CategoryAction> =
-    if (enabled) listOf(CategoryAction.RENAME, CategoryAction.DISABLE) else listOf(CategoryAction.RENAME, CategoryAction.ENABLE)
+/** A fixed category has no action. */
+fun categoryActions(enabled: Boolean, fixed: Boolean = false): List<CategoryAction> = when {
+    fixed -> emptyList()
+    enabled -> listOf(CategoryAction.RENAME, CategoryAction.DISABLE)
+    else -> listOf(CategoryAction.RENAME, CategoryAction.ENABLE)
+}
+
+/** The tag that follows the name of a fixed category, or null for an ordinary one. */
+fun categoryFixedTag(fixed: Boolean): String? = if (fixed) "固定" else null
 
 fun categoryStatusLabel(enabled: Boolean): String = if (enabled) "啟用中" else "已停用"
 

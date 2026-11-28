@@ -101,6 +101,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
                 name = category.name,
                 enabled = category.enabled.toLong(),
                 created_order = category.createdOrder,
+                fixed = category.fixed.toLong(),
             )
             queries.updateCategory(
                 id = category.id,
@@ -108,6 +109,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
                 name = category.name,
                 enabled = category.enabled.toLong(),
                 created_order = category.createdOrder,
+                fixed = category.fixed.toLong(),
             )
         }
     }
@@ -118,6 +120,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
         name = name,
         enabled = enabled != 0L,
         createdOrder = created_order,
+        fixed = fixed != 0L,
     )
 }
 

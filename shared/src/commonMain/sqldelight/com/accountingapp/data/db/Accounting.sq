@@ -19,7 +19,8 @@ CREATE TABLE category (
     type TEXT NOT NULL,
     name TEXT NOT NULL,
     enabled INTEGER NOT NULL,
-    created_order INTEGER NOT NULL
+    created_order INTEGER NOT NULL,
+    fixed INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE record (
@@ -111,11 +112,11 @@ selectAllCategories:
 SELECT * FROM category ORDER BY rowid;
 
 insertCategoryIfMissing:
-INSERT OR IGNORE INTO category (id, type, name, enabled, created_order)
-VALUES (?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO category (id, type, name, enabled, created_order, fixed)
+VALUES (?, ?, ?, ?, ?, ?);
 
 updateCategory:
-UPDATE category SET type = :type, name = :name, enabled = :enabled, created_order = :created_order
+UPDATE category SET type = :type, name = :name, enabled = :enabled, created_order = :created_order, fixed = :fixed
 WHERE id = :id;
 
 selectRecord:
