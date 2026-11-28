@@ -350,7 +350,7 @@ class HomeModel(
         return HomeState(
             totalText = state.totalText,
             accounts = state.rows.map { row ->
-                val cards = unpaidOfAccount[row.id].takeIf { !row.isPoints }
+                val unpaidAmounts = unpaidOfAccount[row.id].takeIf { !row.isPoints }
                 HomeAccount(
                     name = row.name,
                     typeLabel = row.typeLabel,
@@ -359,7 +359,7 @@ class HomeModel(
                     id = row.id,
                     twdValueText = row.twdValueText,
                     isPoints = row.isPoints,
-                    cardUnpaidText = cards?.let { TwdFormat.twd(TwdSum.of(it)) },
+                    cardUnpaidText = unpaidAmounts?.let { TwdFormat.twd(TwdSum.of(it)) },
                 )
             },
             creditCardUnpaidText = TwdFormat.twd(creditCardUnpaid),

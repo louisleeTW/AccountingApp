@@ -626,7 +626,7 @@ class HomeStage4Test {
 
         val state = home.load()
 
-        assertEquals(world.status(card, october), ReconciliationStatus.UNRECONCILED)
+        assertEquals(ReconciliationStatus.UNRECONCILED, world.status(card, october))
         assertTrue(state.lastMonthUnreconciled)
         assertTrue(homeView(state, loading = false, loadFailed = false, holdLoading = false).showsUnreconciledHint)
     }
