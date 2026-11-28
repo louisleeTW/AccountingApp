@@ -3,33 +3,13 @@ package com.accountingapp.presentation
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
-import com.accountingapp.domain.account.AccountRepository
-import com.accountingapp.domain.account.AccountService
-import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
-import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.card.Card
-import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardPayment
 import com.accountingapp.domain.card.CardPaymentDraft
-import com.accountingapp.domain.card.CardPaymentRepository
-import com.accountingapp.domain.card.CardPaymentService
-import com.accountingapp.domain.card.CardRepository
-import com.accountingapp.domain.card.CardService
-import com.accountingapp.domain.card.CardUnpaidService
+import com.accountingapp.domain.card.CardRecordWorld
 import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
-import com.accountingapp.domain.category.CategoryService
-import com.accountingapp.domain.category.CategoryType
-import com.accountingapp.domain.category.InMemoryCategoryRepository
-import com.accountingapp.domain.money.Currency
-import com.accountingapp.domain.money.ExchangeRate
-import com.accountingapp.domain.points.InMemoryPointsRecordRepository
-import com.accountingapp.domain.store.InMemoryStoreRepository
-import com.accountingapp.domain.transaction.InMemoryTransactionRepository
-import com.accountingapp.domain.transaction.TransactionDraft
-import com.accountingapp.domain.transaction.TransactionService
-import com.accountingapp.domain.transaction.TransactionType
 import kotlinx.coroutines.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,15 +30,22 @@ import kotlin.test.assertTrue
  * of 信用卡.md 計算範例).
  */
 class PaymentFormModelTest {
-    private val world = PaymentWorld()
+    private var today = CalendarDate(2026, 11, 25)
+    private val flakyAccounts = FlakyAccountStore(InMemoryAccountRepository())
+    private val flakyCards = FlakyCardStore(InMemoryCardRepository())
+    private val flakyPayments = FlakyPaymentStore(InMemoryCardPaymentRepository())
+    private val world = CardRecordWorld(flakyAccounts, flakyCards, flakyPayments)
     private val bank = world.current("玉山銀行活存帳戶", 10_000)
     private val cardA = world.card(bank, "卡A", closingDay = 5, dueDay = 20, initialUnpaid = 2_000)
 
+    private fun modelOf(entry: PaymentFormEntry, origin: PaymentFormOrigin) =
+        PaymentFormModel(world.payments, world.cards, world.accounts, world.unpaid, world.balances, { today }, entry, origin)
+
     private fun addModel(card: Card = cardA, origin: PaymentFormOrigin = PaymentFormOrigin.CardPage) =
-        world.model(PaymentFormEntry.Add(card.id), origin)
+        modelOf(PaymentFormEntry.Add(card.id), origin)
 
     private fun editModel(payment: CardPayment, origin: PaymentFormOrigin = PaymentFormOrigin.CardPage) =
-        world.model(PaymentFormEntry.Edit(payment.id), origin)
+        modelOf(PaymentFormEntry.Edit(payment.id), origin)
 
     /** The form as the screen opens it: the entry read and the options read, both finished. */
     private fun readyAdd(card: Card = cardA, origin: PaymentFormOrigin = PaymentFormOrigin.CardPage): PaymentFormModel =
@@ -74,7 +61,7 @@ class PaymentFormModelTest {
         return model
     }
 
-    private fun stored(amount: Long = 2_000, accountId: String = bank.id, date: CalendarDate = world.today, note: String = "") =
+    private fun stored(amount: Long = 2_000, accountId: String = bank.id, date: CalendarDate = today, note: String = "") =
         world.payments.add(cardA.id, CardPaymentDraft(amount, date, accountId, note))
 
     private fun saveOf(model: PaymentFormModel): PaymentSaveOutcome {
@@ -88,7 +75,7 @@ class PaymentFormModelTest {
         return model.finishDelete(model.performDelete(id))
     }
 
-    private fun storedPayments(): List<CardPayment> = world.paymentRepository.getAll()
+    private fun storedPayments(): List<CardPayment> = flakyPayments.getAll()
 
     // ---- titles and fixed texts ----
 
@@ -192,7 +179,7 @@ class PaymentFormModelTest {
 
     @Test
     fun theFirstOpenTakesTheDateOfTheDayThatTheClockGives() {
-        world.today = CalendarDate(2027, 1, 3)
+        today = CalendarDate(2027, 1, 3)
 
         val model = readyAdd()
 
@@ -231,8 +218,8 @@ class PaymentFormModelTest {
     @Test
     fun withAnOverpaidCardTheAmountIsEmpty() {
         val cardB = world.card(bank, "卡B")
-        world.cardRefund(cardB, bank, 200)
-        assertEquals(-200, world.unpaid.of(cardB.id, world.today).unpaid)
+        world.addCardRefund(cardB, bank, 200)
+        assertEquals(-200, world.unpaid.of(cardB.id, today).unpaid)
 
         val view = readyAdd(cardB).view()
 
@@ -253,7 +240,7 @@ class PaymentFormModelTest {
     @Test
     fun aCardWithoutAClosingDayDefaultsTheAmountToTheUnpaidAmountWhenItIsMoreThan0() {
         val cardB = world.card(bank, "卡B")
-        world.cardExpense(cardB, bank, 1_000)
+        world.addCardExpense(cardB, bank, 1_000)
 
         assertEquals("1000", readyAdd(cardB).view().form.amountText)
     }
@@ -261,7 +248,7 @@ class PaymentFormModelTest {
     @Test
     fun eachCardTakesTheDefaultFromItsOwnAmountsOnly() {
         val cardB = world.card(bank, "卡B")
-        world.cardExpense(cardB, bank, 900)
+        world.addCardExpense(cardB, bank, 900)
         world.exampleThroughRow(2, cardA, bank)
 
         // 卡A: initial 2,000 + 3,000 expense on 10/20, a closing date of 11/05
@@ -330,7 +317,7 @@ class PaymentFormModelTest {
 
     @Test
     fun anAddWhoseCardCannotBeReadLeavesWithTheQueryFailureAndDoesNotReload() {
-        world.cardRepository.failGet = true
+        flakyCards.failGet = true
         val model = addModel()
         model.open()
 
@@ -341,7 +328,7 @@ class PaymentFormModelTest {
 
     @Test
     fun theCancellationOfTheReadOfAnAddIsNotAFailure() {
-        world.cardRepository.cancelGet = true
+        flakyCards.cancelGet = true
         val model = addModel()
         model.open()
 
@@ -389,7 +376,7 @@ class PaymentFormModelTest {
     @Test
     fun anExistingPaymentThatIsGoneLeavesWithTheEditFailureAndReloadsThePageBefore() {
         val payment = stored()
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
         val model = editModel(payment, PaymentFormOrigin.MonthList(YearMonth(2026, 10)))
         model.open()
 
@@ -404,7 +391,7 @@ class PaymentFormModelTest {
     @Test
     fun anExistingPaymentThatCannotBeReadLeavesWithTheQueryFailureAndTheNextOpenCanRetry() {
         val payment = stored()
-        world.paymentRepository.failGet = true
+        flakyPayments.failGet = true
         val model = editModel(payment)
         model.open()
 
@@ -412,7 +399,7 @@ class PaymentFormModelTest {
 
         assertEquals(PaymentExit("查詢失敗，請重新操作。", PaymentFormOrigin.CardPage, reload = false), exit)
 
-        world.paymentRepository.failGet = false
+        flakyPayments.failGet = false
         val again = readyEdit(payment)
         assertEquals("2000", again.view().form.amountText)
     }
@@ -420,7 +407,7 @@ class PaymentFormModelTest {
     @Test
     fun theCancellationOfTheReadOfAnEditIsNotAFailure() {
         val payment = stored()
-        world.paymentRepository.cancelGet = true
+        flakyPayments.cancelGet = true
         val model = editModel(payment)
         model.open()
 
@@ -453,7 +440,7 @@ class PaymentFormModelTest {
         world.current("A 銀行")
         world.cash("現金")
         world.fixedDeposit("定存")
-        world.usd("美元活存")
+        world.usd("美元活存", 0)
         world.points("點數 B")
         world.archiveAccount(world.current("舊銀行"))
 
@@ -478,7 +465,7 @@ class PaymentFormModelTest {
     @Test
     fun theUserCanChooseAnotherAccountOfTheOptionsAndOnlyOne() {
         val cash = world.cash("現金")
-        val usd = world.usd()
+        val usd = world.usd("美元活存", 0)
         val model = readyAdd()
 
         model.selectAccount(usd.id)
@@ -582,7 +569,7 @@ class PaymentFormModelTest {
     @Test
     fun aFailedReadOfTheOptionsKeepsTheFormShowsTheErrorAndTheRetryButtonAndSaveIsOff() {
         world.exampleThroughRow(6, cardA, bank)
-        world.accountRepository.failGetAll = true
+        flakyAccounts.failGetAll = true
         val model = addModel()
         model.open()
         model.finishEntryRead(model.readEntry())
@@ -601,12 +588,12 @@ class PaymentFormModelTest {
     @Test
     fun theRetryButtonReadsTheOptionsAgainAndTheFormWorksAfterIt() {
         world.exampleThroughRow(6, cardA, bank)
-        world.accountRepository.failGetAll = true
+        flakyAccounts.failGetAll = true
         val model = addModel()
         model.open()
         model.finishEntryRead(model.readEntry())
         model.finishOptionsRead(model.readOptions())
-        world.accountRepository.failGetAll = false
+        flakyAccounts.failGetAll = false
 
         assertTrue(model.tapRetry())
         assertTrue(model.view().optionsLoading)
@@ -627,7 +614,7 @@ class PaymentFormModelTest {
 
     @Test
     fun aSecondFailureOfTheRetryShowsTheErrorAgain() {
-        world.accountRepository.failGetAll = true
+        flakyAccounts.failGetAll = true
         val model = addModel()
         model.open()
         model.finishEntryRead(model.readEntry())
@@ -641,7 +628,7 @@ class PaymentFormModelTest {
 
     @Test
     fun theCancellationOfTheReadOfTheOptionsIsNotAFailure() {
-        world.accountRepository.cancelGetAll = true
+        flakyAccounts.cancelGetAll = true
         val model = addModel()
         model.open()
 
@@ -1086,7 +1073,7 @@ class PaymentFormModelTest {
         saveOf(model)
 
         assertEquals(8_000, world.balances.balanceOf(bank.id))
-        assertEquals(0, world.unpaid.of(cardA.id, world.today).unpaid)
+        assertEquals(0, world.unpaid.of(cardA.id, today).unpaid)
     }
 
     @Test
@@ -1099,8 +1086,8 @@ class PaymentFormModelTest {
         saveOf(model)
 
         // example row 6: 本期應繳 3,500 and unpaid 7,500
-        assertEquals(7_500, world.unpaid.of(cardA.id, world.today).unpaid)
-        assertEquals(3_500, world.unpaid.of(cardA.id, world.today).currentDue)
+        assertEquals(7_500, world.unpaid.of(cardA.id, today).unpaid)
+        assertEquals(3_500, world.unpaid.of(cardA.id, today).currentDue)
     }
 
     @Test
@@ -1194,7 +1181,7 @@ class PaymentFormModelTest {
         val payment = stored()
         val model = readyEdit(payment, PaymentFormOrigin.MonthList(YearMonth(2026, 10)))
         model.setAmount("100")
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
 
         val outcome = saveOf(model)
 
@@ -1213,7 +1200,7 @@ class PaymentFormModelTest {
         val model = readyEdit(payment)
         model.selectAccount(low.id)
         model.setAmount("500")
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
         world.archiveAccount(low)
 
         val outcome = saveOf(model)
@@ -1548,7 +1535,7 @@ class PaymentFormModelTest {
         val model = readyAdd()
         model.selectAccount(low.id)
         model.setAmount("2000")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
 
         val outcome = saveOf(model)
 
@@ -1562,14 +1549,14 @@ class PaymentFormModelTest {
         model.selectAccount(low.id)
         model.setAmount("2000")
         saveOf(model)
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
         val request = assertNotNull(model.tapMinimumConfirm())
 
         val failed = model.finishSave(model.performSave(request))
 
         assertEquals(PaymentSaveOutcome.Stay("儲存失敗，請重新操作。"), failed)
         assertEquals("2000", model.view().form.amountText)
-        world.paymentRepository.failSave = false
+        flakyPayments.failSave = false
         assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
     }
 
@@ -1618,7 +1605,7 @@ class PaymentFormModelTest {
         val model = readyEdit(payment)
         model.setAmount("3500")
         assertIs<PaymentSaveOutcome.ConfirmMinimum>(saveOf(model))
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
 
         val request = assertNotNull(model.tapMinimumConfirm())
         val outcome = model.finishSave(model.performSave(request))
@@ -1703,7 +1690,7 @@ class PaymentFormModelTest {
         val model = readyAdd()
         model.setAmount("700")
         model.setNote("保留")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
 
         val outcome = saveOf(model)
 
@@ -1722,9 +1709,9 @@ class PaymentFormModelTest {
     fun aWriteFailureCanBeRetriedAndTheSecondTapSaves() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
         saveOf(model)
-        world.paymentRepository.failSave = false
+        flakyPayments.failSave = false
 
         val outcome = saveOf(model)
 
@@ -1737,7 +1724,7 @@ class PaymentFormModelTest {
         val payment = stored(2_000)
         val model = readyEdit(payment)
         model.setAmount("900")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
 
         val outcome = saveOf(model)
 
@@ -1750,7 +1737,7 @@ class PaymentFormModelTest {
         val payment = stored()
         val model = readyEdit(payment)
         model.setAmount("900")
-        world.paymentRepository.failGet = true
+        flakyPayments.failGet = true
 
         val outcome = saveOf(model)
 
@@ -1761,7 +1748,7 @@ class PaymentFormModelTest {
     fun theSameFailureTwiceGivesTwoMessagesWithGrowingSerialsSoTheScreenShowsItAgain() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
 
         saveOf(model)
         val first = assertNotNull(model.view().message)
@@ -1776,7 +1763,7 @@ class PaymentFormModelTest {
     fun theMessageOfAFailedSaveEndsWhenTheNextSaveStarts() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
         saveOf(model)
         assertNotNull(model.view().message)
 
@@ -1789,7 +1776,7 @@ class PaymentFormModelTest {
     fun theCancellationOfASaveIsNotAFailure() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.cancelSave = true
+        flakyPayments.cancelSave = true
         val request = assertNotNull(model.beginSave())
 
         assertFailsWith<CancellationException> { model.performSave(request) }
@@ -1871,7 +1858,7 @@ class PaymentFormModelTest {
     fun aTapOnSaveAfterAFailureThatStaysOnTheFormStartsANewSave() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
         saveOf(model)
 
         assertNotNull(model.beginSave())
@@ -1963,7 +1950,7 @@ class PaymentFormModelTest {
     fun aDeleteOfAPaymentThatNoLongerExistsClosesTheDialogAndGoesBackWithTheDeleteFailure() {
         val payment = stored()
         val model = readyEdit(payment)
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
 
         val outcome = deleteOf(model)
 
@@ -1975,7 +1962,7 @@ class PaymentFormModelTest {
     fun aDeleteOfAPaymentThatNoLongerExistsReturnsToTheMonthListOfTheEntry() {
         val payment = stored(2_000, bank.id, CalendarDate(2026, 10, 3))
         val model = readyEdit(payment, PaymentFormOrigin.MonthList(YearMonth(2026, 10)))
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
 
         val outcome = deleteOf(model)
 
@@ -1989,8 +1976,8 @@ class PaymentFormModelTest {
     fun theMissingPaymentIsCheckedBeforeTheWriteFailure() {
         val payment = stored()
         val model = readyEdit(payment)
-        world.paymentRepository.delegate.delete(payment.id)
-        world.paymentRepository.failDelete = true
+        flakyPayments.delegate.delete(payment.id)
+        flakyPayments.failDelete = true
 
         val outcome = deleteOf(model)
 
@@ -2002,7 +1989,7 @@ class PaymentFormModelTest {
     @Test
     fun aWriteFailureOfTheDeleteKeepsTheDialogOpenWithTheErrorAndTheStoredPayment() {
         val model = readyEdit(stored())
-        world.paymentRepository.failDelete = true
+        flakyPayments.failDelete = true
 
         val outcome = deleteOf(model)
 
@@ -2016,9 +2003,9 @@ class PaymentFormModelTest {
     @Test
     fun aFailedDeleteCanBeRetriedFromTheSameDialog() {
         val model = readyEdit(stored())
-        world.paymentRepository.failDelete = true
+        flakyPayments.failDelete = true
         deleteOf(model)
-        world.paymentRepository.failDelete = false
+        flakyPayments.failDelete = false
 
         val again = assertNotNull(model.beginDelete())
         val outcome = model.finishDelete(model.performDelete(again))
@@ -2030,7 +2017,7 @@ class PaymentFormModelTest {
     @Test
     fun theErrorOfAFailedDeleteEndsWhenTheNextConfirmStarts() {
         val model = readyEdit(stored())
-        world.paymentRepository.failDelete = true
+        flakyPayments.failDelete = true
         deleteOf(model)
 
         assertNotNull(model.beginDelete())
@@ -2041,7 +2028,7 @@ class PaymentFormModelTest {
     @Test
     fun aFailedReadDuringTheDeleteIsADeleteFailureThatKeepsTheDialogOpen() {
         val model = readyEdit(stored())
-        world.paymentRepository.failGet = true
+        flakyPayments.failGet = true
 
         val outcome = deleteOf(model)
 
@@ -2052,7 +2039,7 @@ class PaymentFormModelTest {
     @Test
     fun theCancellationOfADeleteIsNotAFailure() {
         val model = readyEdit(stored())
-        world.paymentRepository.cancelDelete = true
+        flakyPayments.cancelDelete = true
         model.tapDelete()
         val id = assertNotNull(model.beginDelete())
 
@@ -2084,12 +2071,12 @@ class PaymentFormModelTest {
     fun aDeleteRaisesTheUnpaidAmountOfTheCardAgain() {
         world.exampleThroughRow(7, cardA, bank)
         val payment = storedPayments().last()
-        val before = world.unpaid.of(cardA.id, world.today).unpaid
+        val before = world.unpaid.of(cardA.id, today).unpaid
         val model = readyEdit(payment)
 
         deleteOf(model)
 
-        assertEquals(before + 3_500, world.unpaid.of(cardA.id, world.today).unpaid)
+        assertEquals(before + 3_500, world.unpaid.of(cardA.id, today).unpaid)
     }
 
     @Test
@@ -2193,7 +2180,7 @@ class PaymentFormModelTest {
     fun aConfirmAfterTheDeleteThatLeftTheFormStartsNothing() {
         val payment = stored()
         val model = readyEdit(payment)
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
         deleteOf(model)
 
         assertNull(model.beginDelete())
@@ -2241,7 +2228,7 @@ class PaymentFormModelTest {
         val payment = stored()
         val model = readyEdit(payment)
         model.setAmount("700")
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
         assertIs<PaymentSaveOutcome.GoBack>(saveOf(model))
 
         model.screenShowsNewState()
@@ -2270,7 +2257,7 @@ class PaymentFormModelTest {
     fun aDeleteThatWentBackStartsNothingAfterTheScreenDrewTheState() {
         val payment = stored()
         val model = readyEdit(payment)
-        world.paymentRepository.delegate.delete(payment.id)
+        flakyPayments.delegate.delete(payment.id)
         assertIs<PaymentDeleteOutcome.GoBack>(deleteOf(model))
 
         model.screenShowsNewState()
@@ -2284,9 +2271,9 @@ class PaymentFormModelTest {
     fun aFailedSaveThatStaysStillOpensTheGateAfterTheScreenDrewTheState() {
         val model = readyAdd()
         model.setAmount("700")
-        world.paymentRepository.failSave = true
+        flakyPayments.failSave = true
         assertIs<PaymentSaveOutcome.Stay>(saveOf(model))
-        world.paymentRepository.failSave = false
+        flakyPayments.failSave = false
 
         model.screenShowsNewState()
 
@@ -2296,144 +2283,14 @@ class PaymentFormModelTest {
 }
 
 /**
- * The services of the payment form over in-memory repositories. The payment repository and the account list can fail on
- * demand. The clock never moves.
+ * The rows of 信用卡.md 計算範例 up to [row] for 卡A: row 2 is a 3,000 expense on 10/20, row 3 a 1,000 expense on 11/02,
+ * row 4 a 500 refund on 11/03, row 5 a 4,000 expense on 11/10, row 6 a 2,000 payment on 11/15, row 7 a 3,500 payment on 11/20.
  */
-private class PaymentWorld {
-    var today = CalendarDate(2026, 11, 25)
-
-    val accountRepository = PaymentFlakyAccounts(InMemoryAccountRepository())
-    val cardRepository = PaymentFlakyCards(InMemoryCardRepository())
-    val paymentRepository = PaymentFlakyPayments(InMemoryCardPaymentRepository())
-    private val categoryRepository = InMemoryCategoryRepository()
-    private val transactionRepository = InMemoryTransactionRepository()
-    private val pointsRepository = InMemoryPointsRecordRepository()
-    private val storeRepository = InMemoryStoreRepository()
-
-    val accounts = AccountService(accountRepository, pointsRepository, cardRepository)
-    val cards = CardService(cardRepository, accountRepository)
-    private val categories = CategoryService(categoryRepository)
-    private val transactions = TransactionService(
-        transactionRepository, accountRepository, categoryRepository, clock = { 5_000L }, stores = storeRepository,
-        cards = cardRepository,
-    )
-    val payments = CardPaymentService(paymentRepository, cardRepository, accountRepository, clock = { 5_000L })
-    val balances = BalanceService(accountRepository, transactionRepository, pointsRepository, paymentRepository)
-    val unpaid = CardUnpaidService(cardRepository, transactionRepository, paymentRepository)
-
-    private val food = categories.add(CategoryType.EXPENSE, "餐飲")
-    private val salary = categories.add(CategoryType.INCOME, "薪資")
-
-    fun model(entry: PaymentFormEntry, origin: PaymentFormOrigin) =
-        PaymentFormModel(payments, cards, accounts, unpaid, balances, { today }, entry, origin)
-
-    fun current(name: String, balance: Long = 10_000, minimum: Long? = null): Account =
-        accounts.create(name, AccountType.CURRENT, balance, minimumBalance = minimum)
-
-    fun cash(name: String, balance: Long = 2_000): Account = accounts.create(name, AccountType.CASH, balance)
-
-    fun fixedDeposit(name: String): Account = accounts.create(name, AccountType.FIXED_DEPOSIT, 0)
-
-    fun usd(name: String = "美元活存"): Account =
-        accounts.create(name, AccountType.CURRENT, 0, currency = Currency.USD, initialRate = ExchangeRate.parse("31.5"))
-
-    fun points(name: String): Account =
-        accounts.create(name, AccountType.POINTS, 0, pointsUnit = "點", initialPoints = 0)
-
-    fun card(bound: Account, name: String, closingDay: Int? = null, dueDay: Int? = null, initialUnpaid: Long = 0): Card =
-        cards.create(CardDraft(name, bound.id, closingDay = closingDay, dueDay = dueDay, initialUnpaid = initialUnpaid))
-
-    fun archiveCard(card: Card) {
-        cardRepository.delegate.save(cardRepository.delegate.get(card.id)!!.copy(archived = true))
-    }
-
-    fun archiveAccount(account: Account): Account {
-        accountRepository.delegate.save(accountRepository.delegate.get(account.id)!!.copy(archived = true))
-        return account
-    }
-
-    fun cardExpense(card: Card, account: Account, amount: Long, date: CalendarDate = today) {
-        transactions.add(TransactionDraft(TransactionType.EXPENSE, date, amount, account.id, categoryId = food.id, cardId = card.id))
-    }
-
-    fun cardRefund(card: Card, account: Account, amount: Long, date: CalendarDate = today) {
-        transactions.add(TransactionDraft(TransactionType.INCOME, date, amount, account.id, categoryId = salary.id, cardId = card.id))
-    }
-
-    /**
-     * The rows of 信用卡.md 計算範例 up to [row] for 卡A: row 2 is a 3,000 expense on 10/20, row 3 a 1,000 expense on 11/02,
-     * row 4 a 500 refund on 11/03, row 5 a 4,000 expense on 11/10, row 6 a 2,000 payment on 11/15, row 7 a 3,500 payment on 11/20.
-     */
-    fun exampleThroughRow(row: Int, card: Card, account: Account) {
-        if (row >= 2) cardExpense(card, account, 3_000, CalendarDate(2026, 10, 20))
-        if (row >= 3) cardExpense(card, account, 1_000, CalendarDate(2026, 11, 2))
-        if (row >= 4) cardRefund(card, account, 500, CalendarDate(2026, 11, 3))
-        if (row >= 5) cardExpense(card, account, 4_000, CalendarDate(2026, 11, 10))
-        if (row >= 6) payments.add(card.id, CardPaymentDraft(2_000, CalendarDate(2026, 11, 15), account.id))
-        if (row >= 7) payments.add(card.id, CardPaymentDraft(3_500, CalendarDate(2026, 11, 20), account.id))
-    }
-}
-
-/** A payment repository whose read, write and delete fail or are cancelled on demand. */
-private class PaymentFlakyPayments(val delegate: CardPaymentRepository) : CardPaymentRepository {
-    var failGet = false
-    var cancelGet = false
-    var failSave = false
-    var cancelSave = false
-    var failDelete = false
-    var cancelDelete = false
-
-    override fun get(id: String): CardPayment? {
-        if (cancelGet) throw CancellationException("cancelled")
-        if (failGet) throw IllegalStateException("cannot read")
-        return delegate.get(id)
-    }
-
-    override fun getAll(): List<CardPayment> = delegate.getAll()
-
-    override fun getOf(cardId: String): List<CardPayment> = delegate.getOf(cardId)
-
-    override fun save(payment: CardPayment) {
-        if (cancelSave) throw CancellationException("cancelled")
-        if (failSave) throw IllegalStateException("disk full")
-        delegate.save(payment)
-    }
-
-    override fun delete(id: String) {
-        if (cancelDelete) throw CancellationException("cancelled")
-        if (failDelete) throw IllegalStateException("disk full")
-        delegate.delete(id)
-    }
-}
-
-/** An account repository whose list read fails or is cancelled on demand. */
-private class PaymentFlakyAccounts(val delegate: AccountRepository) : AccountRepository {
-    var failGetAll = false
-    var cancelGetAll = false
-
-    override fun get(id: String): Account? = delegate.get(id)
-
-    override fun getAll(): List<Account> {
-        if (cancelGetAll) throw CancellationException("cancelled")
-        if (failGetAll) throw IllegalStateException("cannot read")
-        return delegate.getAll()
-    }
-
-    override fun save(account: Account) = delegate.save(account)
-}
-
-/** A card repository whose read fails or is cancelled on demand. */
-private class PaymentFlakyCards(val delegate: CardRepository) : CardRepository {
-    var failGet = false
-    var cancelGet = false
-
-    override fun get(id: String): Card? {
-        if (cancelGet) throw CancellationException("cancelled")
-        if (failGet) throw IllegalStateException("cannot read")
-        return delegate.get(id)
-    }
-
-    override fun getAll(): List<Card> = delegate.getAll()
-
-    override fun save(card: Card) = delegate.save(card)
+private fun CardRecordWorld.exampleThroughRow(row: Int, card: Card, account: Account) {
+    if (row >= 2) addCardExpense(card, account, 3_000, CalendarDate(2026, 10, 20))
+    if (row >= 3) addCardExpense(card, account, 1_000, CalendarDate(2026, 11, 2))
+    if (row >= 4) addCardRefund(card, account, 500, CalendarDate(2026, 11, 3))
+    if (row >= 5) addCardExpense(card, account, 4_000, CalendarDate(2026, 11, 10))
+    if (row >= 6) payments.add(card.id, CardPaymentDraft(2_000, CalendarDate(2026, 11, 15), account.id))
+    if (row >= 7) payments.add(card.id, CardPaymentDraft(3_500, CalendarDate(2026, 11, 20), account.id))
 }

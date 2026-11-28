@@ -1,11 +1,8 @@
 package com.accountingapp.presentation
 
-import com.accountingapp.domain.account.Account
-import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardDraft
-import com.accountingapp.domain.card.CardRepository
 import com.accountingapp.domain.card.CardWorld
 import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.card.RewardRate
@@ -24,8 +21,8 @@ import kotlin.test.assertTrue
  * D-88). The card records, the payments and the rewards are other subtasks.
  */
 class CardFormModelTest {
-    private val flakyCards = CardFormFlakyCards(InMemoryCardRepository())
-    private val flakyAccounts = CardFormFlakyAccounts(InMemoryAccountRepository())
+    private val flakyCards = FlakyCardStore(InMemoryCardRepository())
+    private val flakyAccounts = FlakyAccountStore(InMemoryAccountRepository())
     private val world = CardWorld(flakyCards, flakyAccounts)
     private val bound = world.current("活存 A")
     private val reward = world.points("點數 B")
@@ -1624,45 +1621,4 @@ class CardFormModelTest {
         assertEquals(FormCancelResult.Ignored, model.tapCancel())
         assertFalse(model.view().discardDialogOpen)
     }
-}
-
-/** A card repository whose read, write and visibility fail or change on demand. */
-private class CardFormFlakyCards(private val delegate: CardRepository) : CardRepository {
-    var failGet = false
-    var cancelGet = false
-    var failSave = false
-    var cancelSave = false
-
-    /** The id of a card that reads as missing. */
-    var hidden: String? = null
-
-    override fun get(id: String): Card? {
-        if (cancelGet) throw CancellationException("cancelled")
-        if (failGet) throw IllegalStateException("cannot read")
-        return if (id == hidden) null else delegate.get(id)
-    }
-
-    override fun getAll(): List<Card> = delegate.getAll()
-
-    override fun save(card: Card) {
-        if (cancelSave) throw CancellationException("cancelled")
-        if (failSave) throw IllegalStateException("disk full")
-        delegate.save(card)
-    }
-}
-
-/** An account repository whose list read fails or is cancelled on demand. */
-private class CardFormFlakyAccounts(private val delegate: AccountRepository) : AccountRepository {
-    var failGetAll = false
-    var cancelGetAll = false
-
-    override fun get(id: String): Account? = delegate.get(id)
-
-    override fun getAll(): List<Account> {
-        if (cancelGetAll) throw CancellationException("cancelled")
-        if (failGetAll) throw IllegalStateException("cannot read")
-        return delegate.getAll()
-    }
-
-    override fun save(account: Account) = delegate.save(account)
 }

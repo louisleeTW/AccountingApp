@@ -2,6 +2,7 @@ package com.accountingapp.domain.card
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.Account
+import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
@@ -25,12 +26,13 @@ import com.accountingapp.domain.transaction.TransactionType
  * save must get a later save time from the service alone. [archiveAccount] and [archiveCard] write straight into the
  * repository, so a test can reach a state that the archive rule of the service would refuse.
  */
-class CardRecordWorld {
-    val accountRepository = InMemoryAccountRepository()
-    val cardRepository = InMemoryCardRepository()
+class CardRecordWorld(
+    val accountRepository: AccountRepository = InMemoryAccountRepository(),
+    val cardRepository: CardRepository = InMemoryCardRepository(),
+    val paymentRepository: CardPaymentRepository = InMemoryCardPaymentRepository(),
+) {
     val categoryRepository = InMemoryCategoryRepository()
     val transactionRepository = InMemoryTransactionRepository()
-    val paymentRepository = InMemoryCardPaymentRepository()
     val pointsRepository = InMemoryPointsRecordRepository()
     val storeRepository = InMemoryStoreRepository()
 
@@ -55,6 +57,8 @@ class CardRecordWorld {
         accounts.create(name, AccountType.CURRENT, balance, minimumBalance = minimum)
 
     fun cash(name: String = "現金", balance: Long = 2_000): Account = accounts.create(name, AccountType.CASH, balance)
+
+    fun fixedDeposit(name: String = "定存"): Account = accounts.create(name, AccountType.FIXED_DEPOSIT, 0)
 
     fun usd(name: String = "美元", balance: Long = 50_000): Account =
         accounts.create(name, AccountType.CURRENT, balance, currency = Currency.USD, initialRate = ExchangeRate.parse("31.5"))
