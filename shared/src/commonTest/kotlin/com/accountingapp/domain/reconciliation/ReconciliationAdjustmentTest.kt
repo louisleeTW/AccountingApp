@@ -154,6 +154,37 @@ class ReconciliationAdjustmentTest {
     }
 
     @Test
+    fun theAdjustmentOfACardHasNoNoteNoStoreNoItemsNoReceiptDiscountAndNoRecurringFlag() {
+        val card = world.card(bank, "卡A", closingDay = null, initialUnpaid = 1_000)
+        world.saveActual(card, october, 1_250)
+
+        val created = world.adjust(world.target(card), october, 250)
+
+        assertEquals("", created.note)
+        assertNull(created.storeId)
+        assertEquals(emptyList(), created.lineItems)
+        assertEquals(0L, created.receiptDiscount)
+        assertEquals(false, created.recurring)
+        val stored = world.transactionRepo.getAllWithItems().single { it.id == created.id }
+        assertEquals("", stored.note)
+        assertNull(stored.storeId)
+        assertEquals(emptyList(), stored.lineItems)
+    }
+
+    @Test
+    fun theRefundAdjustmentOfACardHasNoNoteNoStoreAndNoItemsEither() {
+        val card = world.card(bank, "卡A", closingDay = null, initialUnpaid = 1_000)
+        world.saveActual(card, october, 700)
+
+        val created = world.adjust(world.target(card), october, -300)
+
+        assertEquals("", created.note)
+        assertNull(created.storeId)
+        assertEquals(emptyList(), created.lineItems)
+        assertEquals(0L, created.reward)
+    }
+
+    @Test
     fun aNegativeDifferenceOfACardGivesACardRefundInTheIncomeCategoryAdjustment() {
         val card = world.card(bank, "卡A", closingDay = null, initialUnpaid = 1_000)
         world.saveActual(card, october, 700)

@@ -7,6 +7,7 @@ import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * 每月對帳.md 計算範例: the month 2026/10, today 2026/11/05, 活存 (initial 10,000), 玉山卡 (bound to 活存, closing day 15, initial unpaid 0),
@@ -235,6 +236,27 @@ class ReconciliationExampleTest {
 
         assertEquals(ReconciliationStatus.RECONCILED, world.status(bank, october))
         assertEquals(11_600L, world.rowOf(bank, october).bookAmount)
+    }
+
+    // ---- the records after the two adjustments ----
+
+    @Test
+    fun cathayGetsNoAdjustmentRecordAndTheTwoAdjustmentRecordsAreOnTheBankAndYushan() {
+        reconcileTheThreeObjects()
+
+        assertEquals(listOf(bank.id to null, bank.id to yushan.id), world.adjustmentRecords().map { it.accountId to it.cardId })
+        assertTrue(world.adjustmentRecords().none { it.cardId == cathay.id })
+    }
+
+    @Test
+    fun theExampleEndsWith10RecordsAndOneCardPaymentBecauseRecord6IsACardPaymentAndNoRecord() {
+        reconcileTheThreeObjects()
+
+        // The records 1 to 5 and 7 to 9 are records; the record 6 is the payment of 玉山卡 (信用卡.md 繳款: not an income or an expense).
+        assertEquals(10, world.transactionRepo.getAll().size)
+        assertEquals(listOf(record6.id), world.paymentRepo.getAll().map { it.id })
+        assertEquals(1, world.paymentRepo.getAll().size)
+        assertEquals(2, world.adjustmentRecords().size)
     }
 
     @Test

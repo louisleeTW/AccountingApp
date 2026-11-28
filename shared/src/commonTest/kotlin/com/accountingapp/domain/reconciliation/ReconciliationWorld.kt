@@ -47,6 +47,19 @@ class FlakyReconciliationRepository(private val delegate: ReconciliationReposito
     }
 }
 
+/** A record store that can be told to fail the next save once, to test that a failed write of the record itself leaves no trace. */
+class FlakyTransactionRepository(private val delegate: TransactionRepository) : TransactionRepository by delegate {
+    var failNextSave = false
+
+    override fun save(transaction: Transaction) {
+        if (failNextSave) {
+            failNextSave = false
+            throw IllegalStateException("write failed")
+        }
+        delegate.save(transaction)
+    }
+}
+
 /**
  * The unit of writes of the in-memory storage: when [block] throws, the records, the payments, and the statuses go back to what
  * they were before it, as the database transaction of the storage does. A status that [block] added and did not exist before
@@ -88,6 +101,9 @@ class ReconciliationWorld(var today: CalendarDate = day(2026, 11, 5), withFixedC
     val paymentRepo = InMemoryCardPaymentRepository()
     val categoryRepo = InMemoryCategoryRepository()
     val transactionRepo = InMemoryTransactionRepository()
+
+    /** The record store that the record service writes to: the same records as [transactionRepo], with a save that can fail once. */
+    val flakyTransactions = FlakyTransactionRepository(transactionRepo)
     val pointsRepo = InMemoryPointsRecordRepository()
     val storeRepo = InMemoryStoreRepository()
     val entryStore = InMemoryReconciliationRepository()
@@ -99,7 +115,7 @@ class ReconciliationWorld(var today: CalendarDate = day(2026, 11, 5), withFixedC
     val cards = CardService(cardRepo, accountRepo)
     val categories = CategoryService(categoryRepo)
     val transactions = TransactionService(
-        transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = storeRepo, cards = cardRepo, payments = paymentRepo,
+        flakyTransactions, accountRepo, categoryRepo, clock = { 5_000L }, stores = storeRepo, cards = cardRepo, payments = paymentRepo,
         pointsRecords = pointsRepo, atomic = atomic, reconciliation = tracker,
     )
     val payments = CardPaymentService(

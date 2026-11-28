@@ -24,6 +24,8 @@ import com.accountingapp.domain.reconciliation.ReconciliationTarget
 import com.accountingapp.domain.recurring.CatchUpResult
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRuleDraft
+import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.recurring.dueDates
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
 import java.util.Properties
@@ -523,6 +525,124 @@ class ReconciliationStorageTest {
 
     @Test
     fun aVersion19FileWithTheFeeColumnOfTheRulesKeepsItsDataAndTakesTheFirstReconciliation() = assertUpgradeKeepsTheDataAndReconciles(10)
+
+    // ---- the recurring rules of a stage-3 file ----
+
+    /**
+     * The stage-3 file of the helper holds two rules of the cycle 每月. The file of this test holds one rule of each cycle of stage 3 (每日,
+     * 每週, 每月, 每年), so that each cycle, start date, anchor date, and last processed due date is read back after the upgrade.
+     */
+    private fun createStage3DatabaseWithTheFourCycles() {
+        databaseFile.createStage3Database()
+        val driver = databaseFile.openDriver()
+        listOf(
+            """INSERT INTO recurring_rule VALUES ('rule-3', 'EXPENSE', 50, 'account-1', NULL, 'category-1', 'DAILY',
+                '2026-10-01', '2026-10-01', '每日', 'ACTIVE', 3, '2026-11-20', 1, NULL, NULL)""",
+            """INSERT INTO recurring_rule VALUES ('rule-4', 'INCOME', 700, 'account-1', NULL, 'category-2', 'WEEKLY',
+                '2026-10-05', '2026-10-05', '每週', 'ACTIVE', 4, '2026-11-16', 1, NULL, NULL)""",
+            """INSERT INTO recurring_rule VALUES ('rule-5', 'EXPENSE', 1200, 'account-1', NULL, 'category-1', 'YEARLY',
+                '2025-12-25', '2025-12-25', '每年', 'PAUSED', 5, NULL, 0, NULL, NULL)""",
+        ).forEach { driver.execute(null, it, 0) }
+        driver.close()
+    }
+
+    private val stage3Tables = listOf("account", "category", "record", "line_item", "store", "budget", "recurring_rule")
+
+    private fun rowCountsOf(tables: List<String>): List<Long> {
+        val driver = databaseFile.openDriver()
+        val counts = tables.map { rowCount(driver, it) }
+        driver.close()
+        return counts
+    }
+
+    @Test
+    fun theCountsOfEveryTableOfAStage3FileWithTheFourCyclesAreTheSameAfterTheUpgrade() {
+        createStage3DatabaseWithTheFourCycles()
+        val before = rowCountsOf(stage3Tables)
+        assertEquals(listOf(3L, 5L, 5L, 2L, 1L, 2L, 5L), before)
+
+        databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION.toLong())
+
+        assertEquals(before, rowCountsOf(stage3Tables))
+    }
+
+    @Test
+    fun everyRuleOfAStage3FileKeepsItsCycleItsStartDateItsAnchorDateAndItsLastProcessedDueDateAfterTheUpgrade() {
+        createStage3DatabaseWithTheFourCycles()
+        val services = AccountingServices(databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION.toLong()), today = { today })
+
+        fun date(year: Int, month: Int, day: Int) = CalendarDate(year, month, day)
+        val rules = services.recurring.list().associateBy { it.id }
+        assertEquals(listOf("rule-1", "rule-2", "rule-3", "rule-4", "rule-5"), rules.keys.sorted())
+        assertEquals(
+            mapOf(
+                "rule-1" to RecurringPeriod.MONTHLY, "rule-2" to RecurringPeriod.MONTHLY, "rule-3" to RecurringPeriod.DAILY,
+                "rule-4" to RecurringPeriod.WEEKLY, "rule-5" to RecurringPeriod.YEARLY,
+            ),
+            rules.mapValues { it.value.period },
+        )
+        assertEquals(
+            mapOf(
+                "rule-1" to date(2026, 9, 2), "rule-2" to date(2026, 11, 6), "rule-3" to date(2026, 10, 1),
+                "rule-4" to date(2026, 10, 5), "rule-5" to date(2025, 12, 25),
+            ),
+            rules.mapValues { it.value.startDate },
+        )
+        assertEquals(rules.mapValues { it.value.startDate }, rules.mapValues { it.value.anchorDate })
+        assertEquals(
+            mapOf(
+                "rule-1" to date(2026, 9, 2), "rule-2" to null, "rule-3" to date(2026, 11, 20), "rule-4" to date(2026, 11, 16), "rule-5" to null,
+            ),
+            rules.mapValues { it.value.lastProcessedDue },
+        )
+        assertEquals(
+            mapOf("rule-1" to true, "rule-2" to false, "rule-3" to true, "rule-4" to true, "rule-5" to false),
+            rules.mapValues { it.value.generated },
+        )
+    }
+
+    @Test
+    fun theNextDueDateOfEveryRuleOfAStage3FileFollowsItsCycleFromItsAnchorAfterTheUpgrade() {
+        createStage3DatabaseWithTheFourCycles()
+        val services = AccountingServices(databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION.toLong()), today = { today })
+
+        val nextDue = services.recurring.list().associate { rule ->
+            val processed = rule.lastProcessedDue
+            rule.id to rule.period.dueDates(rule.anchorDate).first { processed == null || it > processed }
+        }
+
+        assertEquals(
+            mapOf(
+                "rule-1" to CalendarDate(2026, 10, 2), "rule-2" to CalendarDate(2026, 11, 6), "rule-3" to CalendarDate(2026, 11, 21),
+                "rule-4" to CalendarDate(2026, 11, 23), "rule-5" to CalendarDate(2025, 12, 25),
+            ),
+            nextDue,
+        )
+    }
+
+    @Test
+    fun theTypeStateAmountAndAccountsOfEveryRuleOfAStage3FileAreKeptAfterTheUpgrade() {
+        createStage3DatabaseWithTheFourCycles()
+        val services = AccountingServices(databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION.toLong()), today = { today })
+
+        val rules = services.recurring.list().associateBy { it.id }
+
+        assertEquals(
+            mapOf(
+                "rule-1" to listOf(TransactionType.EXPENSE, 30L, RecurringState.ACTIVE, "月費"),
+                "rule-2" to listOf(TransactionType.TRANSFER, 400L, RecurringState.PAUSED, "定期換匯"),
+                "rule-3" to listOf(TransactionType.EXPENSE, 50L, RecurringState.ACTIVE, "每日"),
+                "rule-4" to listOf(TransactionType.INCOME, 700L, RecurringState.ACTIVE, "每週"),
+                "rule-5" to listOf(TransactionType.EXPENSE, 1_200L, RecurringState.PAUSED, "每年"),
+            ),
+            rules.mapValues { listOf(it.value.type, it.value.amount, it.value.state, it.value.note) },
+        )
+        assertEquals(listOf("account-1", "account-1", "account-1", "account-1", "account-1"), rules.toSortedMap().values.map { it.accountId })
+        assertEquals("account-2", rules.getValue("rule-2").toAccountId)
+        assertEquals(1_290L, rules.getValue("rule-2").amountIn)
+        assertEquals(listOf(0L, 0L, 0L, 0L, 0L), rules.toSortedMap().values.map { it.fee })
+        assertEquals(listOf(null, null, null, null, null), rules.toSortedMap().values.map { it.intervalDays })
+    }
 
     @Test
     fun aStatusKeyIsReadBackOnTheStoredDatabaseWithTheKindOfTheObject() {
