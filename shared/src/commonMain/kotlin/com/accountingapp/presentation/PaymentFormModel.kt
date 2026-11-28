@@ -8,7 +8,6 @@ import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
-import com.accountingapp.domain.balance.MinimumBalanceBreach
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardPayment
 import com.accountingapp.domain.card.CardPaymentDraft
@@ -18,7 +17,6 @@ import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.money.AmountParse
 import com.accountingapp.domain.money.AmountProblem
 import com.accountingapp.domain.money.Currency
-import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.money.parseAmount
 
 /** The fields of the payment form that can show a validation message. */
@@ -49,18 +47,10 @@ data class PaymentForm(
     val note: String,
 ) {
     /** 金額 is shown with thousands separators (`3,500`) when it is a plain whole number; any other text shows as typed. */
-    val amountShown: String get() = groupedAmount(amountText)
+    val amountShown: String get() = groupedWholeNumber(amountText)
 
     /** The text of the amount as it is compared with the original: no spaces around it, no thousands separators. */
     internal val plainAmount: String get() = amountText.trim().replace(",", "")
-}
-
-private val plainWhole = Regex("""^(0|[1-9]\d*)$""")
-
-private fun groupedAmount(text: String): String {
-    val digits = text.replace(",", "")
-    if (!plainWhole.matches(digits)) return text
-    return digits.reversed().chunked(3).joinToString(",").reversed()
 }
 
 /**
@@ -613,7 +603,7 @@ class PaymentFormModel(
             return refusedOutcome(e.error, cardId, accountId)
         }
         if (!request.minimumConfirmed) {
-            val lines = balances.minimumBalanceBreachesOfPayment(original, accountId, request.amount).map(::lineOf)
+            val lines = balances.minimumBalanceBreachesOfPayment(original, accountId, request.amount).map(::minimumBalanceLineOf)
             if (lines.isNotEmpty()) return PaymentSaveOutcome.ConfirmMinimum(lines)
         }
         try {
@@ -634,12 +624,6 @@ class PaymentFormModel(
             ?: saveFailedOutcome()
         else -> saveFailedOutcome()
     }
-
-    private fun lineOf(breach: MinimumBalanceBreach) = MinimumBalanceLine(
-        accountName = breach.account.name,
-        balanceText = "儲存後餘額 ${MoneyFormat.format(breach.balanceAfter, breach.account.currency)}",
-        minimumText = "存款下限 ${MoneyFormat.format(requireNotNull(breach.account.minimumBalance), breach.account.currency)}",
-    )
 
     /** The outcome of a failure that no check named, also for an error that the screen caught (the database cannot open). */
     fun saveFailedOutcome(): PaymentSaveOutcome = PaymentSaveOutcome.Stay(PaymentFormTexts.SAVE_FAILED)

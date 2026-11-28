@@ -44,7 +44,7 @@ data class CardForm(
 
 private val plainWholeNumber = Regex("""^(0|[1-9]\d*)$""")
 
-private fun groupedWholeNumber(text: String): String {
+internal fun groupedWholeNumber(text: String): String {
     val digits = text.replace(",", "")
     if (!plainWholeNumber.matches(digits)) return text
     return digits.reversed().chunked(3).joinToString(",").reversed()

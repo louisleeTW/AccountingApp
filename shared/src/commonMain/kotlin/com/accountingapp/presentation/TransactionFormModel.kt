@@ -6,6 +6,7 @@ import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.balance.MinimumBalanceBreach
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.category.Category
@@ -248,6 +249,13 @@ data class TransferDialogView(val title: String, val body: String, val cancelLab
 data class MinimumBalanceLine(val accountName: String, val balanceText: String, val minimumText: String) {
     val text: String get() = "$accountName：$balanceText，$minimumText"
 }
+
+/** The line of the minimum balance dialog for one account that a save takes below its minimum balance. */
+internal fun minimumBalanceLineOf(breach: MinimumBalanceBreach) = MinimumBalanceLine(
+    accountName = breach.account.name,
+    balanceText = "儲存後餘額 ${MoneyFormat.format(breach.balanceAfter, breach.account.currency)}",
+    minimumText = "存款下限 ${MoneyFormat.format(requireNotNull(breach.account.minimumBalance), breach.account.currency)}",
+)
 
 sealed class SaveOutcome {
     data class Saved(val message: String) : SaveOutcome()
@@ -953,13 +961,7 @@ class TransactionFormModel(
 
     private fun minimumBalanceLines(draft: TransactionDraft, original: Transaction?, editingId: String?): List<MinimumBalanceLine> {
         val replacement = draft.toTransaction(id = editingId.orEmpty(), createdOrder = original?.createdOrder ?: 0)
-        return balances.minimumBalanceBreaches(original, replacement).map {
-            MinimumBalanceLine(
-                accountName = it.account.name,
-                balanceText = "儲存後餘額 ${MoneyFormat.format(it.balanceAfter, it.account.currency)}",
-                minimumText = "存款下限 ${MoneyFormat.format(requireNotNull(it.account.minimumBalance), it.account.currency)}",
-            )
-        }
+        return balances.minimumBalanceBreaches(original, replacement).map(::minimumBalanceLineOf)
     }
 
     fun delete(id: String): DeleteOutcome {
