@@ -9,12 +9,17 @@ import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
+import com.accountingapp.domain.points.PointsBalance
+import com.accountingapp.domain.points.PointsRecordRepository
 
 class AccountService(
     private val repository: AccountRepository,
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
     /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
     private val beforeUnarchive: (accountId: String) -> Unit = {},
+    /** The records of the points accounts: an edit of the initial points checks the balance rule against them. */
+    private val pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
 ) {
     fun get(id: String): Account? = repository.get(id)
 
@@ -74,7 +79,9 @@ class AccountService(
     /**
      * Changes an active account. The type and the currency cannot change. A null [minimumBalance] clears the minimum
      * balance. A foreign account needs an [initialRate]; a TWD account saves none. A points account changes only the
-     * name, [pointsUnit] and [initialPoints]; any other account ignores the two points values.
+     * name, [pointsUnit] and [initialPoints]; any other account ignores the two points values. The checks of a points
+     * account run in the order name, unit, initial points, then the balance rule (a lower initial points that makes the
+     * balance lower than before and below 0 fails with [DomainError.PointsBalanceBelowZero]).
      */
     fun update(
         id: String,
@@ -95,6 +102,7 @@ class AccountService(
                 pointsUnit = checkedPointsUnit(pointsUnit),
                 initialPoints = checkedInitialPoints(initialPoints),
             )
+            checkPointsBalance(current, changed)
             repository.save(changed)
             return changed
         }
@@ -143,6 +151,14 @@ class AccountService(
         val value = points ?: 0L
         if (value !in 0..Amounts.MAX_INPUT) fail(DomainError.InitialPointsOutOfRange)
         return value
+    }
+
+    /** The balance rule of the initial points: the new balance must not be lower than before and below 0. */
+    private fun checkPointsBalance(before: Account, after: Account) {
+        val records = pointsRecords.getOf(before.id)
+        if (PointsBalance.refuses(PointsBalance.of(before.initialPoints, records), PointsBalance.of(after.initialPoints, records))) {
+            fail(DomainError.PointsBalanceBelowZero)
+        }
     }
 
     private fun checkedMinimumBalance(value: Long?, currency: Currency): Long? {

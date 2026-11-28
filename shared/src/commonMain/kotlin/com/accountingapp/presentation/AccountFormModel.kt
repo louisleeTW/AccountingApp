@@ -132,6 +132,7 @@ class AccountFormModel(private val accounts: AccountService) {
     } catch (e: DomainException) {
         when (e.error) {
             DomainError.DuplicateName -> AccountSaveOutcome.NameError("此帳戶名稱已存在。")
+            DomainError.PointsBalanceBelowZero -> AccountSaveOutcome.Failed("儲存失敗，點數餘額不可低於 0。")
             else -> AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
         }
     } catch (e: Exception) {

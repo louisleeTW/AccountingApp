@@ -37,8 +37,8 @@ class FixedCategoryUpgradeTest {
     }
 
     @Test
-    fun theCurrentSchemaIsExactlyTwoVersionsAboveStage3() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 2L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsExactlyThreeVersionsAboveStage3() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 3L, AccountingDatabase.Schema.version)
     }
 
     @Test

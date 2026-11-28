@@ -72,6 +72,19 @@ CREATE TABLE budget (
     PRIMARY KEY (kind, target_id, month)
 );
 
+-- The records of a points account. origin is MANUAL (typed by the user) or CARD_REWARD (posted by a card reward).
+CREATE TABLE points_record (
+    id TEXT NOT NULL PRIMARY KEY,
+    account_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    points INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    note TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    created_order INTEGER NOT NULL
+);
+
 CREATE TABLE recurring_rule (
     id TEXT NOT NULL PRIMARY KEY,
     type TEXT NOT NULL,
@@ -177,6 +190,27 @@ SELECT * FROM budget WHERE kind = ?;
 -- One row per month of one target; amount NULL is "no limit". No UPSERT in SQLite 3.18, so REPLACE on the primary key.
 saveBudget:
 INSERT OR REPLACE INTO budget (kind, target_id, month, amount) VALUES (:kind, :target_id, :month, :amount);
+
+selectPointsRecord:
+SELECT * FROM points_record WHERE id = ?;
+
+selectAllPointsRecords:
+SELECT * FROM points_record ORDER BY rowid;
+
+selectPointsRecordsOf:
+SELECT * FROM points_record WHERE account_id = ? ORDER BY rowid;
+
+insertPointsRecordIfMissing:
+INSERT OR IGNORE INTO points_record (id, account_id, type, points, date, note, origin, saved_at, created_order)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updatePointsRecord:
+UPDATE points_record SET account_id = :account_id, type = :type, points = :points, date = :date, note = :note,
+    origin = :origin, saved_at = :saved_at, created_order = :created_order
+WHERE id = :id;
+
+deletePointsRecord:
+DELETE FROM points_record WHERE id = ?;
 
 selectRecurringRule:
 SELECT * FROM recurring_rule WHERE id = ?;

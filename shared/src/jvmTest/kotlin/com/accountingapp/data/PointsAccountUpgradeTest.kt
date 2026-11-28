@@ -38,8 +38,8 @@ class PointsAccountUpgradeTest {
     private fun pointsForm() = AddAccountForm(name = "航空哩程", type = AccountType.POINTS, pointsUnit = "哩", initialPointsText = "1200")
 
     @Test
-    fun theCurrentSchemaIsTwoVersionsAboveStage3BecauseOfTheFixedCategoryAndThePointsColumns() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 2L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsThreeVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsAndThePointsRecords() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 3L, AccountingDatabase.Schema.version)
     }
 
     @Test

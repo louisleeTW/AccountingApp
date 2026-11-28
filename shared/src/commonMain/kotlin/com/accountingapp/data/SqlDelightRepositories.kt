@@ -17,6 +17,10 @@ import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.points.PointsRecord
+import com.accountingapp.domain.points.PointsRecordOrigin
+import com.accountingapp.domain.points.PointsRecordRepository
+import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringRuleRepository
@@ -32,6 +36,7 @@ import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Line_item as LineItemRow
+import com.accountingapp.data.db.Points_record as PointsRecordRow
 import com.accountingapp.data.db.Record as RecordRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 import com.accountingapp.data.db.Store as StoreRow
@@ -262,6 +267,60 @@ class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository 
         location = if (latitude != null && longitude != null) GeoPoint(latitude, longitude) else null,
         note = note,
         enabled = enabled != 0L,
+    )
+}
+
+class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRecordRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): PointsRecord? = queries.selectPointsRecord(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<PointsRecord> = queries.selectAllPointsRecords().executeAsList().map { it.toDomain() }
+
+    override fun getOf(accountId: String): List<PointsRecord> =
+        queries.selectPointsRecordsOf(accountId).executeAsList().map { it.toDomain() }
+
+    override fun save(record: PointsRecord) {
+        queries.transaction {
+            queries.insertPointsRecordIfMissing(
+                id = record.id,
+                account_id = record.accountId,
+                type = record.type.name,
+                points = record.points,
+                date = record.date.isoText(),
+                note = record.note,
+                origin = record.origin.name,
+                saved_at = record.savedAt,
+                created_order = record.createdOrder,
+            )
+            queries.updatePointsRecord(
+                id = record.id,
+                account_id = record.accountId,
+                type = record.type.name,
+                points = record.points,
+                date = record.date.isoText(),
+                note = record.note,
+                origin = record.origin.name,
+                saved_at = record.savedAt,
+                created_order = record.createdOrder,
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deletePointsRecord(id)
+    }
+
+    private fun PointsRecordRow.toDomain() = PointsRecord(
+        id = id,
+        accountId = account_id,
+        type = PointsRecordType.valueOf(type),
+        points = points,
+        date = parseIsoDate(date),
+        note = note,
+        origin = PointsRecordOrigin.valueOf(origin),
+        savedAt = saved_at,
+        createdOrder = created_order,
     )
 }
 

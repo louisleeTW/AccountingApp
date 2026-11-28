@@ -7,6 +7,7 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
+import com.accountingapp.domain.points.PointsService
 import com.accountingapp.domain.recurring.RecurringService
 import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.systemToday
@@ -23,12 +24,18 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val budgetRepository = SqlDelightBudgetRepository(database)
     private val recurringRepository = SqlDelightRecurringRuleRepository(database)
     private val storeRepository = SqlDelightStoreRepository(database)
+    private val pointsRecordRepository = SqlDelightPointsRecordRepository(database)
 
     val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository, stores = storeRepository)
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
-    val accounts = AccountService(accountRepository, beforeUnarchive = { recurring.onAccountRestored(it, today()) })
+    val accounts = AccountService(
+        accountRepository,
+        beforeUnarchive = { recurring.onAccountRestored(it, today()) },
+        pointsRecords = pointsRecordRepository,
+    )
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
-    val balances = BalanceService(accountRepository, transactionRepository)
+    val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository)
+    val points = PointsService(pointsRecordRepository, accountRepository)
     val monthly = MonthlyService(transactionRepository, categoryRepository, accountRepository, storeRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
     val stores = StoreService(storeRepository, transactionRepository)

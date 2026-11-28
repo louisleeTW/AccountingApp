@@ -8,6 +8,9 @@ import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
 import com.accountingapp.domain.money.TwdSum
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
+import com.accountingapp.domain.points.PointsBalance
+import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
@@ -27,18 +30,29 @@ fun isBelowMinimumBalance(balance: Long, minimumBalance: Long?): Boolean = minim
 /** An account whose balance a save lowers below its minimum balance. [balanceAfter] is the balance once the save is done. */
 data class MinimumBalanceBreach(val account: Account, val balanceAfter: Long)
 
-/** The home overview: the shown (not archived) accounts and the total assets in TWD. */
-data class AssetOverview(val accounts: List<AccountBalance>, val totalAssets: Long)
+/**
+ * The home overview: the shown (not archived) accounts that are not points accounts and the total assets in TWD.
+ * The active points accounts are apart in [pointsAccounts] (balance in points, no TWD value); they are not in the total.
+ */
+data class AssetOverview(
+    val accounts: List<AccountBalance>,
+    val totalAssets: Long,
+    val pointsAccounts: List<AccountBalance> = emptyList(),
+)
 
 /**
  * Balance = initial balance + income and transfers in - expenses and transfers out, in the currency of the account.
  * A transfer takes its amount out of the source account and puts its amount in (or, for one currency, the same amount)
  * into the target account. All records count, also records with a future date. There is no upper limit.
  * A TWD value or a total that does not fit in a 64-bit integer fails with [DomainError.TwdValueOutOfRange].
+ *
+ * The balance of a points account is its initial points plus its records ([PointsBalance]), a whole number of points
+ * with no TWD value (the value is 0). A points account is not in the total assets.
  */
 class BalanceService(
     private val accounts: AccountRepository,
     private val transactions: TransactionRepository,
+    private val pointsRecords: PointsRecordRepository = InMemoryPointsRecordRepository(),
 ) {
     fun balanceOf(accountId: String): Long {
         val account = accounts.get(accountId) ?: fail(DomainError.AccountNotFound)
@@ -76,11 +90,10 @@ class BalanceService(
 
     fun overview(): AssetOverview {
         val all = transactions.getAll()
-        val shown = accounts.getAll()
-            .filter { !it.archived }
-            .sortedBy { it.name.lowercase() }
-            .map { accountBalance(it, all) }
-        return AssetOverview(shown, shown.fold(0L) { total, item -> TwdSum.add(total, item.twdValue) })
+        val active = accounts.getAll().filter { !it.archived }.sortedBy { it.name.lowercase() }
+        val shown = active.filter { !it.isPoints }.map { accountBalance(it, all) }
+        val points = active.filter { it.isPoints }.map { accountBalance(it, all) }
+        return AssetOverview(shown, shown.fold(0L) { total, item -> TwdSum.add(total, item.twdValue) }, points)
     }
 
     /**
@@ -103,10 +116,12 @@ class BalanceService(
     }
 
     private fun balanceOf(account: Account, all: List<Transaction>): Long =
-        account.initialBalance + all.sumOf { effectOn(account.id, it) }
+        if (account.isPoints) PointsBalance.of(account.initialPoints, pointsRecords.getOf(account.id))
+        else account.initialBalance + all.sumOf { effectOn(account.id, it) }
 
     private fun accountBalance(account: Account, all: List<Transaction>): AccountBalance {
         val balance = balanceOf(account, all)
+        if (account.isPoints) return AccountBalance(account, balance, twdValue = 0)
         return AccountBalance(account, balance, TwdConversion.toTwd(balance, account.currency, latestRate(account, all)))
     }
 

@@ -23,6 +23,21 @@ sealed class DomainError {
     /** The initial points are below 0 or above 999,999,999. */
     data object InitialPointsOutOfRange : DomainError()
 
+    /** The points of a points record are below 1 or above 999,999,999. */
+    data object PointsOutOfRange : DomainError()
+
+    /** A save of a points account (a record or the initial points) makes the points balance lower than before and below 0. */
+    data object PointsBalanceBelowZero : DomainError()
+
+    /** A points record call names an account that is not a points account. */
+    data object PointsAccountRequired : DomainError()
+
+    /** The points record does not exist, or it belongs to another account. */
+    data object PointsRecordNotFound : DomainError()
+
+    /** An edit or a delete of a points record that is not manual (a card reward). */
+    data object PointsRecordNotManual : DomainError()
+
     /** An exchange rate is above 9,999.999999. */
     data object ExchangeRateTooLarge : DomainError()
 

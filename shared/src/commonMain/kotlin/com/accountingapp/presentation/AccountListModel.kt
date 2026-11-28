@@ -2,11 +2,13 @@ package com.accountingapp.presentation
 
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
+import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
+import com.accountingapp.domain.points.PointsFormat
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
 object TwdFormat {
@@ -42,6 +44,8 @@ data class AccountRow(
     val belowMinimum: Boolean = false,
     /** The second line of a foreign account: `約 NT$ 3,100`. Null for a TWD account, which shows no second line. */
     val twdValueText: String? = null,
+    /** A points account: it shows in the group 點數, with a points balance and no second line, warning, date or rate. */
+    val isPoints: Boolean = false,
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) BELOW_MINIMUM_HINT else null
@@ -51,7 +55,15 @@ data class AccountRow(
     }
 }
 
-data class AccountListState(val rows: List<AccountRow>, val totalText: String)
+/**
+ * [pointsGroupTitle] is the title 點數 of the group of the points rows, which come after every other row. It is null
+ * when no points row shows.
+ */
+data class AccountListState(val rows: List<AccountRow>, val totalText: String, val pointsGroupTitle: String? = null) {
+    companion object {
+        const val POINTS_GROUP_TITLE = "點數"
+    }
+}
 
 /** What the table area of the account list shows. */
 sealed class AccountListTable {
@@ -77,7 +89,9 @@ fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boo
 /** Screen logic of the account list: rows with balances, archive, restore, and the edit check. */
 class AccountListModel(private val accounts: AccountService, private val balances: BalanceService) {
     fun load(showArchived: Boolean): AccountListState {
-        val rows = accounts.list(includeArchived = showArchived).map {
+        val (pointsAccounts, otherAccounts) = accounts.list(includeArchived = showArchived).partition { it.isPoints }
+        val rows = (otherAccounts + pointsAccounts).map {
+            if (it.isPoints) return@map pointsRow(it)
             val dateAndRate = listOfNotNull(
                 it.maturityDate?.let(::formatDate),
                 it.interestRate?.let { rate -> "$rate%" },
@@ -97,7 +111,23 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
             )
         }
-        return AccountListState(rows, TwdFormat.twd(balances.totalAssets()))
+        val title = AccountListState.POINTS_GROUP_TITLE.takeIf { pointsAccounts.isNotEmpty() }
+        return AccountListState(rows, TwdFormat.twd(balances.totalAssets()), title)
+    }
+
+    /** Type 點數 and the balance `1,234 點` (`-5 點`); no second line, no warning, no maturity date, no rate. */
+    private fun pointsRow(account: Account): AccountRow {
+        val typeLabel = accountTypeLabel(account.type)
+        return AccountRow(
+            id = account.id,
+            name = account.name,
+            typeLabel = typeLabel,
+            balanceText = PointsFormat.balance(balances.balanceOf(account.id), account.pointsUnit.orEmpty()),
+            detailText = "-",
+            archived = account.archived,
+            summaryText = typeLabel,
+            isPoints = true,
+        )
     }
 
     fun archive(id: String): ActionOutcome = run(id, "封存", "封存成功，此帳戶(%s)已封存。", "封存失敗，此帳戶(%s)已封存。") {
