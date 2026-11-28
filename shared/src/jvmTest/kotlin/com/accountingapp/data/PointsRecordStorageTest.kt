@@ -232,4 +232,41 @@ class PointsRecordStorageTest {
         services.points.add("account-4", PointsRecordType.DECREASE, 200, today)
         assertEquals(1_000L, services.points.balanceOf("account-4"))
     }
+
+    @Test
+    fun aVersion11FileKeepsThePointsAccountTheFixedCategoriesAndEveryStage3RowAndTakesAFirstRecordInOneUpgrade() {
+        databaseFile.createStage3Database()
+        val driver = databaseFile.openDriver()
+        // The file as the app of the points-account-form subtask left it: version 11, the fixed categories ensured, a points account.
+        AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 1L)
+        AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+        AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION + 1L, STAGE3_SCHEMA_VERSION + 2L)
+        driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 2}", 0)
+        driver.execute(null, "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)", 0)
+        driver.close()
+
+        val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 2L)
+        val services = AccountingServices(database, today = { today })
+
+        assertEquals(12L, AccountingDatabase.Schema.version)
+        val account = services.accounts.get("account-4")!!
+        assertEquals("哩", account.pointsUnit)
+        assertEquals(1_200L, account.initialPoints)
+        assertEquals(1_200L, services.points.balanceOf("account-4"))
+        val expenseNames = services.categories.list(CategoryType.EXPENSE).map { it.name }
+        val incomeNames = services.categories.list(CategoryType.INCOME).map { it.name }
+        assertTrue(expenseNames.containsAll(listOf("手續費", "對帳調整")))
+        assertTrue(incomeNames.contains("信用卡回饋"))
+        assertEquals(listOf(true, true), services.categories.list(CategoryType.EXPENSE).filter { it.name in listOf("手續費", "對帳調整") }.map { it.fixed })
+        assertEquals(3, services.accounts.list(includeArchived = true).count { it.type != AccountType.POINTS })
+        assertEquals(5, SqlDelightTransactionRepository(database).getAll().size)
+        assertEquals(listOf("record-1", "record-2", "record-3", "record-4", "record-5"), SqlDelightTransactionRepository(database).getAll().map { it.id })
+        assertEquals("全聯", services.stores.get("store-1")!!.name)
+        assertEquals(listOf("rule-2", "rule-1"), services.recurring.list().map { it.id })
+        assertTrue(SqlDelightPointsRecordRepository(database).getAll().isEmpty())
+        assertTrue(services.points.list("account-4").isEmpty())
+        services.points.add("account-4", PointsRecordType.INCREASE, 300, today)
+        assertEquals(1_500L, services.points.balanceOf("account-4"))
+        assertEquals(1, SqlDelightPointsRecordRepository(database).getAll().size)
+    }
 }

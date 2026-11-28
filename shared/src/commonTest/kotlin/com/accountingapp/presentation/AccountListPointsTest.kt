@@ -127,6 +127,27 @@ class AccountListPointsTest {
     }
 
     @Test
+    fun theOrderOfSeveralActiveAccountsOfEachPartIsByNameWhenArchivedAccountsAreHidden() {
+        accounts.create("Acc C", AccountType.CURRENT, 0)
+        accounts.create("Acc A", AccountType.CURRENT, 0)
+        accounts.archive(accounts.create("Acc B", AccountType.CURRENT, 0).id)
+        pointsAccount("Pts D")
+        pointsAccount("Pts C")
+        accounts.archive(pointsAccount("Pts A").id)
+
+        val hidden = model.load(showArchived = false)
+        val shown = model.load(showArchived = true)
+
+        assertEquals(listOf("Acc A", "Acc C", "Pts C", "Pts D"), hidden.rows.map { it.name })
+        assertEquals(listOf(false, false, true, true), hidden.rows.map { it.isPoints })
+        assertEquals("點數", hidden.pointsGroupTitle)
+        assertEquals(listOf("Acc A", "Acc C", "Acc B", "Pts C", "Pts D", "Pts A"), shown.rows.map { it.name })
+        assertEquals(listOf(false, false, false, true, true, true), shown.rows.map { it.isPoints })
+        assertEquals(listOf(false, false, true, false, false, true), shown.rows.map { it.archived })
+        assertEquals("點數", shown.pointsGroupTitle)
+    }
+
+    @Test
     fun theArchivedFlagOfAPointsRowIsSetAndTheOtherRowsStayActive() {
         val archived = pointsAccount("Z")
         accounts.archive(archived.id)
@@ -164,6 +185,35 @@ class AccountListPointsTest {
     }
 
     @Test
+    fun theRowsOfThreePointsAccountsShowTheUnitTheMinusSignAndNoSecondLineNoWarningNoMaturityNoRate() {
+        pointsAccount("P1", unit = "點", initial = 1_234)
+        val negative = pointsAccount("P2", unit = "哩", initial = 3)
+        pointsAccount("P3", unit = "點", initial = 0)
+        recordRepository.save(
+            PointsRecord(
+                id = "seed", accountId = negative.id, type = PointsRecordType.DECREASE, points = 8, date = day,
+                note = "", origin = PointsRecordOrigin.MANUAL, savedAt = 0, createdOrder = 1,
+            ),
+        )
+
+        val rows = model.load(showArchived = false).rows.associateBy { it.name }
+
+        assertEquals(listOf("P1", "P2", "P3"), model.load(showArchived = false).rows.map { it.name })
+        assertEquals("1,234 點", rows.getValue("P1").balanceText)
+        assertEquals("-5 哩", rows.getValue("P2").balanceText)
+        assertEquals("0 點", rows.getValue("P3").balanceText)
+        for (row in rows.values) {
+            assertEquals("點數", row.typeLabel)
+            assertNull(row.twdValueText)
+            assertFalse(row.belowMinimum)
+            assertNull(row.warningHint)
+            assertEquals("-", row.detailText)
+            assertEquals("點數", row.summaryText)
+            assertTrue(row.isPoints)
+        }
+    }
+
+    @Test
     fun aNegativePointsBalanceIsWrittenWithTheMinusSignBeforeTheNumber() {
         val account = pointsAccount("回饋點", initial = 0)
         recordRepository.save(
@@ -188,6 +238,70 @@ class AccountListPointsTest {
         assertEquals("1,200 點", after.rows.single { it.isPoints }.balanceText)
         assertEquals("NT$ 10,000", before)
         assertEquals(before, after.totalText)
+    }
+
+    @Test
+    fun theTotalAssetsTextIsTheSameBeforeThePointsAccountExistsAfterItIsAddedAndAfterTheDecrease() {
+        accounts.create("Main", AccountType.CURRENT, 10_000)
+        val beforeState = model.load(showArchived = false)
+
+        val account = pointsAccount("Pts", initial = 1_234)
+        val added = model.load(showArchived = false)
+        points.add(account.id, PointsRecordType.DECREASE, 34, day)
+        val decreased = model.load(showArchived = false)
+
+        assertEquals("NT$ 10,000", beforeState.totalText)
+        assertEquals(listOf("Main"), beforeState.rows.map { it.name })
+        assertNull(beforeState.pointsGroupTitle)
+        assertEquals("1,234 點", added.rows.single { it.name == "Pts" }.balanceText)
+        assertEquals("NT$ 10,000", added.totalText)
+        assertEquals("1,200 點", decreased.rows.single { it.name == "Pts" }.balanceText)
+        assertEquals("NT$ 10,000", decreased.totalText)
+        val row = decreased.rows.single { it.name == "Pts" }
+        assertNull(row.twdValueText)
+        assertFalse(row.balanceText.contains("約 NT$"))
+        assertFalse(row.summaryText.contains("約 NT$"))
+    }
+
+    @Test
+    fun aBalanceOfAbout3000MillionShowsInFullInTheListAfterTwoIncreasesOf999999999() {
+        val account = pointsAccount("Pts", initial = 999_999_999)
+
+        points.add(account.id, PointsRecordType.INCREASE, 999_999_999, day)
+        val first = model.load(showArchived = false).rows.single().balanceText
+        points.add(account.id, PointsRecordType.INCREASE, 999_999_999, day)
+        val second = model.load(showArchived = false).rows.single().balanceText
+
+        assertEquals("1,999,999,998 點", first)
+        assertEquals("2,999,999,997 點", second)
+        assertEquals(2_999_999_997L, points.balanceOf(account.id))
+    }
+
+    @Test
+    fun anArchivedPointsRowShowsItsBalanceTextAndTheArchivedFlagAndTheRestoreAllowsRecordsAgain() {
+        val account = pointsAccount("Pts", initial = 100)
+        val increase = points.add(account.id, PointsRecordType.INCREASE, 20, day)
+        points.add(account.id, PointsRecordType.DECREASE, 10, day)
+
+        accounts.archive(account.id)
+        val archivedRow = model.load(showArchived = true).rows.single()
+
+        assertEquals(100L, accounts.get(account.id)!!.initialPoints)
+        assertEquals(2, points.list(account.id).size)
+        assertEquals(110L, points.balanceOf(account.id))
+        assertEquals("110 點", archivedRow.balanceText)
+        assertTrue(archivedRow.archived)
+        assertTrue(model.load(showArchived = false).rows.isEmpty())
+
+        accounts.unarchive(account.id)
+        val added = points.add(account.id, PointsRecordType.INCREASE, 5, day)
+        assertEquals(115L, points.balanceOf(account.id))
+        points.update(account.id, added.id, 7, day)
+        assertEquals(117L, points.balanceOf(account.id))
+        points.delete(account.id, added.id)
+        assertEquals(110L, points.balanceOf(account.id))
+        assertEquals("110 點", model.load(showArchived = false).rows.single().balanceText)
+        assertEquals(listOf(increase.id), points.list(account.id).filter { it.type == PointsRecordType.INCREASE }.map { it.id })
     }
 
     @Test
@@ -266,6 +380,30 @@ class AccountListPointsTest {
         assertEquals(AccountSaveOutcome.NameError("此帳戶名稱已存在。"), duplicate)
         assertEquals(AccountSaveOutcome.Failed("儲存失敗，請重新操作。"), longUnit)
         assertEquals(AccountSaveOutcome.GoBack("儲存失敗，此帳戶(回饋點)已封存，無法編輯。"), archived)
+    }
+
+    @Test
+    fun anEditThatBreaksTheDuplicateNameAndTheBalanceRuleAnswersWithTheFirstFailedCheckOfTheScenarioTable() {
+        accounts.create("Other", AccountType.CURRENT, 0)
+        val account = pointsAccount("Pts", initial = 10)
+        points.add(account.id, PointsRecordType.DECREASE, 5, day)
+        val formModel = AccountFormModel(accounts)
+        val input = AddAccountForm(name = "other", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2")
+
+        accounts.archive(account.id)
+        val archived = formModel.update(account.id, input)
+        accounts.unarchive(account.id)
+        val duplicate = formModel.update(account.id, input)
+        val balance = formModel.update(account.id, AddAccountForm(name = "Pts2", type = AccountType.POINTS, pointsUnit = "點", initialPointsText = "2"))
+
+        assertEquals(AccountSaveOutcome.GoBack("儲存失敗，此帳戶(Pts)已封存，無法編輯。"), archived)
+        assertEquals(AccountSaveOutcome.NameError("此帳戶名稱已存在。"), duplicate)
+        assertEquals(AccountSaveOutcome.Failed("儲存失敗，點數餘額不可低於 0。"), balance)
+        assertEquals("other", input.name)
+        assertEquals("2", input.initialPointsText)
+        assertEquals("Pts", accounts.get(account.id)!!.name)
+        assertEquals(10L, accounts.get(account.id)!!.initialPoints)
+        assertEquals(5L, points.balanceOf(account.id))
     }
 
     @Test
