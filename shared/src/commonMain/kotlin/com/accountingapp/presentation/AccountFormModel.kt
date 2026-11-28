@@ -134,5 +134,9 @@ class AccountFormModel(private val accounts: AccountService) {
             DomainError.DuplicateName -> AccountSaveOutcome.NameError("此帳戶名稱已存在。")
             else -> AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
         }
+    } catch (e: Exception) {
+        // A write that fails (not a rule of the domain): the form stays as typed, nothing is stored, a second tap retries.
+        rethrowCancellation(e)
+        AccountSaveOutcome.Failed("儲存失敗，請重新操作。")
     }
 }
