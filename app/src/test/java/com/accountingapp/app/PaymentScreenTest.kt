@@ -64,7 +64,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -110,7 +109,11 @@ private class FlakyPaymentCards(private val inner: CardRepository = InMemoryCard
 private class FlakyPaymentAccounts(private val inner: InMemoryAccountRepository = InMemoryAccountRepository()) : AccountRepository by inner {
     var failReads = false
 
+    /** How many times the list was read (a failed read counts too). */
+    var reads = 0
+
     override fun getAll(): List<Account> {
+        reads++
         if (failReads) throw IllegalStateException("read failed")
         return inner.getAll()
     }
@@ -174,6 +177,11 @@ class PaymentScreenTest {
             gate?.await()
             return block()
         }
+    }
+
+    /** Throws from `run` itself while [fail] is true: the database cannot be used (an error that no store of the model catches). */
+    private class ThrowingRunner(var fail: Boolean = false) : InlineRunner() {
+        override suspend fun <T> run(block: () -> T): T = if (fail) throw IllegalStateException("database closed") else block()
     }
 
     private class Harness(
@@ -428,9 +436,139 @@ class PaymentScreenTest {
         world.accountStore.failReads = false
         harness.actions.retry()
         val shown = harness.view
+        val readsBefore = world.accountStore.reads
         harness.actions.retry()
 
         assertEquals(shown, harness.view)
+        assertEquals(readsBefore, world.accountStore.reads, "a retry when no read failed starts no read")
+    }
+
+    @Test
+    fun aSecondTapOnRetryWhileTheFirstReadRunsStartsNoSecondRead() {
+        world.accountStore.failReads = true
+        val gated = GatedRunner()
+        val harness = harness(runner = gated)
+        world.accountStore.failReads = false
+        val readsBefore = world.accountStore.reads
+        gated.gate = CompletableDeferred()
+
+        harness.actions.retry()
+        harness.actions.retry()
+        gated.gate!!.complete(Unit)
+
+        assertEquals(readsBefore + 1, world.accountStore.reads, "the two taps read the options once")
+        assertNull(harness.view.optionsError)
+    }
+
+    // --- a leave of the form happens once, and at any time (the left guard and the missing model) ---
+
+    @Test
+    fun theFormEndsOnceHoweverManyTimesTheUserLeavesIt() {
+        val harness = harness()
+
+        harness.actions.cancel()
+        harness.actions.cancel()
+
+        assertEquals(1, harness.leaves.size)
+    }
+
+    @Test
+    fun aTapOnCancelAfterASavedAddLeavesNoSecondTime() {
+        val harness = harness()
+        harness.actions.save()
+        assertEquals(1, harness.leaves.size)
+
+        harness.actions.cancel()
+
+        assertEquals(1, harness.leaves.size)
+        assertEquals("新增成功，繳款已儲存。", harness.leaves.single().message)
+    }
+
+    @Test
+    fun aTapOnCancelBeforeTheModelExistsLeavesAtOnceWithNoMessageAndNoReload() {
+        val harness = harness(PaymentFormEntry.Add(world.card.id), enter = false)
+
+        harness.actions.cancel()
+
+        assertEquals(listOf(PaymentFormLeave(null, false, PaymentFormOrigin.CardPage, reload = false)), harness.leaves)
+    }
+
+    @Test
+    fun aTapOnCancelOfAnEditFromTheMonthListBeforeTheModelExistsLeavesForTheMonthList() {
+        val origin = PaymentFormOrigin.MonthList(YearMonth(2026, 10))
+        val harness = harness(PaymentFormEntry.Edit("p-1"), origin = origin, enter = false)
+
+        harness.actions.cancel()
+
+        assertEquals(listOf(PaymentFormLeave(null, false, origin, reload = false)), harness.leaves)
+    }
+
+    // --- an error that the runner itself throws (the database cannot be used): the screen ends the wait and the user can try again ---
+
+    @Test
+    fun aSaveWhoseRunnerThrowsStaysOnTheFormWithTheMessageAndNoMaskAndASecondTapSaves() {
+        val throwing = ThrowingRunner()
+        val harness = harness(runner = throwing)
+        throwing.fail = true
+
+        harness.actions.save()
+
+        assertEquals(listOf("儲存失敗，請重新操作。" to true), harness.messages)
+        assertFalse(harness.view.saving, "the mask is gone")
+        assertTrue(harness.leaves.isEmpty())
+        assertTrue(world.storedPayments().isEmpty())
+        throwing.fail = false
+        harness.actions.save()
+        assertEquals(1, world.storedPayments().size)
+        assertEquals(1, harness.leaves.size)
+    }
+
+    @Test
+    fun aDeleteWhoseRunnerThrowsKeepsTheDialogOpenWithTheMessageAndASecondTapDeletes() {
+        val throwing = ThrowingRunner()
+        val harness = editHarness(runner = throwing)
+        harness.actions.delete()
+        throwing.fail = true
+
+        harness.actions.confirmDelete()
+
+        assertEquals(listOf("刪除失敗，請重新操作。" to true), harness.messages)
+        assertNotNull(harness.view.deleteDialog, "the dialog stays open")
+        assertFalse(harness.view.deleteDialog!!.deleting, "and its buttons work again")
+        assertTrue(harness.leaves.isEmpty())
+        assertEquals(1, world.storedPayments().size)
+        throwing.fail = false
+        harness.actions.confirmDelete()
+        assertTrue(world.storedPayments().isEmpty())
+        assertEquals(1, harness.leaves.size)
+    }
+
+    @Test
+    fun aRetryWhoseRunnerThrowsShowsTheErrorBoxAgainAndTheNextRetryReadsTheOptions() {
+        world.accountStore.failReads = true
+        val throwing = ThrowingRunner()
+        val harness = harness(runner = throwing)
+        throwing.fail = true
+
+        harness.actions.retry()
+
+        assertEquals("查詢失敗，請重新操作。", harness.view.optionsError)
+        assertEquals(PickTrailing.Arrow, paymentPickTrailing(harness.view), "the ring of the account field is gone")
+        assertTrue(harness.messages.isEmpty(), "the error box tells it; no second message")
+        throwing.fail = false
+        world.accountStore.failReads = false
+        harness.actions.retry()
+        assertNull(harness.view.optionsError)
+        assertTrue(harness.view.canSave)
+    }
+
+    @Test
+    fun anEntryWhoseRunnerThrowsAfterTheModelExistsShowsTheQueryFailureAndKeepsTheForm() {
+        val harness = harness(runner = ThrowingRunner(fail = true))
+
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), harness.messages)
+        assertTrue(harness.leaves.isEmpty(), "the form stays: the model exists")
+        assertNotNull(harness.screen.view)
     }
 
     // --- validation messages under the fields (frames 202:866, 202:913, 202:960) ---
@@ -1057,7 +1195,8 @@ class PaymentFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = audit()
 
-        assertTrue(page.controlsOf("信用卡").isEmpty(), "the card field is no control")
+        // The label of a control is all its texts joined by a space, so the card field would be `信用卡 卡A`: test the start of the label.
+        assertTrue(page.controls.none { it.label.startsWith("信用卡") }, "the card field is no control")
         assertTrue(page.textsOf("信用卡").isNotEmpty())
     }
 
@@ -1463,6 +1602,40 @@ class PaymentFormContentTest {
     }
 
     @Test
+    fun theButtonBackToEditOfTheMinimumBalanceDialogClosesItAndSavesNothing() {
+        world = PaymentWorld(esunBalance = 4_300, esunMinimum = 1_000)
+        show()
+        compose.runOnUiThread { actions.save() }
+        compose.waitForIdle()
+        assertEquals(1, count("餘額低於存款下限"))
+
+        button("返回修改").performClick()
+        compose.waitForIdle()
+
+        assertEquals(0, count("餘額低於存款下限"))
+        assertTrue(leaves.isEmpty())
+        assertTrue(world.storedPayments().isEmpty())
+        assertEquals(1, count("金額 *"), "the form stays")
+    }
+
+    @Test
+    fun theButtonCancelOfTheDeleteDialogClosesItAndKeepsThePayment() {
+        val payment = world.payment()
+        show(PaymentFormEntry.Edit(payment.id))
+        compose.runOnUiThread { actions.delete() }
+        compose.waitForIdle()
+        assertNotNull(screen.view!!.deleteDialog)
+
+        button("取消").performClick()
+        compose.waitForIdle()
+
+        assertNull(screen.view!!.deleteDialog)
+        assertEquals(0, count("是否確認刪除此筆繳款？刪除後無法復原，扣款帳戶的餘額與信用卡的未繳金額將重新計算。"))
+        assertEquals(1, world.storedPayments().size)
+        assertTrue(leaves.isEmpty())
+    }
+
+    @Test
     fun theButtonCancelOfTheDiscardDialogKeepsTheFormAndTheButtonConfirmLeaves() {
         show()
         actions.setNote("改")
@@ -1547,39 +1720,60 @@ class PaymentFormContentTest {
  * line height in `sp`, `TextUnit`, or font family (the stack rule "no screen holds a literal colour, font size, or font family").
  */
 class PaymentFormThemeOnlyTest {
-    private val main: File = listOf(File("src/main/java/com/accountingapp/app"), File("app/src/main/java/com/accountingapp/app")).first { it.isDirectory }
-
     private val files = listOf("PaymentScreens.kt", "theme/PaymentFormStyle.kt")
 
-    private val literals = mapOf(
-        "a colour from hex" to Regex("""Color\(\s*0x"""),
-        "a colour from a number or a named channel" to Regex("""Color\(\s*(\d|\.\d|red\s*=|green\s*=|blue\s*=|alpha\s*=)"""),
-        "a named colour that is not Transparent or Unspecified" to Regex("""\bColor\.(?!Transparent\b|Unspecified\b)\w+"""),
-        "a font size" to Regex("""fontSize"""),
-        "a number in sp or em" to Regex("""[\d)]\w*\s*\.(sp|em)\b"""),
-        "a text unit" to Regex("""TextUnit"""),
-        "a font family" to Regex("""[fF]ontFamily"""),
-    )
+    private val literals = ThemeOnlyScan.literals
 
     @Test
     fun theFilesOfThePaymentFormHoldNoLiteralColourFontSizeLineHeightOrFontFamily() {
-        val found = files.flatMap { path ->
-            val file = File(main, path)
-            check(file.isFile) { "missing file $path" }
-            file.readLines().withIndex()
-                .map { (index, line) -> index + 1 to line.trim() }
-                .filterNot { (_, line) -> line.startsWith("//") || line.startsWith("*") || line.startsWith("/*") }
-                .flatMap { (number, line) -> literals.filterValues { it.containsMatchIn(line) }.keys.map { "$path:$number ($it) $line" } }
-        }
+        val found = ThemeOnlyScan.literalsFoundIn(files)
 
         assertEquals(emptyList(), found, "literal colour, font size, or font family in the payment form:\n${found.joinToString("\n")}")
     }
 
+    /** Each search term finds a line of its own, so a term that is deleted or broken fails here, not silently in the scan above. */
     @Test
-    fun theSearchTermsFindALiteralColourAndLetTheThemeReferencesOfTheFormPass() {
-        assertTrue(literals.values.any { it.containsMatchIn("val a = Color(0xFF123456)") })
-        assertTrue(literals.values.any { it.containsMatchIn("style.copy(fontSize = 12.sp)") })
-        assertFalse(literals.values.any { it.containsMatchIn("BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)") })
-        assertFalse(literals.values.any { it.containsMatchIn("color = MaterialTheme.colorScheme.error") })
+    fun eachSearchTermFindsALiteralOfItsOwn() {
+        val ownLines = mapOf(
+            "a colour from hex" to "val a = Color(0xFF123456)",
+            "a colour from a number or a named channel" to "val a = Color(red = 1f, green = 0f, blue = 0f)",
+            "a named colour that is not Transparent or Unspecified" to "val a = Color.Red",
+            "a font size" to "val a = TextStyle(fontSize = size)",
+            "a number in sp or em" to "style.copy(lineHeight = 1.5.em)",
+            "a text unit" to "style.copy(lineHeight = TextUnit.Unspecified)",
+            "a font family" to "val a = FontFamily.Serif",
+        )
+
+        assertEquals(literals.keys, ownLines.keys, "a line for each term")
+        val broken = ownLines.filter { (term, line) -> !literals.getValue(term).containsMatchIn(line) }.keys
+        assertEquals(emptySet(), broken, "terms that do not find their own line")
+    }
+
+    @Test
+    fun theSearchTermsFindALiteralInEachOfItsFormsAndLetThemeReferencesPass() {
+        val literalLines = listOf(
+            "val a = Color(0xFF123456)",
+            "val a = Color(255)",
+            "val a = Color(red = 1f, green = 0f, blue = 0f)",
+            "val a = Color.Red",
+            "val a = TextStyle(fontSize = 12.sp)",
+            "style.copy(lineHeight = 48.sp)",
+            "style.copy(lineHeight = 1.5.em)",
+            "style.copy(lineHeight = (48).sp)",
+            "style.copy(lineHeight = TextUnit.Unspecified)",
+            "val a = FontFamily.Serif",
+        )
+        val themeLines = listOf(
+            "BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER)",
+            "color = MaterialTheme.colorScheme.error",
+            "color = Color.Unspecified",
+            "val shape = RoundedCornerShape(16.dp)",
+        )
+
+        val missed = literalLines.filter { line -> literals.values.none { it.containsMatchIn(line) } }
+        val wrong = themeLines.filter { line -> literals.values.any { it.containsMatchIn(line) } }
+
+        assertEquals(emptyList(), missed, "literal lines that no term finds")
+        assertEquals(emptyList(), wrong, "theme lines that a term reports")
     }
 }
