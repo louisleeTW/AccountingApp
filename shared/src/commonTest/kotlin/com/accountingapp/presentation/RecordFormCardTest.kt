@@ -296,11 +296,27 @@ class RecordFormCardTest {
 
         assertEquals(listOf("帳戶扣款", "卡A", "卡B"), f.paymentLabels(m))
         assertEquals(card.id, m.view().paymentMethodId)
+        assertEquals("卡A", m.view().paymentMethodName)
 
         m.selectPaymentMethod(RecordFormModel.ACCOUNT_DEBIT_ID)
 
         assertTrue(f.paymentLabels(m).none { it == "卡A" })
         assertNull(m.view().form.cardId)
+    }
+
+    @Test
+    fun onEditTheOnlyCardOfTheAccountStillShowsThePaymentMethodWhenTheRecordCardIsArchived() {
+        val checking = f.current()
+        val card = f.card(checking, "卡A")
+        val record = f.add(TransactionDraft(TransactionType.EXPENSE, f.today, 100, checking.id, categoryId = f.food.id, cardId = card.id))
+        f.cardService.archive(card.id)
+
+        val view = f.opened(record.id).view()
+
+        assertTrue(view.showsPaymentMethod)
+        assertEquals(listOf("帳戶扣款", "卡A"), view.paymentMethodOptions.map { it.label })
+        assertEquals("卡A", view.paymentMethodName)
+        assertTrue(view.showsConsumptionCurrency)
     }
 
     @Test
@@ -314,6 +330,7 @@ class RecordFormCardTest {
         val m = f.opened(record.id)
 
         assertEquals(listOf("帳戶扣款", "卡A", "卡B"), f.paymentLabels(m))
+        assertEquals("卡A", m.view().paymentMethodName)
 
         m.selectPaymentMethod(active.id)
 
@@ -1262,9 +1279,12 @@ class RecordFormCardTest {
         toDebit.selectPaymentMethod(RecordFormModel.ACCOUNT_DEBIT_ID)
         assertIs<SaveOutcome.ConfirmMinimum>(f.save(toDebit))
 
+        // As a debit record the 2,500 would take the balance from 2,900 to 500, below the minimum 1,000; as a card record it does not.
         val toCard = f.opened(debitRecord.id)
+        toCard.setAmount("2500")
         toCard.selectPaymentMethod(card.id)
         assertEquals(SaveOutcome.Saved("儲存成功，紀錄已更新。"), f.save(toCard))
+        assertNull(toCard.view().minimumDialog)
     }
 
     @Test

@@ -154,6 +154,16 @@ class RecordFormOptionsStage4Test {
     }
 
     @Test
+    fun anOldCategoryOfTheLaterFixedNameStillComesAfterTheEarlierFixedCategory() {
+        // 對帳調整 was saved before 手續費 exists, so its creation order is lower; the fixed order still puts 手續費 first.
+        f.categoryRepo.save(Category("category-old-adj", CategoryType.EXPENSE, "對帳調整", createdOrder = 3))
+        f.categories.ensureFixedCategories()
+        val m = f.opened()
+
+        assertEquals(listOf("手續費", "對帳調整", "餐飲"), m.view().categoryOptions.map { it.label })
+    }
+
+    @Test
     fun theStageOneLogicListsTheFixedCategoriesFirstToo() {
         f.categories.add(CategoryType.EXPENSE, "交通")
         f.categories.ensureFixedCategories()
