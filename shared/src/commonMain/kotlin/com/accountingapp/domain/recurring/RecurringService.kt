@@ -2,6 +2,7 @@ package com.accountingapp.domain.recurring
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.card.CardRepository
@@ -304,8 +305,15 @@ class RecurringService(
     }
 
     /** 入帳金額 of a card expense in a foreign currency: the amount x the rate, rounded half up. Null for every other record, and without a rate. */
-    private fun creditedOf(cardId: String?, currency: Currency, amount: Long, rate: ExchangeRate?): Long? =
-        if (cardId != null && currency.isForeign && rate != null) TwdConversion.toTwd(amount, currency, rate) else null
+    private fun creditedOf(cardId: String?, currency: Currency, amount: Long, rate: ExchangeRate?): Long? {
+        if (cardId == null || !currency.isForeign || rate == null) return null
+        // An amount or a rate that makes the product overflow gives no value here, so that the record check reports the amount or the rate first.
+        return try {
+            TwdConversion.toTwd(amount, currency, rate)
+        } catch (e: DomainException) {
+            null
+        }
+    }
 
     companion object {
         const val MIN_INTERVAL_DAYS = 2

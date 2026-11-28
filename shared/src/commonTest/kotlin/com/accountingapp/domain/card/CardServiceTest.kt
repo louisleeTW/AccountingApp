@@ -4,6 +4,7 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.errorOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -563,6 +564,31 @@ class CardServiceTest {
         world.archiveAccount(reward)
 
         assertFalse(cards.unarchive(card.id).archived)
+    }
+
+    @Test
+    fun aFailingBeforeUnarchiveHookLeavesTheCardArchivedAndSavesNothing() {
+        val hooked = CardService(world.cardRepository, world.accountRepository, beforeUnarchive = { error("skip failed") })
+        val card = cards.create(draft())
+        cards.archive(card.id)
+
+        assertFailsWith<IllegalStateException> { hooked.unarchive(card.id) }
+
+        assertTrue(cards.get(card.id)!!.archived)
+    }
+
+    @Test
+    fun theBeforeUnarchiveHookRunsOnlyAfterTheChecksPassAndGetsTheCardId() {
+        val calls = mutableListOf<String>()
+        val hooked = CardService(world.cardRepository, world.accountRepository, beforeUnarchive = { calls += it })
+        val card = cards.create(draft())
+
+        assertEquals(DomainError.CardNotArchived, errorOf { hooked.unarchive(card.id) })
+        assertEquals(DomainError.CardNotFound, errorOf { hooked.unarchive("card-404") })
+        assertEquals(emptyList(), calls)
+        hooked.archive(card.id)
+        hooked.unarchive(card.id)
+        assertEquals(listOf(card.id), calls)
     }
 
     // ---- list ----

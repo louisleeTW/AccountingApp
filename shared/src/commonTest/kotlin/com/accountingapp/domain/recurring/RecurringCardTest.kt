@@ -3,63 +3,32 @@ package com.accountingapp.domain.recurring
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.account.Account
-import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
-import com.accountingapp.domain.account.InMemoryAccountRepository
-import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardPaymentService
-import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.card.CardUnpaidService
-import com.accountingapp.domain.card.InMemoryCardPaymentRepository
-import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
-import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
-import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.errorOf
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
-import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsRecord
 import com.accountingapp.domain.points.PointsService
-import com.accountingapp.domain.store.InMemoryStoreRepository
-import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
-import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The services of the recurring feature on in-memory storage, with cards: the record service posts the rewards, the card service
- * restores a card through the recurring service (as `AccountingServices` wires it), and "today" can be set.
+ * The recurring fixture with cards: the record service posts the rewards, the card service restores a card through the
+ * recurring service (as `AccountingServices` wires it), and "today" can be set.
  */
-internal class CardRuleWorld {
-    var today = CalendarDate(2027, 2, 20)
-
-    val accountRepo = InMemoryAccountRepository()
-    val categoryRepo = InMemoryCategoryRepository()
-    val cardRepo = InMemoryCardRepository()
-    val pointsRepo = InMemoryPointsRecordRepository()
-    val paymentRepo = InMemoryCardPaymentRepository()
-    val transactionRepo = FlakyTransactionRepository(InMemoryTransactionRepository())
-    val ruleRepo = InMemoryRecurringRuleRepository(transactionRepo)
-    val transactions = TransactionService(
-        transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = InMemoryStoreRepository(), cards = cardRepo,
-        payments = paymentRepo, pointsRecords = pointsRepo,
-    )
-    val recurring = RecurringService(ruleRepo, transactions, accountRepo, categoryRepo, cards = cardRepo)
-    val accounts = AccountService(accountRepo, pointsRepo, cardRepo, beforeUnarchive = { recurring.onAccountRestored(it, today) })
-    val cards = CardService(cardRepo, accountRepo, beforeUnarchive = { recurring.onCardRestored(it, today) })
-    val categories = CategoryService(categoryRepo, beforeEnable = { recurring.onCategoryEnabled(it, today) })
-    val balances = BalanceService(accountRepo, transactionRepo, pointsRepo, paymentRepo)
+internal class CardRuleWorld : RecurringFixture(clock = { 5_000L }) {
     val points = PointsService(pointsRepo, accountRepo, clock = { 5_000L })
     val unpaid = CardUnpaidService(cardRepo, transactionRepo, paymentRepo)
     val payments = CardPaymentService(paymentRepo, cardRepo, accountRepo, clock = { 5_000L }, records = transactionRepo)
@@ -68,12 +37,9 @@ internal class CardRuleWorld {
         categories.ensureFixedCategories()
     }
 
-    val bank: Account = accounts.create("活存", AccountType.CURRENT, 10_000)
     val otherBank: Account = accounts.create("另一個活存", AccountType.CURRENT, 5_000)
     val rewardBank: Account = accounts.create("回饋活存", AccountType.CURRENT, 0)
     val pointsAccount: Account = accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
-    val food: Category = categories.add(CategoryType.EXPENSE, "餐飲")
-    val salary: Category = categories.add(CategoryType.INCOME, "薪資")
 
     val cardRewardCategory: Category
         get() = categoryRepo.getAll().first { it.fixed && it.type == CategoryType.INCOME && it.name == "信用卡回饋" }
@@ -104,9 +70,6 @@ internal class CardRuleWorld {
         TransactionType.EXPENSE, amount, account.id, null, food.id, period, start, note,
         rate = rate?.let(ExchangeRate::parse), cardId = card.id, consumptionCurrency = currency,
     )
-
-    fun records(): List<Transaction> =
-        transactionRepo.getAll().sortedWith(compareBy<Transaction> { it.date }.thenBy { it.createdOrder })
 
     /** The card expenses that rules generated (not the posted rewards). */
     fun cardRecords(): List<Transaction> = records().filter { it.cardId != null }
@@ -623,6 +586,38 @@ class RecurringCardTest {
     }
 
     @Test
+    fun anAmountOrARateThatMakesTheCreditedProductOverflowIsRefusedWithTheAmountOrRateErrorNotWithTheConversionError() {
+        val card = w.card(rate = null, reward = null)
+        val maxRate = ExchangeRate.ofMicros(9_999_999_999L)
+        val overflowingRate = ExchangeRate.ofMicros(Long.MAX_VALUE)
+
+        assertEquals(
+            DomainError.AmountOutOfRange,
+            errorOf { w.recurring.create(w.cardRule(card, start = date(2027, 3, 1), amount = 9_000_000_000_000_000_000L).copy(rate = maxRate), w.today) },
+        )
+        assertEquals(
+            DomainError.ExchangeRateTooLarge,
+            errorOf { w.recurring.create(w.cardRule(card, start = date(2027, 3, 1), amount = 99_999_999_999L).copy(rate = overflowingRate), w.today) },
+        )
+    }
+
+    @Test
+    fun anEditThatMakesTheCreditedProductOverflowIsRefusedWithTheAmountOrRateErrorAndKeepsTheRule() {
+        val card = w.card(rate = null, reward = null)
+        val rule = w.recurring.create(w.cardRule(card, start = date(2027, 3, 1)), w.today).rule
+
+        assertEquals(
+            DomainError.AmountOutOfRange,
+            errorOf { w.recurring.update(rule.id, w.cardRule(card, start = date(2027, 3, 1), amount = 9_000_000_000_000_000_000L).copy(rate = ExchangeRate.ofMicros(9_999_999_999L)), w.today) },
+        )
+        assertEquals(
+            DomainError.ExchangeRateTooLarge,
+            errorOf { w.recurring.update(rule.id, w.cardRule(card, start = date(2027, 3, 1), amount = 99_999_999_999L).copy(rate = ExchangeRate.ofMicros(Long.MAX_VALUE)), w.today) },
+        )
+        assertEquals(rule, w.recurring.get(rule.id))
+    }
+
+    @Test
     fun theCheckOfTheAmountComesBeforeTheCheckOfTheCardAndTheCheckOfTheCardComesBeforeTheCheckOfTheStartDate() {
         val card = w.card()
         w.cards.archive(card.id)
@@ -747,6 +742,5 @@ class RecurringCardTest {
         assertNull(record.cardId)
         assertEquals(Currency.TWD, record.consumptionCurrency)
         assertEquals(0L, record.reward)
-        assertNotNull(record)
     }
 }

@@ -42,7 +42,7 @@ class RecurringCardStorageTest {
 
     private fun reopen() = AccountingServices(reopenDatabase(), today = { today })
 
-    /** A new file with the services, a bank account, a reward account, a card of 1 % on the bank, and the category 餐飲. */
+    /** A new file with the services, a bank account, a reward account, a card of 1 % on the bank, and the category 訂閱. */
     private class Opened(
         val driver: SqlDriver,
         val services: AccountingServices,
@@ -64,6 +64,31 @@ class RecurringCardStorageTest {
         )
         val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
         return Opened(driver, services, bank.id, reward.id, card.id, food.id)
+    }
+
+    /** A new file with a bank account, a points account, a card of 2 % that rewards the points account, and the category 訂閱; and a USD 32.5 rule of that card. */
+    private class OpenedPoints(
+        val driver: SqlDriver,
+        val services: AccountingServices,
+        val pointsId: String,
+        val cardId: String,
+        val rule: RecurringRuleDraft,
+    )
+
+    private fun openNewWithPointsCard(): OpenedPoints {
+        val driver = databaseFile.openDriver()
+        AccountingDatabase.Schema.create(driver)
+        val services = AccountingServices(AccountingDatabase(driver), today = { today })
+        services.prepareOnFirstOpen()
+        val bank = services.accounts.create("活存", AccountType.CURRENT, 10_000)
+        val points = services.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        val card = services.cards.create(CardDraft("哩程卡", bank.id, rewardRate = RewardRate.parse("2"), rewardAccountId = points.id))
+        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
+        val rule = RecurringRuleDraft(
+            TransactionType.EXPENSE, 1_000, bank.id, null, food.id, RecurringPeriod.MONTHLY, today,
+            rate = ExchangeRate.parse("32.5"), cardId = card.id, consumptionCurrency = Currency.USD,
+        )
+        return OpenedPoints(driver, services, points.id, card.id, rule)
     }
 
     private fun Opened.cardRule(
@@ -200,25 +225,14 @@ class RecurringCardStorageTest {
 
     @Test
     fun aPointsRewardOfAGeneratedCardExpenseIsStoredAsAPointsRecordOfThePointsAccount() {
-        val driver = databaseFile.openDriver()
-        AccountingDatabase.Schema.create(driver)
-        val services = AccountingServices(AccountingDatabase(driver), today = { today })
-        services.prepareOnFirstOpen()
-        val bank = services.accounts.create("活存", AccountType.CURRENT, 10_000)
-        val points = services.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
-        val card = services.cards.create(CardDraft("哩程卡", bank.id, rewardRate = RewardRate.parse("2"), rewardAccountId = points.id))
-        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
-        val rule = RecurringRuleDraft(
-            TransactionType.EXPENSE, 1_000, bank.id, null, food.id, RecurringPeriod.MONTHLY, today,
-            rate = ExchangeRate.parse("32.5"), cardId = card.id, consumptionCurrency = Currency.USD,
-        )
+        val opened = openNewWithPointsCard()
 
-        services.recurring.create(rule, today)
-        driver.close()
+        opened.services.recurring.create(opened.rule, today)
+        opened.driver.close()
 
         val reopened = reopen()
-        assertEquals(7L, reopened.points.balanceOf(points.id))
-        val record = reopened.transactions.listOfCard(card.id).single()
+        assertEquals(7L, reopened.points.balanceOf(opened.pointsId))
+        val record = reopened.transactions.listOfCard(opened.cardId).single()
         assertEquals(7L, record.reward)
     }
 
@@ -286,25 +300,14 @@ class RecurringCardStorageTest {
 
     @Test
     fun aRunWhosePointsRewardCannotBeWrittenSavesNoCardExpense() {
-        val driver = databaseFile.openDriver()
-        AccountingDatabase.Schema.create(driver)
-        val services = AccountingServices(AccountingDatabase(driver), today = { today })
-        services.prepareOnFirstOpen()
-        val bank = services.accounts.create("活存", AccountType.CURRENT, 10_000)
-        val points = services.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
-        val card = services.cards.create(CardDraft("哩程卡", bank.id, rewardRate = RewardRate.parse("2"), rewardAccountId = points.id))
-        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
-        driver.refuseRewardInserts("points_record")
-        val draft = RecurringRuleDraft(
-            TransactionType.EXPENSE, 1_000, bank.id, null, food.id, RecurringPeriod.MONTHLY, today,
-            rate = ExchangeRate.parse("32.5"), cardId = card.id, consumptionCurrency = Currency.USD,
-        )
+        val opened = openNewWithPointsCard()
+        opened.driver.refuseRewardInserts("points_record")
 
-        assertFailsWith<Exception> { services.recurring.create(draft, today) }
+        assertFailsWith<Exception> { opened.services.recurring.create(opened.rule, today) }
 
-        assertEquals(emptyList(), services.recurring.list())
-        assertEquals(0L, rowCount(driver, "record"))
-        assertEquals(0L, rowCount(driver, "points_record"))
+        assertEquals(emptyList(), opened.services.recurring.list())
+        assertEquals(0L, rowCount(opened.driver, "record"))
+        assertEquals(0L, rowCount(opened.driver, "points_record"))
     }
 
     // ---- the upgrade of an installed database ----

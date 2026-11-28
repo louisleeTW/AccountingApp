@@ -418,6 +418,21 @@ class RecurringFormCardTest {
     }
 
     @Test
+    fun aCreditedAmountOfExactly999999999IsValidAndOneOf1000000000ShowsADashAndCannotBeSaved() {
+        val card = w.card("玉山")
+        val m = cardForm(card, Currency.USD, amount = "999999999.49", rate = "1")
+
+        assertEquals("NT$ 999,999,999", m.view().creditedText)
+        assertFalse(m.check.valueOutOfRange)
+        assertTrue(m.canSave)
+
+        m.setAmount("999999999.50")
+        assertEquals("-", m.view().creditedText)
+        assertTrue(m.check.valueOutOfRange)
+        assertFalse(m.canSave)
+    }
+
+    @Test
     fun aCurrencyChangeToAnotherCurrencyClearsTheRateAndKeepsTheAmount() {
         val card = w.card("玉山")
         val m = cardForm(card, Currency.USD, amount = "30", rate = "32.5")
@@ -626,6 +641,55 @@ class RecurringFormCardTest {
         failing.broken = false
         m.finishOptionsRead(m.readOptions())
         assertNull(m.view().optionsError)
+    }
+
+    @Test
+    fun whileTheOptionsLoadAChangeOfThePaymentMethodOrTheConsumptionCurrencyChangesNothing() {
+        val card = w.card("玉山")
+        val other = w.card("國泰")
+        val rule = w.recurring.create(w.cardRule(card, start = start, amount = 3_000, rate = "32.5"), w.today).rule
+        val m = model(rule.id)
+        m.open()
+        assertNull(m.finishRuleRead(m.readRule()))
+        val before = m.state.form
+
+        m.selectPaymentMethod(RecordFormModel.ACCOUNT_DEBIT_ID)
+        m.selectPaymentMethod(other.id)
+        m.selectConsumptionCurrency(Currency.JPY)
+
+        assertTrue(m.view().optionsLoading)
+        assertEquals(before, m.state.form)
+        assertEquals(card.id, m.state.form.cardId)
+        assertEquals(Currency.USD, m.state.form.consumptionCurrency)
+        assertEquals("32.50", m.state.form.rateText)
+    }
+
+    @Test
+    fun afterAFailedReadOfTheOptionsAChangeOfThePaymentMethodOrTheConsumptionCurrencyChangesNothingUntilTheRetryReadsThem() {
+        val card = w.card("玉山")
+        val rule = w.recurring.create(w.cardRule(card, start = start, amount = 3_000, rate = "32.5"), w.today).rule
+        val failing = object : CardRepository {
+            var broken = true
+            override fun get(id: String): Card? = w.cardRepo.get(id)
+            override fun getAll(): List<Card> = if (broken) throw IllegalStateException("read failed") else w.cardRepo.getAll()
+            override fun save(card: Card) = w.cardRepo.save(card)
+        }
+        val m = model(rule.id, cards = CardService(failing, w.accountRepo))
+        m.open()
+        assertNull(m.finishRuleRead(m.readRule()))
+        m.finishOptionsRead(m.readOptions())
+        assertEquals("查詢失敗，請重新操作。", m.view().optionsError)
+        val before = m.state.form
+
+        m.selectPaymentMethod(RecordFormModel.ACCOUNT_DEBIT_ID)
+        m.selectConsumptionCurrency(Currency.JPY)
+
+        assertEquals(before, m.state.form)
+        failing.broken = false
+        assertTrue(m.tapRetry())
+        m.finishOptionsRead(m.readOptions())
+        m.selectConsumptionCurrency(Currency.JPY)
+        assertEquals(Currency.JPY, m.state.form.consumptionCurrency)
     }
 
     // ---- the edit form of a rule with a card ----

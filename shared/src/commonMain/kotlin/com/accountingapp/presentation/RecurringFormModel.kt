@@ -333,6 +333,7 @@ class RecurringFormModel(
     fun view(): RecurringFormView {
         val transfer = state.form.type == TransactionType.TRANSFER
         val currencies = currencies
+        val fieldsOn = optionsReady && !state.saving && !state.fetchingRate
         return RecurringFormView(
             state = state,
             optionsError = optionsError,
@@ -375,12 +376,12 @@ class RecurringFormModel(
             paymentMethodOptions = paymentMethodOptions,
             paymentMethodId = state.form.cardId ?: RecordFormModel.ACCOUNT_DEBIT_ID,
             paymentMethodName = paymentMethodName,
-            paymentMethodEnabled = optionsReady && !state.saving && !state.fetchingRate,
+            paymentMethodEnabled = fieldsOn,
             paymentMethodHint = RecurringFormTexts.CARD_ARCHIVED_HINT.takeIf { isCardArchived(state.form.cardId) },
             showsConsumptionCurrency = currencies.cardPayment,
             consumptionCurrencyOptions = if (currencies.cardPayment) CONSUMPTION_CURRENCY_OPTIONS else emptyList(),
             consumptionCurrency = state.form.consumptionCurrency,
-            consumptionCurrencyEnabled = optionsReady && !state.saving && !state.fetchingRate,
+            consumptionCurrencyEnabled = fieldsOn,
             amountUnitHint = RecurringFormTexts.amountUnitHint(state.form.consumptionCurrency).takeIf { currencies.cardPayment },
             showsCredited = currencies.creditedField,
             creditedText = creditedText(state.form),
@@ -678,17 +679,17 @@ class RecurringFormModel(
     /**
      * 變更付款方式: [id] is [RecordFormModel.ACCOUNT_DEBIT_ID] or the id of an offered card; any other id changes nothing. A card gives
      * 消費幣別 新台幣 and an empty rate; 帳戶扣款 hides 消費幣別 and goes back to 新台幣 with no rate; another card keeps the currency and the rate.
-     * The field takes no input while 取得匯率 runs.
+     * The field takes no input while 取得匯率 runs, or while the options are not read.
      */
     fun selectPaymentMethod(id: String) {
-        if (fieldsLocked) return
-        val cardId = if (id == RecordFormModel.ACCOUNT_DEBIT_ID) null else paymentCards.firstOrNull { it.id == id }?.id ?: return
+        if (fieldsLocked || !optionsReady) return
+        val cardId = if (id == RecordFormModel.ACCOUNT_DEBIT_ID) null else (paymentCards.firstOrNull { it.id == id } ?: return).id
         change { it.withRecordForm(RecordFormRules.selectPaymentMethod(it.asRecordForm(), cardId, currencyOf)) }
     }
 
     /** 變更消費幣別: another currency clears the rate; the amount stays (the new currency checks it again). The same currency changes nothing. */
     fun selectConsumptionCurrency(currency: Currency) {
-        if (fieldsLocked) return
+        if (fieldsLocked || !optionsReady) return
         change { it.withRecordForm(RecordFormRules.selectConsumptionCurrency(it.asRecordForm(), currency, currencyOf)) }
     }
 
@@ -790,12 +791,21 @@ class RecurringFormModel(
      * document; the rule cannot be saved then and 入帳金額 shows `-`.
      */
     private fun creditedOutOfRange(form: RecurringForm, currencyOf: CurrencyOf): Boolean {
-        val currencies = RecordFormRules.currenciesOf(form.asRecordForm(), currencyOf)
-        if (!currencies.creditedField) return false
-        val amount = RecordFormRules.amountCheck(form.asRecordForm(), currencies) as? AmountCheck.Valid ?: return false
-        val rate = checkRateText(form.rateText) as? RateCheck.Valid ?: return false
-        return creditedOf(amount.minor, currencies.consumptionCurrency, rate.rate) == null
+        val inputs = creditedInputs(form, currencyOf) ?: return false
+        return creditedOf(inputs.amount, inputs.currency, inputs.rate) == null
     }
+
+    /** The valid amount and the valid rate of a card rule in a foreign currency; null when the form has no 入帳金額 or one of them is not valid. */
+    private fun creditedInputs(form: RecurringForm, currencyOf: CurrencyOf): CreditedInputs? {
+        val record = form.asRecordForm()
+        val currencies = RecordFormRules.currenciesOf(record, currencyOf)
+        if (!currencies.creditedField) return null
+        val amount = RecordFormRules.amountCheck(record, currencies) as? AmountCheck.Valid ?: return null
+        val rate = checkRateText(form.rateText) as? RateCheck.Valid ?: return null
+        return CreditedInputs(amount.minor, currencies.consumptionCurrency, rate.rate)
+    }
+
+    private class CreditedInputs(val amount: Long, val currency: Currency, val rate: ExchangeRate)
 
     private fun creditedOf(amount: Long, currency: Currency, rate: ExchangeRate): Long? = try {
         TwdConversion.toTwd(amount, currency, rate).takeIf { it in 1..Amounts.MAX_INPUT }
@@ -805,12 +815,8 @@ class RecurringFormModel(
 
     /** The text of 入帳金額: `NT$ 965` = 金額 x 匯率 rounded half up, or `-` while the amount or the rate is empty or not valid. */
     private fun creditedText(form: RecurringForm): String {
-        val record = form.asRecordForm()
-        val currencies = RecordFormRules.currenciesOf(record, currencyOf)
-        if (!currencies.creditedField) return RecurringFormTexts.NO_VALUE
-        val amount = RecordFormRules.amountCheck(record, currencies) as? AmountCheck.Valid ?: return RecurringFormTexts.NO_VALUE
-        val rate = checkRateText(form.rateText) as? RateCheck.Valid ?: return RecurringFormTexts.NO_VALUE
-        val credited = creditedOf(amount.minor, currencies.consumptionCurrency, rate.rate) ?: return RecurringFormTexts.NO_VALUE
+        val inputs = creditedInputs(form, currencyOf) ?: return RecurringFormTexts.NO_VALUE
+        val credited = creditedOf(inputs.amount, inputs.currency, inputs.rate) ?: return RecurringFormTexts.NO_VALUE
         return MoneyFormat.format(credited, Currency.TWD)
     }
 
