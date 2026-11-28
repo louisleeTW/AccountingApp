@@ -17,6 +17,10 @@ enum class PageKind(val reloadsAfterCatchUp: Boolean) {
     RecordForm(false),
     RecurringForm(false),
     CardForm(false),
+    /** The add form of a payment (one button row at the bottom). */
+    PaymentForm(false),
+    /** The edit form of a payment (the button 刪除 above the button row). */
+    PaymentEditForm(false),
 }
 
 /**

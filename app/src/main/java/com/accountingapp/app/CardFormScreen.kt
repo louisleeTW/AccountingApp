@@ -492,7 +492,7 @@ private fun CardFormFields(view: CardFormView, actions: CardFormScreenActions, m
  * tap while [enabled] is false (frames 202:222, 202:320); [trailing] draws the loading ring or the arrow.
  */
 @Composable
-private fun CardPickField(
+internal fun CardPickField(
     label: String,
     placeholder: String,
     value: String,
@@ -545,7 +545,7 @@ private fun GroupedOptionSheet(title: String, rows: List<CardSheetRow>, onDismis
  * 202:283, and 重試 in the accent colour at the end as a text with 12 at each side (node 202:285, no button of 40).
  */
 @Composable
-private fun CardOptionsError(text: String, retryLabel: String, onRetry: () -> Unit) {
+internal fun CardOptionsError(text: String, retryLabel: String, onRetry: () -> Unit) {
     MessageBannerBox(
         text,
         PaddingValues(

@@ -39,6 +39,10 @@ sealed class PaymentFormOrigin {
     data class MonthList(val month: YearMonth) : PaymentFormOrigin()
 }
 
+/** The page that a form of [entry] returns to: an add always comes from the card page, an edit returns to the page that opened it ([origin]). */
+fun paymentFormReturnPage(entry: PaymentFormEntry, origin: PaymentFormOrigin): PaymentFormOrigin =
+    if (entry is PaymentFormEntry.Add) PaymentFormOrigin.CardPage else origin
+
 /** What the user typed and picked. A null account id is "not chosen". */
 data class PaymentForm(
     val amountText: String,
@@ -48,6 +52,9 @@ data class PaymentForm(
 ) {
     /** 金額 is shown with thousands separators (`3,500`) when it is a plain whole number; any other text shows as typed. */
     val amountShown: String get() = groupedWholeNumber(amountText)
+
+    /** The counter under the note: its length over the limit (`0 / 100`). */
+    val noteCounter: String get() = "${note.length} / ${CardPaymentService.MAX_NOTE_LENGTH}"
 
     /** The text of the amount as it is compared with the original: no spaces around it, no thousands separators. */
     internal val plainAmount: String get() = amountText.trim().replace(",", "")
@@ -139,6 +146,9 @@ object PaymentFormTexts {
     const val ACCOUNT_PLACEHOLDER = "請選擇扣款帳戶"
     const val NOTE_LABEL = "備註"
     const val NOTE_PLACEHOLDER = "選填備註"
+
+    /** The title of the bottom sheet of 扣款帳戶 (frame 202:808). */
+    const val ACCOUNT_SHEET_TITLE = "選擇扣款帳戶"
     const val CANCEL = "取消"
     const val SAVE = "儲存"
     const val DELETE = "刪除"
@@ -291,7 +301,7 @@ class PaymentFormModel(
     val title: String get() = titleFor(entry)
 
     /** The page that the form returns to: an add always comes from the card page. */
-    private val returnTo: PaymentFormOrigin get() = if (entry is PaymentFormEntry.Add) PaymentFormOrigin.CardPage else origin
+    private val returnTo: PaymentFormOrigin get() = paymentFormReturnPage(entry, origin)
 
     /** The immutable value that the screen draws. Take a new one after every change of the model. */
     fun view(): PaymentFormView = PaymentFormView(

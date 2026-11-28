@@ -672,7 +672,7 @@ private fun RecordOptionPicker(
 
 /** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
 @Composable
-private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
+internal fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
     val warning = MaterialTheme.extraColors.warning
     DialogFrame(
         title = dialog.title,
@@ -718,7 +718,7 @@ private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, 
 
 /** The delete dialog (size S). While deleting, the mask covers it and both buttons are off; a failure shows under the sentence. */
 @Composable
-private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
+internal fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val look = dialogButtonLook(dialog.deleting)
     DialogFrame(
         title = dialog.title,

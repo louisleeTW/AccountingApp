@@ -7,6 +7,6 @@ package com.accountingapp.presentation
  * of its own (a dialog handles the keyboard for itself) and keeps its layout.
  */
 fun PageKind.takesKeyboardInset(): Boolean = when (this) {
-    PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm, PageKind.CardForm -> true
+    PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm, PageKind.CardForm, PageKind.PaymentForm, PageKind.PaymentEditForm -> true
     PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget, PageKind.RecurringList, PageKind.PointsAccount, PageKind.CardPage -> false
 }
