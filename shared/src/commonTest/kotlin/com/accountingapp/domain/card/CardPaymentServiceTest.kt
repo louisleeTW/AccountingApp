@@ -56,6 +56,15 @@ class CardPaymentServiceTest {
     }
 
     @Test
+    fun paymentsOf1And999999999LeaveTheBalanceAtMinus999990000AndTheUnpaidAmountAtMinus1000000000() {
+        world.payments.add(cardA.id, draft(1))
+        world.payments.add(cardA.id, draft(999_999_999))
+
+        assertEquals(-999_990_000, world.balances.balanceOf(bank.id))
+        assertEquals(-1_000_000_000, world.unpaidOf(cardA))
+    }
+
+    @Test
     fun aPaymentCanBeLargerThanTheUnpaidAmount() {
         world.addCardExpense(cardA, bank, 100)
 

@@ -433,6 +433,19 @@ class CardRecordTest {
     }
 
     @Test
+    fun theUnpaidAmountOfACardIsNotCutAt999999999WhenTheRecordsOfTheCardAddUpToMore() {
+        world.transactions.add(world.cardExpense(cardA, bank, 1))
+        assertEquals(1, world.unpaidOf(cardA))
+
+        world.transactions.add(world.cardExpense(cardA, bank, 999_999_999))
+        assertEquals(1_000_000_000, world.unpaidOf(cardA))
+
+        world.transactions.add(world.cardExpense(cardA, bank, 999_999_999, currency = Currency.JPY, rate = "1", twdAmount = 999_999_999))
+        assertEquals(1_999_999_999, world.unpaidOf(cardA))
+        assertEquals(10_000, balanceOfBank())
+    }
+
+    @Test
     fun theAmountOfATwdCardRecordIsAtLeast1AndAtMost999999999() {
         assertEquals(DomainError.AmountOutOfRange, errorOf { world.transactions.add(world.cardExpense(cardA, bank, 0)) })
         assertEquals(DomainError.AmountOutOfRange, errorOf { world.transactions.add(world.cardExpense(cardA, bank, 1_000_000_000)) })
@@ -490,6 +503,28 @@ class CardRecordTest {
         world.archiveCard(cardA)
 
         assertEquals(DomainError.AccountRequired, errorOf { world.transactions.add(world.cardExpense(cardA, bank, 100).copy(accountId = null)) })
+    }
+
+    @Test
+    fun theAmountIsCheckedBeforeTheNote() {
+        val both = world.cardExpense(cardA, bank, 0).copy(note = "字".repeat(101))
+
+        assertEquals(DomainError.AmountOutOfRange, errorOf { world.transactions.add(both) })
+    }
+
+    @Test
+    fun theNoteIsCheckedBeforeTheAccount() {
+        val both = world.cardExpense(cardA, bank, 100).copy(note = "字".repeat(101), accountId = null)
+
+        assertEquals(DomainError.NoteTooLong, errorOf { world.transactions.add(both) })
+    }
+
+    @Test
+    fun theAmountIsCheckedBeforeTheNoteAndTheAccountWhenAllThreeAreWrong() {
+        val all = world.cardExpense(cardA, bank, 0).copy(note = "字".repeat(101), accountId = null)
+
+        assertEquals(DomainError.AmountOutOfRange, errorOf { world.transactions.add(all) })
+        assertEquals(0, world.transactionRepository.getAll().size)
     }
 
     @Test
