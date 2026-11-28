@@ -18,6 +18,7 @@ import com.accountingapp.domain.category.FixedCategories
 import com.accountingapp.domain.location.LocationSource
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.AmountParse
+import com.accountingapp.domain.money.AmountProblem
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.MoneyFormat
@@ -107,6 +108,11 @@ data class TransactionForm(
      * changed to 對帳調整. A card that lost its rate then still shows the saved reward. It stays false once the form leaves them.
      */
     val rewardPosted: Boolean = false,
+    /**
+     * 手續費 of a transfer, in the currency of the source account: the text of the field. Empty (or 0) is no fee. A form that is no
+     * transfer has none: a type switch clears it.
+     */
+    val feeText: String = "",
 ) {
     companion object {
         fun empty(today: CalendarDate) = TransactionForm(TransactionType.EXPENSE, today, "", null, null, null, "")
@@ -132,11 +138,13 @@ data class TransactionFormErrors(
     val credited: String? = null,
     /** The message of the reward field while it shows. */
     val reward: String? = null,
+    /** The message of 手續費 of a transfer. */
+    val fee: String? = null,
 ) {
     val canSave: Boolean
         get() = amount == null && account == null && toAccount == null && category == null && note == null &&
             amountIn == null && rate == null && !valueOutOfRange && lineItems.all { it.none } && receiptDiscount == null &&
-            !amountPending && credited == null && reward == null
+            !amountPending && credited == null && reward == null && fee == null
 }
 
 /**
@@ -254,6 +262,21 @@ object RecordRewardTexts {
     const val CASH_UNIT = "TWD"
 }
 
+/** The texts of the fee field of a transfer in the record form (收支紀錄-新增編輯.md 表單 欄位「手續費」). */
+object RecordFeeTexts {
+    const val FEE_LABEL = "手續費"
+    const val FEE_PLACEHOLDER = "選填手續費"
+
+    /** A source in TWD, JPY, or KRW: a fee below 0 or with decimals. */
+    const val INTEGER_INVALID = "手續費須為 0 或大於 0 的整數。"
+
+    /** A source in another currency: a fee below 0 or with more than 2 decimals. */
+    const val DECIMAL_INVALID = "手續費須為 0 或大於 0 的數字，最多 2 位小數。"
+
+    /** A fee above 999,999,999 whole units, in every currency. */
+    const val TOO_LARGE = "手續費不可超過 999,999,999。"
+}
+
 /** One line item as the screen draws it. A message of an empty field shows only after the user edited that field. */
 data class LineItemView(
     val key: Long,
@@ -320,6 +343,8 @@ internal class FormCurrencies(
     /** The expense or income is paid with a card: its amounts are in [consumptionCurrency], not in the currency of the account. */
     val cardPayment: Boolean = false,
     val consumptionCurrency: Currency = Currency.TWD,
+    /** The text of 手續費 of a transfer is a number above 0 (valid or not): two accounts of one foreign currency then need a rate. */
+    val feeAboveZero: Boolean = false,
 ) {
     val transfer: Boolean = type == TransactionType.TRANSFER
 
@@ -337,19 +362,26 @@ internal class FormCurrencies(
         fromCurrency.isForeign && toCurrency.isForeign
 
     /**
+     * A transfer between two accounts of one foreign currency with a fee above 0: it has one amount and 匯率 (收支紀錄.md 轉帳手續費),
+     * and no 轉入金額. With no fee, or with a fee of 0, it has no rate.
+     */
+    val feeRate: Boolean = transfer && feeAboveZero && fromCurrency != null && fromCurrency == toCurrency && fromCurrency.isForeign
+
+    /**
      * The foreign currency of the rate field, or null when the form has none: an expense or income of a foreign account,
-     * or a transfer between a TWD account and a foreign account.
+     * a transfer between a TWD account and a foreign account, or a transfer between two accounts of one foreign currency with a fee.
      */
     val rateCurrency: Currency? = when {
         cardPayment -> consumptionCurrency.takeIf { it.isForeign }
         !transfer -> fromCurrency?.takeIf { it.isForeign }
+        feeRate -> fromCurrency
         fromCurrency == null || toCurrency == null || fromCurrency == toCurrency || unsupportedTransfer -> null
         fromCurrency.isForeign -> fromCurrency
         else -> toCurrency
     }
 
     /** A transfer between a TWD account and a foreign account: it has 轉出金額, 匯率, and 轉入金額. */
-    val crossTransfer: Boolean = transfer && rateCurrency != null
+    val crossTransfer: Boolean = transfer && rateCurrency != null && !feeRate
 }
 
 /** The result of checking the text of an amount of a line item (unit price, discount, receipt discount). */
@@ -467,6 +499,72 @@ internal object LineItemRules {
     }
 }
 
+/** The result of checking the text of 手續費: the fee in the smallest unit of the source currency (0 for no fee), or the message. */
+internal sealed interface FeeCheck {
+    /** [minor] is in the smallest unit of the source account; it is 0 while no source account is chosen (the value is not known then). */
+    data class Valid(val minor: Long) : FeeCheck
+
+    data class Invalid(val message: String) : FeeCheck
+}
+
+/**
+ * The rules of 手續費 of a transfer (收支紀錄-新增編輯.md 表單 欄位「手續費」; 收支紀錄.md 轉帳手續費): optional, 0 to 999,999,999 whole
+ * units of the source currency, with the decimals of that currency. The format is checked before the range.
+ */
+internal object FeeRules {
+    private const val WHOLE_DIGITS_LIMIT = 9
+    private const val LIMIT_WHOLE = "999999999"
+
+    /**
+     * An empty text is no fee. With a source account ([currency] set): a negative number or a wrong number of decimals gets
+     * [RecordFeeTexts.INTEGER_INVALID] (TWD, JPY, KRW) or [RecordFeeTexts.DECIMAL_INVALID]; a fee above 999,999,999 whole units
+     * gets [RecordFeeTexts.TOO_LARGE]. With no source account the decimals are not checked and the messages are those of TWD.
+     */
+    fun check(text: String, currency: Currency?): FeeCheck {
+        val cleaned = text.trim().replace(",", "")
+        if (cleaned.isEmpty()) return FeeCheck.Valid(0)
+        if (currency == null) return checkWithoutAccount(cleaned)
+        val formatMessage = if (currency.isInteger) RecordFeeTexts.INTEGER_INVALID else RecordFeeTexts.DECIMAL_INVALID
+        return when (val parsed = parseAmount(text, currency, min = Long.MIN_VALUE, max = Long.MAX_VALUE)) {
+            AmountParse.Blank -> FeeCheck.Valid(0)
+            // A whole part that does not fit in a Long is too large, unless the text is negative.
+            is AmountParse.Invalid ->
+                FeeCheck.Invalid(if (parsed.problem == AmountProblem.OutOfRange && !cleaned.startsWith("-")) RecordFeeTexts.TOO_LARGE else formatMessage)
+            is AmountParse.Value -> when {
+                parsed.minor < 0 -> FeeCheck.Invalid(formatMessage)
+                parsed.minor > AmountLimits.maxFee(currency) -> FeeCheck.Invalid(RecordFeeTexts.TOO_LARGE)
+                else -> FeeCheck.Valid(parsed.minor)
+            }
+        }
+    }
+
+    /** No source account is chosen, so the currency is unknown: a number from 0 up to 999,999,999 passes, with any decimals. */
+    private fun checkWithoutAccount(cleaned: String): FeeCheck {
+        val match = signedAmountTextPattern.matchEntire(cleaned) ?: return FeeCheck.Invalid(RecordFeeTexts.INTEGER_INVALID)
+        val (sign, whole, fraction) = match.destructured
+        if (whole.isEmpty() && fraction.isEmpty()) return FeeCheck.Invalid(RecordFeeTexts.INTEGER_INVALID)
+        val wholeDigits = whole.trimStart('0')
+        val zero = wholeDigits.isEmpty() && fraction.all { it == '0' }
+        return when {
+            sign.isNotEmpty() && !zero -> FeeCheck.Invalid(RecordFeeTexts.INTEGER_INVALID)
+            wholeDigits.length > WHOLE_DIGITS_LIMIT || (wholeDigits == LIMIT_WHOLE && fraction.any { it != '0' }) ->
+                FeeCheck.Invalid(RecordFeeTexts.TOO_LARGE)
+            else -> FeeCheck.Valid(0)
+        }
+    }
+
+    /**
+     * The text is a number above 0, valid for the source currency or not (a fee of 1.234 USD is above 0 and shows its message). Only
+     * such a fee asks two accounts of one foreign currency for a rate; an empty text, 0, a negative number, and no number do not.
+     */
+    fun isAboveZero(text: String): Boolean {
+        val match = signedAmountTextPattern.matchEntire(text.trim().replace(",", "")) ?: return false
+        val (sign, whole, fraction) = match.destructured
+        if (sign.isNotEmpty() || (whole.isEmpty() && fraction.isEmpty())) return false
+        return whole.any { it != '0' } || fraction.any { it != '0' }
+    }
+}
+
 /** The rules of the record form for foreign accounts. They take the currencies from [CurrencyOf], so they read no database. */
 internal object RecordFormRules {
     const val AMOUNT_SUBJECT = "金額"
@@ -508,6 +606,7 @@ internal object RecordFormRules {
         currencyOf(form.toAccountId.takeIf { form.type == TransactionType.TRANSFER }),
         cardPayment = form.type != TransactionType.TRANSFER && form.cardId != null,
         consumptionCurrency = form.consumptionCurrency,
+        feeAboveZero = form.type == TransactionType.TRANSFER && FeeRules.isAboveZero(form.feeText),
     )
 
     /** The default text of 整單折扣, also the text while the form has no item. */
@@ -568,6 +667,7 @@ internal object RecordFormRules {
         val amountIn = if (currencies.crossTransfer) amountInCheck(form, currencies) else null
         val credited = if (currencies.creditedField) creditedCheck(form) else null
         val reward = if (form.rewardShown) RewardFormRules.check(form.rewardText) as? RewardCheck.Invalid else null
+        val fee = if (currencies.transfer) FeeRules.check(form.feeText, currencies.fromCurrency) as? FeeCheck.Invalid else null
         // A card record in a foreign currency shows its TWD value as 入帳金額, with the message of that field.
         val valueOutOfRange = !currencies.transfer && !currencies.creditedField && amount is AmountCheck.Valid && rate is RateCheck.Valid &&
             twdValue(amount.minor, currencies.amountCurrency, rate.rate) == null
@@ -595,6 +695,7 @@ internal object RecordFormRules {
             amountPending = (amount as? AmountCheck.Invalid)?.message == AMOUNT_PENDING,
             credited = (credited as? AmountCheck.Invalid)?.message,
             reward = reward?.message,
+            fee = fee?.message,
         )
     }
 
@@ -642,6 +743,7 @@ internal object RecordFormRules {
             twdAmount = credited,
             reward = RewardFormRules.draftReward(form, currencies),
             rewardManual = form.rewardShown && form.rewardManual,
+            fee = if (currencies.transfer) (FeeRules.check(form.feeText, currencies.fromCurrency) as FeeCheck.Valid).minor else 0,
         )
     }
 
@@ -681,6 +783,7 @@ internal object RecordFormRules {
         rewardText = if (record.isCardExpense) record.reward.toString() else "",
         rewardManual = record.isCardExpense && record.rewardManual,
         rewardPosted = record.isCardExpense && record.reward > 0,
+        feeText = if (record.type == TransactionType.TRANSFER && record.fee > 0) MoneyFormat.plain(record.fee, fromCurrency) else "",
     )
 
     private val Transaction.isCardExpense: Boolean get() = type == TransactionType.EXPENSE && cardId != null
@@ -689,12 +792,12 @@ internal object RecordFormRules {
 
     /**
      * Switching the type clears the accounts, the category, the payment method with its consumption currency and 入帳金額,
-     * and the rate with its amount in; date, amount, and note stay.
+     * the rate with its amount in, and 手續費; date, amount, and note stay.
      * A transfer has no line items and no store: they and 整單折扣 are cleared, and the amount stays as the last calculated
      * one. Between expense and income the items and the store stay.
      */
     fun switchType(form: TransactionForm, type: TransactionType) = withoutCard(form).copy(
-        type = type, accountId = null, toAccountId = null, categoryId = null, amountInText = "", amountInOverflow = false,
+        type = type, accountId = null, toAccountId = null, categoryId = null, amountInText = "", amountInOverflow = false, feeText = "",
         items = form.items.takeIf { type != TransactionType.TRANSFER }.orEmpty(),
         receiptDiscountText = if (type == TransactionType.TRANSFER) RECEIPT_DISCOUNT_DEFAULT else form.receiptDiscountText,
         storeId = form.storeId.takeIf { type != TransactionType.TRANSFER },
@@ -715,17 +818,30 @@ internal object RecordFormRules {
      * 變更帳戶, from the top of the table: a card payment goes back to 帳戶扣款 with the consumption currency TWD, and the rate and
      * 入帳金額 are cleared (the same account chosen again is no change). Else the rate and the amount in stay only when the form
      * still asks for the rate of the same foreign currency (another account of one foreign currency). A change to two different
-     * foreign currencies, to one currency, to TWD, or to another foreign currency clears both. Entered amounts are never
-     * converted or changed.
+     * foreign currencies, to one currency without a fee, to TWD, or to another foreign currency clears both. A transfer with a rate
+     * against TWD that changes to two accounts of one foreign currency with a fee starts with an empty rate; the reverse change keeps
+     * the rate and calculates the amount in. Entered amounts and the fee are never converted or changed.
      */
     private fun afterAccountChange(old: TransactionForm, new: TransactionForm, currencyOf: CurrencyOf): TransactionForm {
         if (old.cardId != null && old.type != TransactionType.TRANSFER) {
             if (old.accountId == new.accountId) return new
             return withoutCard(new)
         }
-        val before = currenciesOf(old, currencyOf).rateCurrency
-        val after = currenciesOf(new, currencyOf).rateCurrency
-        return if (after != null && after == before) new else new.copy(rateText = "", amountInText = "", amountInOverflow = false)
+        val before = currenciesOf(old, currencyOf)
+        val after = currenciesOf(new, currencyOf)
+        val kept = after.rateCurrency != null && after.rateCurrency == before.rateCurrency && !(before.crossTransfer && after.feeRate)
+        if (!kept) return new.copy(rateText = "", amountInText = "", amountInOverflow = false)
+        return if (!before.crossTransfer && after.crossTransfer) recalculateAmountIn(new, currencyOf) else new
+    }
+
+    /**
+     * A new 手續費 (情境「修改手續費」): two accounts of one foreign currency show the rate with an empty rate when the fee goes from empty
+     * or 0 to above 0, and hide it and clear it when the fee goes back to empty or 0. The amounts are not converted or changed. The
+     * caller gives a transfer only (a form of another type has no fee field).
+     */
+    fun withFee(form: TransactionForm, text: String, currencyOf: CurrencyOf): TransactionForm {
+        val edited = form.copy(feeText = text)
+        return if (currenciesOf(form, currencyOf).feeRate == currenciesOf(edited, currencyOf).feeRate) edited else edited.copy(rateText = "")
     }
 
     /** A new amount (the amount out of a transfer): the amount in is calculated again when both it and the rate are valid. */
@@ -1372,6 +1488,16 @@ data class RecordFormView(
     val recalculateEnabled: Boolean = false,
     /** 此信用卡沒有回饋率 while the card has no rate (whether 入帳金額 is valid or not); no title while 入帳金額 is not valid and the card has a rate. */
     val recalculateDisabledTitle: String? = null,
+    /** 手續費 shows for a transfer. */
+    val showsFee: Boolean = false,
+    val feeLabel: String = RecordFeeTexts.FEE_LABEL,
+    val feePlaceholder: String = RecordFeeTexts.FEE_PLACEHOLDER,
+    /** The text of the field: what the user typed, or the saved fee of an edit; empty for no fee. */
+    val feeText: String = "",
+    /** The code of the currency of the source account, drawn beside the fee; null before a source account is chosen. */
+    val feeCurrencyCode: String? = null,
+    /** The message of the fee at once (the field is optional, so an empty text has none). */
+    val feeError: String? = null,
 ) {
     val form: TransactionForm get() = state.form
     val saving: Boolean get() = state.saving
@@ -1629,6 +1755,10 @@ class RecordFormModel(
             showsRecalculate = state.form.rewardShown,
             recalculateEnabled = canRecalculate,
             recalculateDisabledTitle = RecordRewardTexts.NO_RATE_TITLE.takeIf { state.form.rewardShown && rewardRate == null },
+            showsFee = transfer,
+            feeText = state.form.feeText,
+            feeCurrencyCode = currencies.fromCurrency?.name.takeIf { transfer },
+            feeError = errors.fee,
         )
     }
 
@@ -1907,7 +2037,18 @@ class RecordFormModel(
             if (old.amountInText.isNotEmpty() && new.amountInText.isEmpty()) add(RequiredInput.AmountIn)
             if (old.creditedText.isNotEmpty() && new.creditedText.isEmpty()) add(RequiredInput.Credited)
         } - setOfNotNull(touch)
-        return state.touched - clearedByForm + setOfNotNull(touch)
+        // A rate field that the fee or an account change starts again is empty and shows no message until the user types in it.
+        val restarted = if (rateFieldRestarted(old, new)) setOf(RequiredInput.Rate) else emptySet()
+        return state.touched - clearedByForm - restarted + setOfNotNull(touch)
+    }
+
+    /** The rate field of a transfer with a fee above 0 appears, goes, or changes its meaning, with no rate typed in the new field. */
+    private fun rateFieldRestarted(old: TransactionForm, new: TransactionForm): Boolean {
+        if (new.rateText.isNotEmpty()) return false
+        val before = RecordFormRules.currenciesOf(old, currencyOf)
+        val after = RecordFormRules.currenciesOf(new, currencyOf)
+        if (!before.feeRate && !after.feeRate) return false
+        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeRate != after.feeRate
     }
 
     /** The date and the account fields take no input while 取得匯率 runs. */
@@ -1962,6 +2103,12 @@ class RecordFormModel(
 
     /** The 入帳金額 of a card record in a foreign currency: the rate is calculated again when both amounts are valid. */
     fun setCredited(text: String) = change(state.toAccountCleared, RequiredInput.Credited) { RecordFormRules.withCredited(it, text, currencyOf) }
+
+    /** The fee of a transfer: two accounts of one foreign currency show the rate while the fee is above 0. Nothing for another type. */
+    fun setFee(text: String) {
+        if (state.form.type != TransactionType.TRANSFER) return
+        change(state.toAccountCleared) { RecordFormRules.withFee(it, text, currencyOf) }
+    }
 
     /** The reward that the user typed: it is the user's value from now on, and no change calculates it until [tapRecalculate]. */
     fun setReward(text: String) = change(state.toAccountCleared) { RewardFormRules.withReward(it, text) }
