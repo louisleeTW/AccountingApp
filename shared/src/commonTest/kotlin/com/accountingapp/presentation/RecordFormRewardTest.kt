@@ -25,6 +25,7 @@ import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.store.StoreDraft
 import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -447,7 +448,7 @@ class RecordFormRewardTest {
         f.transactions.add(
             TransactionDraft(
                 TransactionType.EXPENSE, CalendarDate(2026, 11, 1), 500, f.bank.id, categoryId = f.food.id,
-                lineItems = listOf(com.accountingapp.domain.transaction.LineItem("牛奶", 500, 1, 0)), storeId = store.id,
+                lineItems = listOf(LineItem("牛奶", 500, 1, 0)), storeId = store.id,
             ),
         )
         val m = f.cardForm(cardA)
@@ -1148,7 +1149,7 @@ class RecordFormRewardTest {
         val saved = f.transactions.add(
             TransactionDraft(
                 TransactionType.EXPENSE, f.today, 500, f.bank.id, categoryId = f.food.id, cardId = cardA.id,
-                lineItems = listOf(com.accountingapp.domain.transaction.LineItem("牛奶", 500, 1, 0)),
+                lineItems = listOf(LineItem("牛奶", 500, 1, 0)),
             ),
         )
 
