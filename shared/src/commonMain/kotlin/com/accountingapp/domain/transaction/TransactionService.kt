@@ -157,7 +157,10 @@ class TransactionService(
      * saved the records and posted the rewards, in the same unit of writes. A cash reward counts with its card expense.
      */
     fun planReconciliationReset(records: List<Transaction>): () -> Unit = {
-        reconciliation.afterRecordChange(records + records.mapNotNull { rewards.postedCashRecordOf(it.id) })
+        // One read of the record table for the whole run: a run has no upper bound and the unit of writes holds the database lock.
+        val ids = records.mapTo(hashSetOf()) { it.id }
+        val cashRewards = repository.getAll().filter { it.rewardForId in ids }
+        reconciliation.afterRecordChange(records + cashRewards)
     }
 
     /**
