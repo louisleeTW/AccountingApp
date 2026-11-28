@@ -72,8 +72,8 @@ class TransferFeeStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsEightVersionsAboveStage3BecauseOfTheFeeColumnOfTheRecordAndTheIntervalColumnOfTheRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 8L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsNineVersionsAboveStage3BecauseOfTheFeeColumnOfTheRecordAndTheIntervalColumnOfTheRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 9L, AccountingDatabase.Schema.version)
     }
 
     @Test

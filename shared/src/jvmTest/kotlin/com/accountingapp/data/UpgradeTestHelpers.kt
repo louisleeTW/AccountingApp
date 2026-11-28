@@ -56,13 +56,16 @@ internal fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int
 }
 
 /**
- * Runs `ensureFixedCategories` on a file of schema version 10 to 16, as the app of that schema did. The services of the current
- * schema read the interval column of the recurring rule, which such a file has not, so the column exists only for the call.
+ * Runs `ensureFixedCategories` on a file of schema version 10 to 17, as the app of that schema did. The services of the current
+ * schema read the columns of the recurring rule that a later version added (the interval of 每 N 天, the card and the consumption
+ * currency), which such a file has not, so each column that is missing exists only for the call.
  */
 internal fun ensureFixedCategoriesOnOldFile(driver: SqlDriver, today: CalendarDate) {
-    driver.execute(null, "ALTER TABLE recurring_rule ADD COLUMN interval_days INTEGER", 0)
+    val present = tableColumns(driver, "recurring_rule").map { it[0] }.toSet()
+    val missing = listOf("interval_days" to "INTEGER", "card_id" to "TEXT", "consumption_currency" to "TEXT").filter { it.first !in present }
+    missing.forEach { (name, type) -> driver.execute(null, "ALTER TABLE recurring_rule ADD COLUMN $name $type", 0) }
     AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
-    driver.execute(null, "ALTER TABLE recurring_rule DROP COLUMN interval_days", 0)
+    missing.forEach { (name, _) -> driver.execute(null, "ALTER TABLE recurring_rule DROP COLUMN $name", 0) }
 }
 
 internal const val POINTS_ACCOUNT_ROW =

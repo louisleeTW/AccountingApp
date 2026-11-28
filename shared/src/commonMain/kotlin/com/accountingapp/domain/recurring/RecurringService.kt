@@ -4,8 +4,15 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.transaction.AtomicWrite
+import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
@@ -15,6 +22,9 @@ import kotlinx.coroutines.sync.Mutex
 sealed class RuleBlocker {
     data class ArchivedAccount(val accountId: String) : RuleBlocker()
     data class DisabledCategory(val categoryId: String) : RuleBlocker()
+
+    /** The card of the payment method of the rule is archived. */
+    data class ArchivedCard(val cardId: String) : RuleBlocker()
 }
 
 /** The result of a catch-up run. */
@@ -41,6 +51,9 @@ data class RecurringSaveResult(val rule: RecurringRule, val generated: Int)
  *
  * Every write of a rule and every catch-up run holds one lock ([writes]) while it reads and saves, so a write that the
  * user makes during a run waits for the run and reads the rules as the run saved them.
+ *
+ * A rule with a card generates a card expense of that card with its reward (信用卡.md 回饋); the records and their rewards of one
+ * run are saved in one unit of writes ([atomic]). A card that is archived blocks the rule like an archived account does.
  */
 class RecurringService(
     private val rules: RecurringRuleRepository,
@@ -48,6 +61,10 @@ class RecurringService(
     private val accounts: AccountRepository,
     private val categories: CategoryRepository,
     private val newId: () -> String = SequentialIds("recurring") { rules.getAll().map { it.id } },
+    /** The cards of the rules. The services of the app always give it; the empty default is for tests of rules without a card. */
+    private val cards: CardRepository = InMemoryCardRepository(),
+    /** Runs the save of the records, their rewards, and the rules as one unit; the storage gives a database transaction. */
+    private val atomic: AtomicWrite = AtomicWrite.None,
 ) {
     private val running = Mutex()
     private val writes = WriteGuard()
@@ -57,7 +74,7 @@ class RecurringService(
     /** Newest rule first. */
     fun list(): List<RecurringRule> = rules.getAll().sortedByDescending { it.createdOrder }
 
-    /** The reasons why [rule] generates no records now: archived accounts first, then the disabled category. */
+    /** The reasons why [rule] generates no records now: archived accounts first, then the disabled category, then the archived card. */
     fun blockers(rule: RecurringRule): List<RuleBlocker> {
         val blockers = mutableListOf<RuleBlocker>()
         listOfNotNull(rule.accountId, rule.toAccountId).forEach { id ->
@@ -65,6 +82,9 @@ class RecurringService(
         }
         rule.categoryId?.let { id ->
             if (categories.get(id)?.enabled != true) blockers += RuleBlocker.DisabledCategory(id)
+        }
+        rule.cardId?.let { id ->
+            if (cards.get(id)?.archived != false) blockers += RuleBlocker.ArchivedCard(id)
         }
         return blockers
     }
@@ -74,6 +94,7 @@ class RecurringService(
         transactions.check(draft.toTransactionDraft())
         val intervalDays = checkedInterval(draft)
         if (draft.startDate < today) fail(DomainError.StartDateBeforeToday)
+        val card = draft.cardValues()
         val rule = RecurringRule(
             id = newId(),
             type = draft.type,
@@ -89,6 +110,8 @@ class RecurringService(
             rate = draft.rate,
             amountIn = draft.amountIn.takeIf { draft.type == TransactionType.TRANSFER },
             intervalDays = intervalDays,
+            cardId = card.first,
+            consumptionCurrency = card.second,
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -106,6 +129,7 @@ class RecurringService(
             draft.toTransactionDraft(),
             keepAccountIds = setOfNotNull(stored.accountId, stored.toAccountId),
             keepCategoryId = stored.categoryId,
+            keepCardId = stored.cardId,
         )
         val intervalDays = checkedInterval(draft)
         val startChanged = !stored.generated && draft.startDate != stored.startDate
@@ -116,6 +140,7 @@ class RecurringService(
             draft.period != skipped.period || intervalDays != skipped.intervalDays -> skipped.lastProcessedDue ?: skipped.startDate
             else -> skipped.anchorDate
         }
+        val card = draft.cardValues()
         val rule = skipBefore(
             skipped.copy(
                 amount = draft.amount,
@@ -129,6 +154,8 @@ class RecurringService(
                 rate = draft.rate,
                 amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
                 intervalDays = intervalDays,
+                cardId = card.first,
+                consumptionCurrency = card.second,
             ),
             today,
         )
@@ -164,6 +191,11 @@ class RecurringService(
         skipBeforeAll(today) { it.categoryId == categoryId }
     }
 
+    /** Skips the earlier unprocessed due dates of the rules that use the restored card. Nothing is generated. */
+    fun onCardRestored(cardId: String, today: CalendarDate) {
+        skipBeforeAll(today) { it.cardId == cardId }
+    }
+
     /**
      * Generates one record for each due date up to [today] of every active rule that can be used, and saves all of
      * them together. One run at a time: a request during a run gets [CatchUpResult.AlreadyRunning].
@@ -193,7 +225,7 @@ class RecurringService(
         if (due.isEmpty()) return CatchUpResult.Done(0)
         val sorted = due.sortedWith(compareBy({ it.first }, { it.second.createdOrder }))
         val records = transactions.prepareRecurring(sorted.map { (date, rule) -> rule.toTransactionDraft(date) })
-        rules.saveAll(records, updated)
+        saveRecords(records, updated)
         return CatchUpResult.Done(records.size)
     }
 
@@ -205,8 +237,17 @@ class RecurringService(
             return RecurringSaveResult(rule, 0)
         }
         val saved = rule.copy(lastProcessedDue = today, generated = true)
-        rules.saveAll(transactions.prepareRecurring(listOf(rule.toTransactionDraft(today))), listOf(saved))
+        saveRecords(transactions.prepareRecurring(listOf(rule.toTransactionDraft(today))), listOf(saved))
         return RecurringSaveResult(saved, 1)
+    }
+
+    /** Saves the records, the rewards that they post, and the rules as one unit: when a write fails, none of them is kept. */
+    private fun saveRecords(records: List<Transaction>, updated: List<RecurringRule>) {
+        val postRewards = transactions.planRewards(records)
+        atomic.run {
+            rules.saveAll(records, updated)
+            postRewards()
+        }
     }
 
     private fun skipBeforeAll(today: CalendarDate, uses: (RecurringRule) -> Boolean) = writes.withLock {
@@ -238,12 +279,33 @@ class RecurringService(
         return days
     }
 
-    private fun RecurringRuleDraft.toTransactionDraft() =
-        TransactionDraft(type, startDate, amount, accountId, toAccountId, categoryId, note, rate, amountIn)
+    /** The card and the consumption currency that a rule of this draft keeps: only an expense has them, and only with a card. */
+    private fun RecurringRuleDraft.cardValues(): Pair<String?, Currency> {
+        val id = cardId.takeIf { type == TransactionType.EXPENSE } ?: return null to Currency.TWD
+        return id to consumptionCurrency
+    }
+
+    private fun RecurringRuleDraft.toTransactionDraft(): TransactionDraft {
+        val (cardId, currency) = cardValues()
+        return TransactionDraft(
+            type, startDate, amount, accountId, toAccountId, categoryId, note, rate, amountIn,
+            cardId = cardId, consumptionCurrency = currency, twdAmount = creditedOf(cardId, currency, amount, rate),
+        )
+    }
 
     /** The record copies the amount, the rate and the amount in of the rule as they are now; it has no store and no line items. */
-    private fun RecurringRule.toTransactionDraft(date: CalendarDate) =
-        TransactionDraft(type, date, amount, accountId, toAccountId, categoryId, note, rate, amountIn)
+    private fun RecurringRule.toTransactionDraft(date: CalendarDate): TransactionDraft {
+        val bound = cardId?.let { requireNotNull(cards.get(it)).boundAccountId }
+        // A card expense is on the account that the card is bound to now, which is not always the account of the rule.
+        return TransactionDraft(
+            type, date, amount, bound ?: accountId, toAccountId, categoryId, note, rate, amountIn,
+            cardId = cardId, consumptionCurrency = consumptionCurrency, twdAmount = creditedOf(cardId, consumptionCurrency, amount, rate),
+        )
+    }
+
+    /** 入帳金額 of a card expense in a foreign currency: the amount x the rate, rounded half up. Null for every other record, and without a rate. */
+    private fun creditedOf(cardId: String?, currency: Currency, amount: Long, rate: ExchangeRate?): Long? =
+        if (cardId != null && currency.isForeign && rate != null) TwdConversion.toTwd(amount, currency, rate) else null
 
     companion object {
         const val MIN_INTERVAL_DAYS = 2

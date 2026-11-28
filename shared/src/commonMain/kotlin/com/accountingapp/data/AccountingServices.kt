@@ -31,19 +31,23 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val cardRepository = SqlDelightCardRepository(database)
     private val cardPaymentRepository = SqlDelightCardPaymentRepository(database)
 
+    private val atomicWrite = SqlDelightAtomicWrite(database)
+
     val transactions = TransactionService(
         transactionRepository, accountRepository, categoryRepository, stores = storeRepository, cards = cardRepository,
         payments = cardPaymentRepository,
-        pointsRecords = pointsRecordRepository, atomic = SqlDelightAtomicWrite(database),
+        pointsRecords = pointsRecordRepository, atomic = atomicWrite,
     )
-    val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
+    val recurring = RecurringService(
+        recurringRepository, transactions, accountRepository, categoryRepository, cards = cardRepository, atomic = atomicWrite,
+    )
     val accounts = AccountService(
         accountRepository,
         beforeUnarchive = { recurring.onAccountRestored(it, today()) },
         pointsRecords = pointsRecordRepository,
         cards = cardRepository,
     )
-    val cards = CardService(cardRepository, accountRepository)
+    val cards = CardService(cardRepository, accountRepository, beforeUnarchive = { recurring.onCardRestored(it, today()) })
     val cardPayments = CardPaymentService(cardPaymentRepository, cardRepository, accountRepository, records = transactionRepository)
     val cardUnpaid = CardUnpaidService(cardRepository, transactionRepository, cardPaymentRepository)
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })

@@ -44,12 +44,12 @@ class RecurringIntervalStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsEightVersionsAboveStage3BecauseOfTheIntervalColumnOfTheRule() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 8L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsNineVersionsAboveStage3BecauseOfTheIntervalColumnOfTheRule() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 9L, AccountingDatabase.Schema.version)
     }
 
     @Test
-    fun theRuleTableOfAnUpgradedFileIsThatOfANewFileAndTheIntervalColumnIsTheLastOneWithoutADefault() {
+    fun theRuleTableOfAnUpgradedFileIsThatOfANewFileAndTheIntervalColumnIsWithoutADefault() {
         val created = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, Properties())
         AccountingDatabase.Schema.create(created)
         databaseFile.createStage3Database()
@@ -57,7 +57,8 @@ class RecurringIntervalStorageTest {
         val migrated = databaseFile.openDriver()
 
         assertEquals(tableColumns(created, "recurring_rule"), tableColumns(migrated, "recurring_rule"))
-        assertEquals(listOf("interval_days", "INTEGER", "0", "", "0"), tableColumns(migrated, "recurring_rule").last())
+        // The two columns of the card payment (schema version 18) follow it.
+        assertEquals(listOf("interval_days", "INTEGER", "0", "", "0"), tableColumns(migrated, "recurring_rule").dropLast(2).last())
         migrated.close()
         created.close()
     }

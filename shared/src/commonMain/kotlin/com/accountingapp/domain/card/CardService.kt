@@ -16,6 +16,8 @@ class CardService(
     private val repository: CardRepository,
     private val accounts: AccountRepository,
     private val newId: () -> String = SequentialIds("card") { repository.getAll().map { it.id } },
+    /** Called with the card id after a restore is checked and before it is saved. A failure stops the restore. */
+    private val beforeUnarchive: (cardId: String) -> Unit = {},
 ) {
     fun get(id: String): Card? = repository.get(id)
 
@@ -58,6 +60,7 @@ class CardService(
         if (!current.archived) fail(DomainError.CardNotArchived)
         if (accounts.get(current.boundAccountId)?.archived == true) fail(DomainError.CardBoundAccountArchived)
         if (current.rewardAccountId?.let(accounts::get)?.archived == true) fail(DomainError.CardRewardAccountArchived)
+        beforeUnarchive(id)
         return current.copy(archived = false).also(repository::save)
     }
 

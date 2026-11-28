@@ -4,6 +4,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
@@ -31,10 +32,11 @@ data class RecurringRowItem(
     val typeText: String,
     /**
      * `NT$ 12,000` for TWD, the code and the amount for a foreign currency (`USD 1,234.56`, `JPY 12,000`), and
-     * `NT$ 3,200 → USD 100.00` (amount out → amount in) for a transfer between a TWD account and a foreign account.
+     * `NT$ 3,200 → USD 100.00` (amount out → amount in) for a transfer between a TWD account and a foreign account. A rule
+     * with a card shows its consumption currency.
      */
     val amountText: String,
-    /** The account name; a transfer shows `source → target`. The full text is the tooltip. */
+    /** The account name; a transfer shows `source → target`; a rule with a card adds `（card name）`. The full text is the tooltip. */
     val accountText: String,
     /** The category name, `-` for a transfer. */
     val categoryText: String,
@@ -131,6 +133,8 @@ class RecurringListModel(
     private val categories: CategoryService,
     private val today: () -> CalendarDate,
     private val memory: RecurringListMemory = RecurringListMemory(),
+    /** The cards of the card rules (their names in 帳戶 and 說明). Null: a list of an earlier stage, which shows no card name. */
+    private val cards: CardService? = null,
 ) {
     // Read by the main thread (taps) while the IO thread runs load().
     @Volatile private var pendingLoad = false
@@ -365,7 +369,9 @@ class RecurringListModel(
                 TransactionType.TRANSFER -> "轉帳"
             },
             amountText = amountText(rule),
-            accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" } ?: account,
+            accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" }
+                ?: rule.cardId?.let { "$account（${cardName(it)}）" }
+                ?: account,
             categoryText = rule.categoryId?.let(::categoryName) ?: "-",
             periodText = when (rule.period) {
                 RecurringPeriod.DAILY -> "每日"
@@ -382,6 +388,7 @@ class RecurringListModel(
                 when (it) {
                     is RuleBlocker.ArchivedAccount -> "帳戶「${accountName(it.accountId)}」已封存，暫不產生紀錄"
                     is RuleBlocker.DisabledCategory -> "分類「${categoryName(it.categoryId)}」已停用，暫不產生紀錄"
+                    is RuleBlocker.ArchivedCard -> "信用卡「${cardName(it.cardId)}」已封存，暫不產生紀錄"
                 }
             },
             actions = listOf(
@@ -397,9 +404,14 @@ class RecurringListModel(
     /** An account that cannot be read counts as TWD, the currency of every rule before stage 3. */
     private fun currencyOf(id: String?): Currency = id?.let { accounts.get(it)?.currency } ?: Currency.TWD
 
-    /** The amount of the rule in the currency of its account; a rule with an amount in shows `amount out → amount in`. */
+    private fun cardName(id: String): String = cards?.get(id)?.name ?: "-"
+
+    /**
+     * The amount of the rule in the currency of its account, or in the consumption currency of a rule with a card; a rule with
+     * an amount in shows `amount out → amount in`.
+     */
     private fun amountText(rule: RecurringRule): String {
-        val out = MoneyFormat.format(rule.amount, currencyOf(rule.accountId))
+        val out = MoneyFormat.format(rule.amount, if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId))
         val amountIn = rule.amountIn ?: return out
         return "$out → ${MoneyFormat.format(amountIn, currencyOf(rule.toAccountId))}"
     }

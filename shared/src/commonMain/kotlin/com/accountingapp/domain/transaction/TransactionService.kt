@@ -118,14 +118,28 @@ class TransactionService(
 
     /**
      * Builds one recurring record for each draft, without saving. Ids and creation orders continue after the stored
-     * records, in the order of [drafts]. The caller saves them, so that a run saves all records or none.
+     * records, in the order of [drafts]. The caller saves them, so that a run saves all records or none. A card expense
+     * has its reward (see [planRewards] for the posting).
      */
     fun prepareRecurring(drafts: List<TransactionDraft>): List<Transaction> {
         val firstOrder = nextCreatedOrder()
         val firstSavedAt = nextSavedAt()
         return drafts.mapIndexed { index, draft ->
+            // A card expense gets the reward of the formula with the rate of its card now (the draft carries no value, so no manual mark).
+            val outcome = rewards.decide(draft, original = null)
             draft.toTransaction(id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
+                .copy(reward = outcome.reward, rewardManual = outcome.manual)
         }
+    }
+
+    /**
+     * The postings of the rewards of [records] that [prepareRecurring] built, as one function that the caller runs after it saved
+     * the records, in the same unit of writes ([AtomicWrite]). This reads the cards and the accounts and refuses what cannot be
+     * posted, and writes nothing. A record without a reward posts nothing.
+     */
+    fun planRewards(records: List<Transaction>): () -> Unit {
+        val postings = records.map { rewards.plan(it, previous = null) }
+        return { postings.forEach { it() } }
     }
 
     /**
