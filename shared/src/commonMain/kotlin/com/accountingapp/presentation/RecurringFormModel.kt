@@ -648,17 +648,8 @@ class RecurringFormModel(
             if (old.intervalText.isNotEmpty() && new.intervalText.isEmpty()) add(RecurringField.IntervalDays)
         } - setOfNotNull(touch)
         // A rate field that the fee or an account change starts again is empty and shows no message until the user types in it.
-        val restarted = if (rateFieldRestarted(old, new)) setOf(RecurringField.Rate) else emptySet()
+        val restarted = if (RecordFormRules.rateFieldRestarted(old.asRecordForm(), new.asRecordForm(), currencyOf)) setOf(RecurringField.Rate) else emptySet()
         return state.touched - clearedByForm - restarted + setOfNotNull(touch)
-    }
-
-    /** The rate field of a transfer with a fee above 0 appears, goes, or changes its meaning, with no rate typed in the new field. */
-    private fun rateFieldRestarted(old: RecurringForm, new: RecurringForm): Boolean {
-        if (new.rateText.isNotEmpty()) return false
-        val before = RecordFormRules.currenciesOf(old.asRecordForm(), currencyOf)
-        val after = RecordFormRules.currenciesOf(new.asRecordForm(), currencyOf)
-        if (!before.feeNeedsRate && !after.feeNeedsRate) return false
-        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeNeedsRate != after.feeNeedsRate
     }
 
     /** The account fields take no input while 取得匯率 runs. */

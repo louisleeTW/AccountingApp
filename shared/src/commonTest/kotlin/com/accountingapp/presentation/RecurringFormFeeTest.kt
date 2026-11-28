@@ -750,7 +750,10 @@ class RecurringFormFeeTest {
 
     @Test
     fun anEditThatChangesTheFeeSavesTheNewFeeAndKeepsTheOldRecordsFee() {
-        val rule = storedTwdRule(fee = 30)
+        val rule = storedRuleOf(
+            RecurringRuleDraft(TransactionType.TRANSFER, 10_000, fx.bank.id, fx.cash.id, null, RecurringPeriod.MONTHLY, fx.today, fee = 30),
+        )
+        assertEquals(listOf(30L), fx.records().map { it.fee })
         val m = r.opened(rule.id)
         m.setFee("45")
 
@@ -758,6 +761,7 @@ class RecurringFormFeeTest {
 
         assertEquals(RecurringSaveOutcome.Saved("儲存成功，此週期紀錄規則已更新。"), outcome)
         assertEquals(45L, r.storedRule().fee)
+        assertEquals(listOf(30L), fx.records().map { it.fee })
     }
 
     @Test

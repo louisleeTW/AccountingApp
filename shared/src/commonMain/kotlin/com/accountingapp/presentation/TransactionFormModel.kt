@@ -599,6 +599,15 @@ internal object RecordFormRules {
     fun fetchRateEnabled(rateCurrency: Currency?, idle: Boolean, date: CalendarDate?): Boolean =
         rateCurrency != null && idle && date != null
 
+    /** The rate field of a transfer with a fee above 0 appears, goes, or changes its meaning, with no rate typed in the new field. */
+    fun rateFieldRestarted(old: TransactionForm, new: TransactionForm, currencyOf: CurrencyOf): Boolean {
+        if (new.rateText.isNotEmpty()) return false
+        val before = currenciesOf(old, currencyOf)
+        val after = currenciesOf(new, currencyOf)
+        if (!before.feeNeedsRate && !after.feeNeedsRate) return false
+        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeNeedsRate != after.feeNeedsRate
+    }
+
     fun currenciesOf(form: TransactionForm, currencyOf: CurrencyOf) = FormCurrencies(
         form.type,
         currencyOf(form.accountId),
@@ -2037,17 +2046,8 @@ class RecordFormModel(
             if (old.creditedText.isNotEmpty() && new.creditedText.isEmpty()) add(RequiredInput.Credited)
         } - setOfNotNull(touch)
         // A rate field that the fee or an account change starts again is empty and shows no message until the user types in it.
-        val restarted = if (rateFieldRestarted(old, new)) setOf(RequiredInput.Rate) else emptySet()
+        val restarted = if (RecordFormRules.rateFieldRestarted(old, new, currencyOf)) setOf(RequiredInput.Rate) else emptySet()
         return state.touched - clearedByForm - restarted + setOfNotNull(touch)
-    }
-
-    /** The rate field of a transfer with a fee above 0 appears, goes, or changes its meaning, with no rate typed in the new field. */
-    private fun rateFieldRestarted(old: TransactionForm, new: TransactionForm): Boolean {
-        if (new.rateText.isNotEmpty()) return false
-        val before = RecordFormRules.currenciesOf(old, currencyOf)
-        val after = RecordFormRules.currenciesOf(new, currencyOf)
-        if (!before.feeNeedsRate && !after.feeNeedsRate) return false
-        return before.rateCurrency != after.rateCurrency || before.crossTransfer != after.crossTransfer || before.feeNeedsRate != after.feeNeedsRate
     }
 
     /** The date and the account fields take no input while 取得匯率 runs. */

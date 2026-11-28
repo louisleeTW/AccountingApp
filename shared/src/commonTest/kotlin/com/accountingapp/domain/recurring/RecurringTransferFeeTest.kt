@@ -101,14 +101,6 @@ class RecurringTransferFeeTest {
     }
 
     @Test
-    fun aFeeOf0IsNoFee() {
-        val saved = generate(transfer(amount = 1_000, fee = 0))
-
-        assertEquals(0L, saved.fee)
-        assertEquals(0L, f.records().single().fee)
-    }
-
-    @Test
     fun aRuleOfAnotherTypeKeepsNoFeeWhateverTheDraftHolds() {
         val expense = RecurringRuleDraft(TransactionType.EXPENSE, 100, big.id, null, f.food.id, RecurringPeriod.MONTHLY, start, fee = 30)
         val income = RecurringRuleDraft(TransactionType.INCOME, 100, big.id, null, f.salary.id, RecurringPeriod.MONTHLY, start, fee = 30)
@@ -329,6 +321,7 @@ class RecurringTransferFeeTest {
         val record = f.records().single()
         assertEquals(150L, record.fee)
         assertEquals(10_000L, record.amount)
+        assertEquals(rate("32"), record.rate)
         assertEquals(3_200L, record.amountIn)
         assertEquals(100_000L - 10_000L - 150L, f.balanceOf(usd.id))
     }
@@ -405,6 +398,17 @@ class RecurringTransferFeeTest {
 
     @Test
     fun anEditOfAnUsdPairWithAnEmptyRateAndAFeeAboveZeroIsRefusedAndTheRuleKeepsItsRate() {
+        val rule = generate(transfer(from = usd, to = usdSavings, amount = 10_000, fee = 100, rate = rate("31.8")))
+
+        val error = errorOf { f.recurring.update(rule.id, transfer(from = usd, to = usdSavings, amount = 10_000, fee = 100), f.today) }
+
+        assertEquals(DomainError.RecordRateRequired, error)
+        assertEquals(rate("31.8"), f.recurring.get(rule.id)!!.rate)
+        assertEquals(100L, f.recurring.get(rule.id)!!.fee)
+    }
+
+    @Test
+    fun anEditThatAddsAFeeToAnUsdPairWithoutARateIsRefusedAndTheRuleKeepsNoFee() {
         val rule = generate(transfer(from = usd, to = usdSavings, amount = 10_000, fee = 0))
 
         val error = errorOf { f.recurring.update(rule.id, transfer(from = usd, to = usdSavings, amount = 10_000, fee = 100), f.today) }

@@ -257,46 +257,7 @@ class RecurringFeeStorageTest {
      */
     private fun writeDataOfVersion(driver: SqlDriver, versionsAboveStage3: Int) {
         val n = versionsAboveStage3
-        if (n >= 1) ensureFixedCategoriesOnOldFile(driver, today)
-        if (n >= 2) driver.execute(null, POINTS_ACCOUNT_ROW, 0)
-        if (n >= 3) {
-            driver.execute(
-                null,
-                "INSERT INTO points_record (id, account_id, type, points, date, note, origin, saved_at, created_order) " +
-                    "VALUES ('points-record-1', 'account-4', 'DECREASE', 200, '2026-11-20', '兌換', 'MANUAL', 1764000000000, 1)",
-                0,
-            )
-        }
-        if (n >= 4) {
-            driver.execute(null, "INSERT INTO account VALUES ('account-5', '活存 A', 'CURRENT', 0, NULL, NULL, 0, 'TWD', NULL, NULL, NULL, NULL)", 0)
-            driver.execute(null, "INSERT INTO card VALUES ('card-1', '玉山', 'account-5', 5, 20, 150, NULL, 2000, 0)", 0)
-        }
-        if (n == 5) {
-            driver.execute(
-                null,
-                "INSERT INTO record (id, type, date, amount, account_id, category_id, note, created_order, saved_at, card_id, consumption_currency) " +
-                    "VALUES ('record-6', 'EXPENSE', '2026-11-12', 500, 'account-5', 'category-1', '刷卡', 6, 1764000500000, 'card-1', 'TWD')",
-                0,
-            )
-        }
-        if (n >= 6) {
-            driver.execute(
-                null,
-                "INSERT INTO record (id, type, date, amount, account_id, category_id, note, created_order, saved_at, card_id, consumption_currency, reward, reward_manual) " +
-                    "VALUES ('record-6', 'EXPENSE', '2026-11-12', 500, 'account-5', 'category-1', '刷卡', 6, 1764000500000, 'card-1', 'TWD', 8, 1)",
-                0,
-            )
-        }
-        if (n >= 5) driver.execute(null, "INSERT INTO card_payment VALUES ('payment-1', 'card-1', 700, '2026-11-15', 'account-5', '', 1, 1764000600000)", 0)
-        if (n >= 7) {
-            driver.execute(
-                null,
-                "INSERT INTO record (id, type, date, amount, account_id, to_account_id, note, created_order, saved_at, fee) " +
-                    "VALUES ('record-7', 'TRANSFER', '2026-11-20', 1000, 'account-1', 'account-5', '轉', 7, 1764000700000, 15)",
-                0,
-            )
-        }
-        if (n >= 8) driver.execute(null, "UPDATE recurring_rule SET period = 'EVERY_N_DAYS', interval_days = 30 WHERE id = 'rule-2'", 0)
+        writeEarlierStage4Data(driver, n, today)
         if (n >= 9) {
             driver.execute(null, "UPDATE recurring_rule SET card_id = 'card-1', consumption_currency = 'USD', rate = 32500000 WHERE id = 'rule-1'", 0)
         }
@@ -387,6 +348,9 @@ class RecurringFeeStorageTest {
         databaseFile.createFileOfStage4Version(9) { driver -> writeDataOfVersion(driver, 9) }
         val services = AccountingServices(databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 9L), today = { today })
         services.prepareOnFirstOpen()
+        val kept = services.recurring.get("rule-1")!!
+        assertEquals("card-1", kept.cardId)
+        assertEquals(0L, kept.fee)
         val bank = services.twd("新活存", 50_000)
         val reward = services.twd("新回饋", 0)
         val card = services.cards.create(CardDraft("新卡", bank.id, rewardRate = RewardRate.parse("1"), rewardAccountId = reward.id))
