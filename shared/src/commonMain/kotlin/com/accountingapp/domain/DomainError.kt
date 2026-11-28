@@ -104,6 +104,33 @@ sealed class DomainError {
 
     /** An archive of an account that is the bound account or the reward account of a card that is not archived. */
     data object AccountUsedByCard : DomainError()
+
+    /** A record is saved with a card that is archived, and the record did not already have that card. */
+    data object RecordCardArchived : DomainError()
+
+    /** A transfer has a card. A transfer has no payment method. */
+    data object CardNotAllowed : DomainError()
+
+    /** A record without a card has a consumption currency other than TWD. */
+    data object ConsumptionCurrencyNotAllowed : DomainError()
+
+    /** A card record in TWD, or a record without a card, has a credited amount (入帳金額). */
+    data object CreditedAmountNotAllowed : DomainError()
+
+    /** A card record in a foreign currency has no credited amount. */
+    data object CreditedAmountRequired : DomainError()
+
+    /** The credited amount of a card record is below 1 or above 999,999,999. */
+    data object CreditedAmountOutOfRange : DomainError()
+
+    /** The credited amount is neither the foreign amount converted at the rate nor the amount that the rate was recalculated from. */
+    data object CreditedAmountMismatch : DomainError()
+
+    /** The payment of a card does not exist. */
+    data object PaymentNotFound : DomainError()
+
+    /** The deduct account of a payment is a points account or a foreign account (an archived one gives [AccountArchived]). */
+    data object PaymentAccountInvalid : DomainError()
     data object AccountNotFound : DomainError()
     data object AccountArchived : DomainError()
     data object AccountNotArchived : DomainError()

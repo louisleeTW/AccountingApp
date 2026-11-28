@@ -15,6 +15,8 @@ import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardPayment
+import com.accountingapp.domain.card.CardPaymentRepository
 import com.accountingapp.domain.card.CardRepository
 import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
@@ -38,6 +40,7 @@ import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
 import com.accountingapp.data.db.Card as CardRow
+import com.accountingapp.data.db.Card_payment as CardPaymentRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Line_item as LineItemRow
 import com.accountingapp.data.db.Points_record as PointsRecordRow
@@ -174,6 +177,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
                 receipt_discount = transaction.receiptDiscount,
+                card_id = transaction.cardId,
+                consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
+                twd_amount = transaction.twdAmount,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -191,6 +197,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
                 receipt_discount = transaction.receiptDiscount,
+                card_id = transaction.cardId,
+                consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
+                twd_amount = transaction.twdAmount,
             )
             if (transaction.lineItems !== ItemsNotRead) {
                 queries.deleteLineItemsOf(transaction.id)
@@ -232,6 +241,9 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         storeId = store_id,
         lineItems = lineItems,
         receiptDiscount = receipt_discount,
+        cardId = card_id,
+        consumptionCurrency = consumption_currency?.let(Currency::valueOf) ?: Currency.TWD,
+        twdAmount = twd_amount,
     )
 
     private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)
@@ -372,6 +384,57 @@ class SqlDelightCardRepository(database: AccountingDatabase) : CardRepository {
         rewardAccountId = reward_account_id,
         initialUnpaid = initial_unpaid,
         archived = archived != 0L,
+    )
+}
+
+class SqlDelightCardPaymentRepository(database: AccountingDatabase) : CardPaymentRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): CardPayment? = queries.selectCardPayment(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<CardPayment> = queries.selectAllCardPayments().executeAsList().map { it.toDomain() }
+
+    override fun getOf(cardId: String): List<CardPayment> =
+        queries.selectCardPaymentsOf(cardId).executeAsList().map { it.toDomain() }
+
+    override fun save(payment: CardPayment) {
+        queries.transaction {
+            queries.insertCardPaymentIfMissing(
+                id = payment.id,
+                card_id = payment.cardId,
+                amount = payment.amount,
+                date = payment.date.isoText(),
+                account_id = payment.accountId,
+                note = payment.note,
+                created_order = payment.createdOrder,
+                saved_at = payment.savedAt,
+            )
+            queries.updateCardPayment(
+                id = payment.id,
+                card_id = payment.cardId,
+                amount = payment.amount,
+                date = payment.date.isoText(),
+                account_id = payment.accountId,
+                note = payment.note,
+                created_order = payment.createdOrder,
+                saved_at = payment.savedAt,
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deleteCardPayment(id)
+    }
+
+    private fun CardPaymentRow.toDomain() = CardPayment(
+        id = id,
+        cardId = card_id,
+        amount = amount,
+        date = parseIsoDate(date),
+        accountId = account_id,
+        note = note,
+        createdOrder = created_order,
+        savedAt = saved_at,
     )
 }
 

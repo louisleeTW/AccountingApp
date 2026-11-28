@@ -76,8 +76,8 @@ class CardStorageTest {
         ).value
 
     @Test
-    fun theCurrentSchemaIsFourVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsAndTheCards() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 4L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsFiveVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsAndTheCardRecords() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 5L, AccountingDatabase.Schema.version)
     }
 
     @Test

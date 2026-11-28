@@ -5,7 +5,9 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.budget.BudgetService
+import com.accountingapp.domain.card.CardPaymentService
 import com.accountingapp.domain.card.CardService
+import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.PointsService
@@ -27,8 +29,11 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val storeRepository = SqlDelightStoreRepository(database)
     private val pointsRecordRepository = SqlDelightPointsRecordRepository(database)
     private val cardRepository = SqlDelightCardRepository(database)
+    private val cardPaymentRepository = SqlDelightCardPaymentRepository(database)
 
-    val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository, stores = storeRepository)
+    val transactions = TransactionService(
+        transactionRepository, accountRepository, categoryRepository, stores = storeRepository, cards = cardRepository,
+    )
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
     val accounts = AccountService(
         accountRepository,
@@ -37,8 +42,10 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
         cards = cardRepository,
     )
     val cards = CardService(cardRepository, accountRepository)
+    val cardPayments = CardPaymentService(cardPaymentRepository, cardRepository, accountRepository)
+    val cardUnpaid = CardUnpaidService(cardRepository, transactionRepository, cardPaymentRepository)
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
-    val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository)
+    val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository, cardPaymentRepository)
     val points = PointsService(pointsRecordRepository, accountRepository)
     val monthly = MonthlyService(transactionRepository, categoryRepository, accountRepository, storeRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)

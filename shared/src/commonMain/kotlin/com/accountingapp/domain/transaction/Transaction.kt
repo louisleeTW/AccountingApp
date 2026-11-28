@@ -1,7 +1,9 @@
 package com.accountingapp.domain.transaction
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.money.TwdConversion
 
 enum class TransactionType { EXPENSE, INCOME, TRANSFER }
 
@@ -44,7 +46,42 @@ data class Transaction(
     val lineItems: List<LineItem> = emptyList(),
     /** The discount of the whole receipt, in the smallest unit of the currency; 0 when the record has no line items. */
     val receiptDiscount: Long = 0,
-)
+    /**
+     * The card that the record is paid with (付款方式), or null for 帳戶扣款, the default and every record of stage 3. An expense
+     * with a card is a 刷卡支出 and an income with a card is a 刷退; neither changes the balance of [accountId].
+     */
+    val cardId: String? = null,
+    /**
+     * The currency of a card record: TWD or one of the ten foreign currencies. [amount], the line items and the receipt
+     * discount are in this currency. TWD for a record without a card.
+     */
+    val consumptionCurrency: Currency = Currency.TWD,
+    /**
+     * 入帳金額 of a card record in a foreign currency: the TWD that the record puts into the unpaid amount, 1 to 999,999,999.
+     * Null for every other record; see [creditedTwd].
+     */
+    val twdAmount: Long? = null,
+) {
+    /**
+     * 入帳金額: the TWD amount that a card record puts into the unpaid amount of its card, the reports, and the budgets.
+     * It is [amount] for a card record in TWD, [twdAmount] for one in a foreign currency, and null for a record without a card.
+     */
+    val creditedTwd: Long?
+        get() = when {
+            cardId == null -> null
+            consumptionCurrency == Currency.TWD -> amount
+            else -> twdAmount
+        }
+
+    /** The currency that [amount] is in: the consumption currency of a card record, else [accountCurrency], the currency of the account. */
+    fun recordCurrency(accountCurrency: Currency): Currency = if (cardId != null) consumptionCurrency else accountCurrency
+
+    /**
+     * The TWD value of an expense or income: [creditedTwd] for a card record, else [amount] converted at [rate] from
+     * [accountCurrency].
+     */
+    fun twdValue(accountCurrency: Currency): Long = creditedTwd ?: TwdConversion.toTwd(amount, accountCurrency, rate)
+}
 
 /**
  * One line item of a record. The prices are in the smallest unit of the currency of the account of the record. The name
@@ -125,4 +162,10 @@ data class TransactionDraft(
     val receiptDiscount: Long = 0,
     /** For an expense or income: the store of the record, or null. A transfer has none. */
     val storeId: String? = null,
+    /** For an expense or income: the card of the payment method, or null for 帳戶扣款. A transfer has none. */
+    val cardId: String? = null,
+    /** With a card: the currency of [amount], the line items, and the receipt discount. Without a card it is TWD. */
+    val consumptionCurrency: Currency = Currency.TWD,
+    /** With a card in a foreign currency: 入帳金額, 1 to 999,999,999; it is [amount] converted at [rate], or the amount that gives the rate. Otherwise null. */
+    val twdAmount: Long? = null,
 )

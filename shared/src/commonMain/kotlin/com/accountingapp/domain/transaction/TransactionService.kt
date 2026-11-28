@@ -1,9 +1,12 @@
 package com.accountingapp.domain.transaction
 
+import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
+import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.fail
@@ -28,6 +31,8 @@ class TransactionService(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** The stores that a record can name. */
     private val stores: StoreRepository,
+    /** The cards that a record can be paid with. The services of the app always give it; the empty default is for tests of records without a card. */
+    private val cards: CardRepository = InMemoryCardRepository(),
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 
@@ -73,16 +78,17 @@ class TransactionService(
     }
 
     /**
-     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds], the category [keepCategoryId] and the
-     * store [keepStoreId] may be archived or disabled, because the thing that is edited already uses them.
+     * Checks the values of a draft as [add] does. The accounts of [keepAccountIds], the category [keepCategoryId], the
+     * store [keepStoreId] and the card [keepCardId] may be archived or disabled, because the thing that is edited already uses them.
      */
     fun check(
         draft: TransactionDraft,
         keepAccountIds: Set<String> = emptySet(),
         keepCategoryId: String? = null,
         keepStoreId: String? = null,
+        keepCardId: String? = null,
     ) {
-        validate(draft, keepAccountIds, keepCategoryId, keepStoreId)
+        validate(draft, keepAccountIds, keepCategoryId, keepStoreId, keepCardId)
     }
 
     fun delete(id: String) {
@@ -95,14 +101,28 @@ class TransactionService(
     private fun nextSavedAt(): Long = maxOf(clock(), (repository.getAll().maxOfOrNull { it.savedAt } ?: 0) + 1)
 
     private fun validate(draft: TransactionDraft, original: Transaction?) {
-        validate(draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId, original?.storeId)
+        validate(
+            draft, setOfNotNull(original?.accountId, original?.toAccountId), original?.categoryId, original?.storeId, original?.cardId,
+        )
     }
 
-    private fun validate(draft: TransactionDraft, originalAccounts: Set<String>, originalCategoryId: String?, originalStoreId: String?) {
+    /**
+     * The checks run in this order: the amount (in the currency of the account, or the consumption currency of a card
+     * record), the note, the account, the card, the line items, then the checks of the type.
+     */
+    private fun validate(
+        draft: TransactionDraft,
+        originalAccounts: Set<String>,
+        originalCategoryId: String?,
+        originalStoreId: String?,
+        originalCardId: String?,
+    ) {
         val source = draft.accountId?.let(accounts::get)
-        if (draft.amount !in 1..AmountLimits.maxInput(source?.currency ?: Currency.TWD)) fail(DomainError.AmountOutOfRange)
+        val amountCurrency = if (draft.cardId != null) draft.consumptionCurrency else source?.currency ?: Currency.TWD
+        if (draft.amount !in 1..AmountLimits.maxInput(amountCurrency)) fail(DomainError.AmountOutOfRange)
         if (draft.note.length > MAX_NOTE_LENGTH) fail(DomainError.NoteTooLong)
         checkAccount(draft.accountId, originalAccounts)
+        checkCard(draft, originalCardId)
         checkLineItems(draft)
         when (draft.type) {
             TransactionType.TRANSFER -> {
@@ -154,9 +174,45 @@ class TransactionService(
         if (item.discount < 0 || (product != null && item.discount > product)) fail(DomainError.LineItemDiscountOutOfRange)
     }
 
+    /**
+     * A record without a card has the currency of its account and no credited amount. A card is for an expense or an
+     * income, it must exist, and it must not be archived unless the record already has it.
+     */
+    private fun checkCard(draft: TransactionDraft, originalCardId: String?) {
+        val cardId = draft.cardId
+        if (cardId == null) {
+            if (draft.consumptionCurrency != Currency.TWD) fail(DomainError.ConsumptionCurrencyNotAllowed)
+            if (draft.twdAmount != null) fail(DomainError.CreditedAmountNotAllowed)
+            return
+        }
+        if (draft.type == TransactionType.TRANSFER) fail(DomainError.CardNotAllowed)
+        val card = cards.get(cardId) ?: fail(DomainError.CardNotFound)
+        if (card.archived && cardId != originalCardId) fail(DomainError.RecordCardArchived)
+    }
+
+    /**
+     * A card record in TWD has no rate and no credited amount; its credited amount is the amount. In a foreign currency
+     * it has a rate (at most 9,999.999999) and a credited amount from 1 to 999,999,999 that agrees with the rate: it is the
+     * amount converted at the rate, or the rate is the one that the edited credited amount gives. A record with
+     * a card does not use the currency of its account.
+     */
+    private fun checkCardCurrency(draft: TransactionDraft) {
+        if (draft.consumptionCurrency == Currency.TWD) {
+            if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
+            if (draft.twdAmount != null) fail(DomainError.CreditedAmountNotAllowed)
+            return
+        }
+        val rate = (draft.rate ?: fail(DomainError.RecordRateRequired)).requireWithinLimit()
+        val twd = draft.twdAmount ?: fail(DomainError.CreditedAmountRequired)
+        if (twd !in 1..Amounts.MAX_INPUT) fail(DomainError.CreditedAmountOutOfRange)
+        if (rate == TwdConversion.rateOf(twd, draft.amount, draft.consumptionCurrency)) return
+        if (twd != TwdConversion.toTwd(draft.amount, draft.consumptionCurrency, rate)) fail(DomainError.CreditedAmountMismatch)
+    }
+
     /** A foreign account needs a rate, a TWD account takes none, and neither takes an amount in. */
     private fun checkExpenseOrIncomeCurrency(draft: TransactionDraft, account: Account) {
         if (draft.amountIn != null) fail(DomainError.AmountInNotAllowed)
+        if (draft.cardId != null) return checkCardCurrency(draft)
         if (account.currency == Currency.TWD) {
             if (draft.rate != null) fail(DomainError.RecordRateNotAllowed)
         } else {
@@ -239,4 +295,7 @@ internal fun TransactionDraft.toTransaction(id: String, createdOrder: Long, recu
     lineItems = lineItems.map { it.copy(name = it.name.trim()) },
     receiptDiscount = receiptDiscount,
     storeId = storeId.takeIf { type != TransactionType.TRANSFER },
+    cardId = cardId.takeIf { type != TransactionType.TRANSFER },
+    consumptionCurrency = consumptionCurrency,
+    twdAmount = twdAmount.takeIf { type != TransactionType.TRANSFER && cardId != null && consumptionCurrency != Currency.TWD },
 )

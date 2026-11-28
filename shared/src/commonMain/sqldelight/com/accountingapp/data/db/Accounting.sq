@@ -40,7 +40,10 @@ CREATE TABLE record (
     amount_in INTEGER,
     saved_at INTEGER NOT NULL DEFAULT 0,
     store_id TEXT,
-    receipt_discount INTEGER NOT NULL DEFAULT 0
+    receipt_discount INTEGER NOT NULL DEFAULT 0,
+    card_id TEXT,
+    consumption_currency TEXT,
+    twd_amount INTEGER
 );
 
 -- The line items of a record, in the order of adding (position 0, 1, ...). They go with their record: the repository
@@ -97,6 +100,18 @@ CREATE TABLE card (
     reward_account_id TEXT,
     initial_unpaid INTEGER NOT NULL,
     archived INTEGER NOT NULL
+);
+
+-- A payment of a card (繳款). It lowers the balance of the account and the unpaid amount of the card; it is not a record.
+CREATE TABLE card_payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    card_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_order INTEGER NOT NULL,
+    saved_at INTEGER NOT NULL
 );
 
 CREATE TABLE recurring_rule (
@@ -156,14 +171,15 @@ SELECT * FROM record ORDER BY rowid;
 
 insertRecordIfMissing:
 INSERT OR IGNORE INTO record (id, type, date, amount, account_id, to_account_id, category_id, note, created_order, recurring,
-    rate, amount_in, saved_at, store_id, receipt_discount)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    rate, amount_in, saved_at, store_id, receipt_discount, card_id, consumption_currency, twd_amount)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateRecord:
 UPDATE record SET type = :type, date = :date, amount = :amount, account_id = :account_id,
     to_account_id = :to_account_id, category_id = :category_id, note = :note, created_order = :created_order,
     recurring = :recurring, rate = :rate, amount_in = :amount_in, saved_at = :saved_at, store_id = :store_id,
-    receipt_discount = :receipt_discount
+    receipt_discount = :receipt_discount, card_id = :card_id, consumption_currency = :consumption_currency,
+    twd_amount = :twd_amount
 WHERE id = :id;
 
 deleteRecord:
@@ -240,6 +256,27 @@ updateCard:
 UPDATE card SET name = :name, bound_account_id = :bound_account_id, closing_day = :closing_day, due_day = :due_day,
     reward_rate = :reward_rate, reward_account_id = :reward_account_id, initial_unpaid = :initial_unpaid, archived = :archived
 WHERE id = :id;
+
+selectCardPayment:
+SELECT * FROM card_payment WHERE id = ?;
+
+selectAllCardPayments:
+SELECT * FROM card_payment ORDER BY rowid;
+
+selectCardPaymentsOf:
+SELECT * FROM card_payment WHERE card_id = ? ORDER BY rowid;
+
+insertCardPaymentIfMissing:
+INSERT OR IGNORE INTO card_payment (id, card_id, amount, date, account_id, note, created_order, saved_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+updateCardPayment:
+UPDATE card_payment SET card_id = :card_id, amount = :amount, date = :date, account_id = :account_id, note = :note,
+    created_order = :created_order, saved_at = :saved_at
+WHERE id = :id;
+
+deleteCardPayment:
+DELETE FROM card_payment WHERE id = ?;
 
 selectRecurringRule:
 SELECT * FROM recurring_rule WHERE id = ?;
