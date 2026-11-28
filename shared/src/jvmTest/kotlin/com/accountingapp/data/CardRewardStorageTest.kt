@@ -276,6 +276,45 @@ class CardRewardStorageTest {
     }
 
     @Test
+    fun anEditAndADeleteAfterARestartChangeAndDeleteThePostedRewardsAndLeaveNoRowWithoutItsPurchase() {
+        val opened = openNew()
+        val plainCard = opened.services.cards.create(CardDraft("無回饋卡", opened.bankId))
+        val e1 = opened.services.transactions.add(opened.draft(opened.cashCardId, 1_234))
+        val e2 = opened.services.transactions.add(opened.draft(opened.pointsCardId, 630, reward = 8, manual = true))
+        val e3 = opened.services.transactions.add(opened.draft(plainCard.id, 1_000))
+        opened.driver.close()
+
+        val first = reopen()
+        assertEquals(19L, first.transactions.get(e1.id)!!.reward)
+        assertFalse(first.transactions.get(e1.id)!!.rewardManual)
+        assertEquals(8L, first.transactions.get(e2.id)!!.reward)
+        assertTrue(first.transactions.get(e2.id)!!.rewardManual)
+        assertEquals(0L, first.transactions.get(e3.id)!!.reward)
+        assertFalse(first.transactions.get(e3.id)!!.rewardManual)
+        assertEquals(1_019L, first.balances.balanceOf(opened.rewardId))
+        assertEquals(8L, first.points.balanceOf(opened.pointsId))
+
+        val edited = first.transactions.edit(e1.id, opened.draft(opened.cashCardId, 1_234, reward = 22, manual = true))
+        first.transactions.delete(e2.id)
+        val second = reopen()
+        val driver = databaseFile.openDriver()
+
+        assertEquals(edited, second.transactions.get(e1.id))
+        assertEquals(22L, second.transactions.get(e1.id)!!.reward)
+        assertTrue(second.transactions.get(e1.id)!!.rewardManual)
+        assertNull(second.transactions.get(e2.id))
+        assertEquals(1L, rowCountWhere(driver, "record", "reward_for_id IS NOT NULL"))
+        assertEquals(1L, rowCountWhere(driver, "record", "reward_for_id = '${e1.id}' AND amount = 22"))
+        assertEquals(1_022L, second.balances.balanceOf(opened.rewardId))
+        assertTrue(second.points.list(opened.pointsId).isEmpty())
+        assertEquals(0L, second.points.balanceOf(opened.pointsId))
+        assertEquals(0L, rowCount(driver, "points_record"))
+        assertEquals(0L, rowCountWhere(driver, "record", "reward_for_id IS NOT NULL AND reward_for_id NOT IN (SELECT id FROM record)"))
+        assertEquals(3L, rowCount(driver, "record"))
+        driver.close()
+    }
+
+    @Test
     fun theNextIdsOfRecordsAndPointsRecordsFollowThePostedRewardsAfterARestart() {
         val opened = openNew()
         opened.services.transactions.add(opened.draft(opened.cashCardId, 1_000))

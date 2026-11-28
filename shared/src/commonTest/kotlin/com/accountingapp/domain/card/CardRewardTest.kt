@@ -1274,4 +1274,229 @@ class CardRewardTest {
         assertEquals(0L, edited.reward)
         assertTrue(world.postedCash(refund.id).isEmpty())
     }
+
+    // ---- QA round 1 (NORMAL-001, INVAL-001, INVAL-002, BOUND-001, DATA-004, DATA-006, DATA-008): rules that no test asserted ----
+
+    @Test
+    fun aRateWithTwoDecimalsIsUsedInFullSoTheCreditedAmount1000At12_34PercentGivesTheReward123() {
+        assertEquals(123L, CardReward.calculate(1_000, RewardRate.parse("12.34")))
+        // A rate cut to one decimal (12.3) would still give 123 for 1,000, so these rows tell the full rate from the cut one.
+        assertEquals(617L, CardReward.calculate(5_000, RewardRate.parse("12.34")))
+        assertEquals(1L, CardReward.calculate(1_000, RewardRate.parse("0.05")))
+        assertEquals(3L, CardReward.calculate(1_000, RewardRate.parse("0.25")))
+        val card = world.card("十二卡", "12.34", world.rewardBank)
+
+        val record = world.add(card, 1_000)
+
+        assertEquals(123L, record.reward)
+        assertFalse(record.rewardManual)
+        assertEquals(123L, world.postedCash(record.id).single().amount)
+        assertEquals(1_123L, world.balance(world.rewardBank))
+        assertEquals(617L, world.add(card, 5_000).reward)
+    }
+
+    @Test
+    fun theHalfRoundsUpAtTheRates0_5And1WhileTheValueJustBelowTheHalfRoundsDown() {
+        // 99 x 0.5% = 0.495, 150 x 1% = 1.5 (exact half), 149 x 1% = 1.49
+        assertEquals(0L, CardReward.calculate(99, RewardRate.parse("0.5")))
+        assertEquals(2L, CardReward.calculate(150, RewardRate.parse("1")))
+        assertEquals(1L, CardReward.calculate(149, RewardRate.parse("1")))
+        val halfCard = world.card("半趴卡", "0.5", world.rewardBank)
+        val oneCard = world.card("一趴卡", "1", world.rewardBank)
+
+        assertEquals(0L, world.add(halfCard, 99).reward)
+        assertEquals(2L, world.add(oneCard, 150).reward)
+        assertEquals(1L, world.add(oneCard, 149).reward)
+    }
+
+    @Test
+    fun anEditOfACardExpenseToARewardOutsideTheRangeIsRefusedAndTheSavedRewardAndThePostedCashRewardStay() {
+        val record = world.add(cashCard, 1_000)
+        val posted = world.postedCash(record.id).single()
+
+        assertEquals(DomainError.RewardOutOfRange, errorOf { world.transactions.edit(record.id, world.expense(cashCard, 1_000, reward = 1_000_000_000, manual = true)) })
+        assertEquals(DomainError.RewardOutOfRange, errorOf { world.transactions.edit(record.id, world.expense(cashCard, 1_000, reward = -1, manual = true)) })
+
+        assertEquals(record, world.transactions.get(record.id))
+        assertEquals(15L, world.transactions.get(record.id)!!.reward)
+        assertFalse(world.transactions.get(record.id)!!.rewardManual)
+        assertEquals(listOf(posted), world.postedCash(record.id))
+        assertEquals(1_015L, world.balance(world.rewardBank))
+    }
+
+    @Test
+    fun anEditOfACardExpenseToARewardOutsideTheRangeIsRefusedAndTheSavedRewardAndThePostedPointsRewardStay() {
+        val record = world.add(pointsCard, 1_000)
+        val posted = world.postedPoints(record.id).single()
+
+        assertEquals(DomainError.RewardOutOfRange, errorOf { world.transactions.edit(record.id, world.expense(pointsCard, 1_000, reward = 1_000_000_000, manual = true)) })
+        assertEquals(DomainError.RewardOutOfRange, errorOf { world.transactions.edit(record.id, world.expense(pointsCard, 1_000, reward = -1, manual = true)) })
+
+        assertEquals(record, world.transactions.get(record.id))
+        assertEquals(listOf(posted), world.postedPoints(record.id))
+        assertEquals(10L, world.pointsBalance(world.pointsA))
+    }
+
+    @Test
+    fun anEditOfTheAmountTheDateTheCategoryOrTheAccountOfThePostedCashRewardAloneIsRefusedAndTheRecordStaysAsItWas() {
+        val purchase = world.add(cashCard, 1_234)
+        val posted = world.postedCash(purchase.id).single()
+        val otherIncome = world.categories.add(CategoryType.INCOME, "獎金")
+        val drafts = listOf(
+            TransactionDraft(TransactionType.INCOME, world.day, 30, world.rewardBank.id, categoryId = posted.categoryId),
+            TransactionDraft(TransactionType.INCOME, CalendarDate(2026, 11, 21), posted.amount, world.rewardBank.id, categoryId = posted.categoryId),
+            TransactionDraft(TransactionType.INCOME, world.day, posted.amount, world.rewardBank.id, categoryId = otherIncome.id),
+            TransactionDraft(TransactionType.INCOME, world.day, posted.amount, world.bank.id, categoryId = posted.categoryId),
+        )
+
+        for (draft in drafts) {
+            assertEquals(DomainError.RewardRecordLocked, errorOf { world.transactions.edit(posted.id, draft) }, draft.toString())
+            assertEquals(posted, world.transactions.get(posted.id))
+        }
+        assertEquals(DomainError.RewardRecordLocked, errorOf { world.transactions.delete(posted.id) })
+
+        assertEquals(posted, world.transactions.get(posted.id))
+        assertEquals(1_019L, world.balance(world.rewardBank))
+        assertEquals(10_000L, world.balance(world.bank))
+    }
+
+    @Test
+    fun aManualIncomeInTheCategoryCardRewardCanBeAddedEditedAndDeletedAndTheBalanceFollows() {
+        val purchase = world.add(cashCard, 1_000)
+        val rewardCategory = world.fixedCategory(CategoryType.INCOME, "信用卡回饋")
+        fun income(amount: Long) = TransactionDraft(TransactionType.INCOME, world.day, amount, world.rewardBank.id, categoryId = rewardCategory.id)
+
+        val manual = world.transactions.add(income(50))
+        assertNull(manual.rewardForId)
+        assertFalse(manual.isPostedReward)
+        assertEquals(1_065L, world.balance(world.rewardBank))
+
+        world.transactions.edit(manual.id, income(60))
+        assertEquals(60L, world.transactions.get(manual.id)!!.amount)
+        assertEquals(1_075L, world.balance(world.rewardBank))
+
+        world.transactions.delete(manual.id)
+        assertNull(world.transactions.get(manual.id))
+        assertEquals(1_015L, world.balance(world.rewardBank))
+        assertEquals(15L, world.postedCash(purchase.id).single().amount)
+    }
+
+    @Test
+    fun aChangeOfTheRewardOfThePurchaseStillChangesThePostedCashRewardAfterRefusedEditsOfTheRewardRecordAlone() {
+        val purchase = world.add(cashCard, 1_234)
+        val posted = world.postedCash(purchase.id).single()
+        errorOf { world.transactions.edit(posted.id, TransactionDraft(TransactionType.INCOME, world.day, 30, world.rewardBank.id, categoryId = posted.categoryId)) }
+        errorOf { world.transactions.delete(posted.id) }
+
+        world.transactions.edit(purchase.id, world.expense(cashCard, 1_234, reward = 25, manual = true))
+
+        assertEquals(25L, world.postedCash(purchase.id).single().amount)
+        assertEquals(posted.id, world.postedCash(purchase.id).single().id)
+        assertEquals(1_025L, world.balance(world.rewardBank))
+    }
+
+    @Test
+    fun aRewardOf999999999OnAPointsAccountPostsAnIncreaseAndTheBalanceIsTheInitialPointsPlusTheReward() {
+        val miles = world.accounts.create("里程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 100)
+        val card = world.card("里程卡", "1", miles)
+
+        val record = world.add(card, 1_000, reward = 999_999_999, manual = true)
+
+        assertEquals(999_999_999L, record.reward)
+        val posted = world.postedPoints(record.id).single()
+        assertEquals(PointsRecordType.INCREASE, posted.type)
+        assertEquals(PointsRecordOrigin.CARD_REWARD, posted.origin)
+        assertEquals(999_999_999L, posted.points)
+        assertEquals(1_000_000_099L, world.pointsBalance(miles))
+        assertTrue(world.transactionRepository.getAll().none { it.rewardForId != null })
+    }
+
+    @Test
+    fun aRewardOf999999999OnACashAccountPostsTheIncomeAndTheBalanceIsTheInitialBalancePlusTheReward() {
+        val record = world.add(cashCard, 1_000, reward = 999_999_999, manual = true)
+
+        val posted = world.postedCash(record.id).single()
+        assertEquals(999_999_999L, posted.amount)
+        assertEquals(world.rewardBank.id, posted.accountId)
+        assertEquals(world.fixedCategory(CategoryType.INCOME, "信用卡回饋").id, posted.categoryId)
+        assertEquals(1_000_000_999L, world.balance(world.rewardBank))
+    }
+
+    @Test
+    fun aChangeOfAPointsRewardPurchaseToTheCategoryReconciliationAdjustmentDeletesThePostedPointsReward() {
+        val adjustment = world.fixedCategory(CategoryType.EXPENSE, "對帳調整")
+        val record = world.add(pointsCard, 630)
+        assertEquals(6L, record.reward)
+        assertEquals(6L, world.pointsBalance(world.pointsA))
+
+        val edited = world.transactions.edit(record.id, world.expense(pointsCard, 630, categoryId = adjustment.id))
+
+        assertEquals(0L, edited.reward)
+        assertFalse(edited.rewardManual)
+        assertEquals(adjustment.id, edited.categoryId)
+        assertTrue(world.postedPoints(record.id).isEmpty())
+        assertTrue(world.pointsRepository.getAll().isEmpty())
+        assertEquals(0L, world.pointsBalance(world.pointsA))
+    }
+
+    @Test
+    fun theDeleteOfAPurchaseAfterTheCardChangedItsRewardAccountToAPointsAccountDeletesTheCashRewardOnItsOriginalAccount() {
+        val record = world.add(cashCard, 1_234)
+        world.setRate(cashCard, "1.5", world.pointsB)
+        world.transactions.edit(record.id, world.expense(cashCard, 1_234, reward = 25, manual = true))
+        assertEquals(1_025L, world.balance(world.rewardBank))
+
+        world.transactions.delete(record.id)
+
+        assertTrue(world.postedCash(record.id).isEmpty())
+        assertTrue(world.pointsRepository.getAll().isEmpty())
+        assertEquals(1_000L, world.balance(world.rewardBank))
+        assertEquals(0L, world.pointsBalance(world.pointsB))
+        assertNull(world.transactions.get(record.id))
+    }
+
+    @Test
+    fun theDeleteOfAPurchaseAfterTheCardLostItsRateDeletesThePointsRewardOnItsOriginalAccount() {
+        val record = world.add(pointsCard, 630)
+        world.setRate(pointsCard, null, null)
+        world.transactions.edit(record.id, world.expense(pointsCard, 630, reward = 8, manual = true))
+        assertEquals(8L, world.pointsBalance(world.pointsA))
+
+        world.transactions.delete(record.id)
+
+        assertTrue(world.postedPoints(record.id).isEmpty())
+        assertEquals(0L, world.pointsBalance(world.pointsA))
+        assertNull(world.transactions.get(record.id))
+    }
+
+    @Test
+    fun theDeleteOfAPurchaseAfterTheCardChangedItsRewardAccountToACashAccountDeletesThePointsRewardOnItsOriginalAccount() {
+        val record = world.add(pointsCard, 630)
+        world.setRate(pointsCard, "1", world.rewardCash)
+        world.transactions.edit(record.id, world.expense(pointsCard, 630, reward = 9, manual = true))
+        assertEquals(9L, world.pointsBalance(world.pointsA))
+
+        world.transactions.delete(record.id)
+
+        assertTrue(world.postedPoints(record.id).isEmpty())
+        assertEquals(0L, world.pointsBalance(world.pointsA))
+        assertEquals(0L, world.balance(world.rewardCash))
+    }
+
+    @Test
+    fun theDeleteOfAPurchaseWhoseCashRewardAccountIsArchivedDeletesTheRewardRecordAndTheBalanceFollows() {
+        val savings = world.accounts.create("儲蓄", AccountType.CURRENT, 500)
+        val record = world.add(cashCard, 1_234)
+        world.setRate(cashCard, "1.5", savings)
+        world.archiveAccount(world.rewardBank)
+        world.transactions.edit(record.id, world.expense(cashCard, 1_234, reward = 25, manual = true))
+        assertEquals(1_025L, world.balance(world.rewardBank))
+
+        world.transactions.delete(record.id)
+
+        assertTrue(world.postedCash(record.id).isEmpty())
+        assertEquals(1_000L, world.balance(world.rewardBank))
+        assertEquals(500L, world.balance(savings))
+        assertNull(world.transactions.get(record.id))
+    }
 }
