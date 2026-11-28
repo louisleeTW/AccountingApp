@@ -4,6 +4,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardRepository
 import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.money.Currency
@@ -529,6 +530,80 @@ class RecurringFormCardTest {
     }
 
     @Test
+    fun theSmallestAndTheLargestAmountOfNewTaiwanDollarsAreAcceptedWithNoMessageAndTheRuleCanBeSaved() {
+        val card = w.card("玉山")
+
+        for (amount in listOf("1", "999999999")) {
+            val m = cardForm(card, amount = amount)
+
+            assertNull(m.shownError(RecurringField.Amount), amount)
+            assertNull(m.check.messages[RecurringField.Amount], amount)
+            assertTrue(m.canSave, amount)
+        }
+    }
+
+    @Test
+    fun theSmallestAndTheLargestAmountOfJpyAreAcceptedWithNoMessageAndTheRuleCanBeSaved() {
+        val card = w.card("玉山")
+
+        val smallest = cardForm(card, Currency.JPY, amount = "1", rate = "1")
+        val largest = cardForm(card, Currency.JPY, amount = "999999999", rate = "1")
+
+        assertNull(smallest.shownError(RecurringField.Amount))
+        assertTrue(smallest.canSave)
+        assertEquals("NT$ 1", smallest.view().creditedText)
+        assertNull(largest.shownError(RecurringField.Amount))
+        assertTrue(largest.canSave)
+        assertEquals("NT$ 999,999,999", largest.view().creditedText)
+    }
+
+    @Test
+    fun theSmallestAmountOfUsdIsAcceptedWithNoMessageAndTheLargestAmountOfUsdWithTheSmallestRateCanBeSaved() {
+        val card = w.card("玉山")
+
+        val smallest = cardForm(card, Currency.USD, amount = "0.01", rate = "100")
+        val largest = cardForm(card, Currency.USD, amount = "999999999.99", rate = "0.000001")
+
+        assertNull(smallest.shownError(RecurringField.Amount))
+        assertNull(smallest.shownError(RecurringField.Rate))
+        assertTrue(smallest.canSave)
+        assertNull(largest.shownError(RecurringField.Amount))
+        assertNull(largest.shownError(RecurringField.Rate))
+        assertTrue(largest.canSave)
+    }
+
+    @Test
+    fun theLargestAmountOfUsdWithTheSmallestRateOf0Point000001ShowsACreditedAmountOf1000() {
+        val card = w.card("玉山")
+
+        val m = cardForm(card, Currency.USD, amount = "999999999.99", rate = "0.000001")
+
+        assertEquals("NT$ 1,000", m.view().creditedText)
+        assertNull(m.shownError(RecurringField.Rate))
+    }
+
+    @Test
+    fun anAmountOf1000UsdWithTheLargestRateOf9999Point999999ShowsACreditedAmountOf10000000() {
+        val card = w.card("玉山")
+
+        val m = cardForm(card, Currency.USD, amount = "1000", rate = "9999.999999")
+
+        assertEquals("NT$ 10,000,000", m.view().creditedText)
+        assertNull(m.shownError(RecurringField.Rate))
+        assertNull(m.shownError(RecurringField.Amount))
+        assertTrue(m.canSave)
+    }
+
+    @Test
+    fun anAmountOf0Point01UsdWithARateOf100ShowsACreditedAmountOf1() {
+        val card = w.card("玉山")
+
+        val m = cardForm(card, Currency.USD, amount = "0.01", rate = "100")
+
+        assertEquals("NT$ 1", m.view().creditedText)
+    }
+
+    @Test
     fun aRuleWithACardInNewTaiwanDollarsNeedsNoRateAndCanBeSaved() {
         val card = w.card("玉山")
         val m = cardForm(card, amount = "1200")
@@ -618,6 +693,36 @@ class RecurringFormCardTest {
         m.finishOptionsRead(m.readOptions())
         assertTrue(m.view().paymentMethodEnabled)
         assertEquals("玉山", m.view().paymentMethodName)
+    }
+
+    @Test
+    fun whileTheOptionsLoadTheConsumptionCurrencyOfARuleWithAForeignCardShowsOffAndShowsOnWhenTheyAreRead() {
+        val card = w.card("玉山")
+        val rule = w.recurring.create(w.cardRule(card, start = start), w.today).rule
+        val m = model(rule.id)
+        m.open()
+        assertNull(m.finishRuleRead(m.readRule()))
+
+        val loading = m.view()
+        assertTrue(loading.optionsLoading)
+        assertTrue(loading.showsConsumptionCurrency)
+        assertFalse(loading.consumptionCurrencyEnabled)
+        m.finishOptionsRead(m.readOptions())
+        assertTrue(m.view().consumptionCurrencyEnabled)
+    }
+
+    @Test
+    fun whileTheOptionsLoadTheAccountFieldOfARuleWithACardShowsOffAndShowsOnWhenTheyAreRead() {
+        val card = w.card("玉山")
+        val rule = w.recurring.create(w.cardRule(card, start = start), w.today).rule
+        val m = model(rule.id)
+        m.open()
+        assertNull(m.finishRuleRead(m.readRule()))
+
+        assertTrue(m.view().optionsLoading)
+        assertFalse(m.view().accountFieldEnabled)
+        m.finishOptionsRead(m.readOptions())
+        assertTrue(m.view().accountFieldEnabled)
     }
 
     @Test
@@ -730,6 +835,26 @@ class RecurringFormCardTest {
         assertEquals(listOf("帳戶扣款", "旅遊卡（已封存）", "日常卡"), labels(view.paymentMethodOptions))
         assertEquals(card.id, view.paymentMethodOptions[1].id)
         assertEquals(active.id, view.paymentMethodOptions[2].id)
+    }
+
+    @Test
+    fun anEditOfARuleWhoseOnlyCardIsArchivedStillShowsTheFieldWithTheArchivedNameTheHintTheCurrencyAndTheRate() {
+        val card = w.card("玉山")
+        val rule = w.recurring.create(w.cardRule(card, start = start), w.today).rule
+        w.cards.archive(card.id)
+        assertEquals(emptyList(), w.cardRepo.getAll().filter { !it.archived })
+
+        val m = opened(rule.id)
+
+        val view = m.view()
+        assertTrue(view.showsPaymentMethod)
+        assertEquals(card.id, view.paymentMethodId)
+        assertEquals("玉山（已封存）", view.paymentMethodName)
+        assertEquals("此規則在還原此信用卡或改選其他付款方式前不產生紀錄；不更改此欄位也可儲存，規則仍無法產生紀錄", view.paymentMethodHint)
+        assertEquals(listOf("帳戶扣款", "玉山（已封存）"), labels(view.paymentMethodOptions))
+        assertTrue(view.showsConsumptionCurrency)
+        assertEquals(Currency.USD, view.consumptionCurrency)
+        assertEquals("32.50", m.state.form.rateText)
     }
 
     @Test
@@ -1130,6 +1255,48 @@ class RecurringListCardTest {
             listOf("帳戶「活存」已封存，暫不產生紀錄", "分類「餐飲」已停用，暫不產生紀錄", "信用卡「玉山」已封存，暫不產生紀錄"),
             row.reasonLines,
         )
+    }
+
+    @Test
+    fun theThreeRowsOfACardRuleANewTaiwanDollarCardRuleAndARuleWithoutACardShowTheirCellsAndTheArchivedCardTouchesTheCardRulesOnly() {
+        val card = w.card("玉山")
+        w.recurring.create(w.cardRule(card, start = start, amount = 1_000, currency = Currency.USD), w.today)
+        w.recurring.create(w.cardRule(card, start = start, amount = 1_234, currency = Currency.TWD), w.today)
+        w.recurring.create(
+            RecurringRuleDraft(TransactionType.EXPENSE, 100, w.bank.id, null, w.food.id, RecurringPeriod.MONTHLY, start),
+            w.today,
+        )
+
+        fun byAmount() = rows().associateBy { it.amountText }
+        val before = byAmount()
+        assertEquals(setOf("USD 10.00", "NT$ 1,234", "NT$ 100"), before.keys)
+        assertEquals("活存（玉山）", before.getValue("USD 10.00").accountText)
+        assertEquals("活存（玉山）", before.getValue("NT$ 1,234").accountText)
+        assertEquals("活存", before.getValue("NT$ 100").accountText)
+        assertEquals(listOf(listOf("-"), listOf("-"), listOf("-")), before.values.map { it.reasonLines })
+
+        w.cards.archive(card.id)
+
+        val after = byAmount()
+        assertEquals(listOf("信用卡「玉山」已封存，暫不產生紀錄"), after.getValue("USD 10.00").reasonLines)
+        assertEquals(listOf("信用卡「玉山」已封存，暫不產生紀錄"), after.getValue("NT$ 1,234").reasonLines)
+        assertEquals(listOf("-"), after.getValue("NT$ 100").reasonLines)
+        assertEquals("活存（玉山）", after.getValue("USD 10.00").accountText)
+        assertEquals("活存（玉山）", after.getValue("NT$ 1,234").accountText)
+    }
+
+    @Test
+    fun aRenamedCardShowsItsNewNameInTheAccountCellOfTheRule() {
+        val card = w.card("玉山")
+        w.recurring.create(w.cardRule(card, start = start), w.today)
+        assertEquals("活存（玉山）", row().accountText)
+
+        w.cards.update(
+            card.id,
+            CardDraft("玉山Pro", card.boundAccountId, card.closingDay, card.dueDay, card.rewardRate, card.rewardAccountId, card.initialUnpaid),
+        )
+
+        assertEquals("活存（玉山Pro）", row().accountText)
     }
 
     @Test

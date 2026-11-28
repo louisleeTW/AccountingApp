@@ -214,6 +214,27 @@ class RecurringCardTest {
     }
 
     @Test
+    fun aRecordMadeBeforeTheCardWasRebuiltToAnotherAccountStaysOnTheOldAccountAndTheLaterRecordIsOnTheNewBoundAccount() {
+        val card = w.card(rate = null, reward = null)
+        w.today = date(2026, 11, 10)
+        val rule = w.recurring.create(w.cardRule(card, start = date(2026, 11, 10), amount = 300, currency = Currency.TWD), w.today).rule
+        w.today = date(2026, 11, 12)
+        w.rebind(card, w.otherBank)
+
+        w.recurring.catchUp(date(2026, 12, 10))
+
+        val records = w.cardRecords().sortedBy { it.date }
+        assertEquals(listOf(date(2026, 11, 10), date(2026, 12, 10)), records.map { it.date })
+        assertEquals(w.bank.id, records[0].accountId)
+        assertEquals(w.otherBank.id, records[1].accountId)
+        assertEquals(listOf(card.id, card.id), records.map { it.cardId })
+        assertEquals(w.bank.id, w.recurring.get(rule.id)!!.accountId)
+        assertEquals(600L, w.unpaid.of(card.id, date(2026, 12, 10)).unpaid)
+        assertEquals(10_000L, w.balances.balanceOf(w.bank.id))
+        assertEquals(5_000L, w.balances.balanceOf(w.otherBank.id))
+    }
+
+    @Test
     fun aCatchUpOfSeveralDueDatesSavesAllCardExpensesAndPostsTheRewardOfEachOnItsOwnDate() {
         val card = w.card(rate = "1")
         w.today = date(2027, 1, 10)
