@@ -80,19 +80,22 @@ class ReconciliationService(
         val subject = resolveActive(target)
         checkMonth(month, today)
         val key = ReconciliationKey(target, month)
-        val current = repository.get(key)
-        if (current?.status == ReconciliationStatus.RECONCILED) fail(DomainError.ReconciliationAlreadyReconciled)
-        val limit = ReconciliationLimits.maxActual(subject.currency)
-        if (actualAmount !in -limit..limit) fail(DomainError.ReconciliationActualOutOfRange)
-        val reconciled = actualAmount == rowOf(subject, month).bookAmount
-        repository.save(
-            ReconciliationEntry(
-                key = key,
-                actualAmount = actualAmount,
-                status = if (reconciled) ReconciliationStatus.RECONCILED else ReconciliationStatus.UNRECONCILED,
-                reconcileDate = if (reconciled) today else current?.reconcileDate,
-            ),
-        )
+        // The book amount and the status are read and written in one unit, so a record write cannot fall between them.
+        atomic.run {
+            val current = repository.get(key)
+            if (current?.status == ReconciliationStatus.RECONCILED) fail(DomainError.ReconciliationAlreadyReconciled)
+            val limit = ReconciliationLimits.maxActual(subject.currency)
+            if (actualAmount !in -limit..limit) fail(DomainError.ReconciliationActualOutOfRange)
+            val reconciled = actualAmount == rowOf(subject, month).bookAmount
+            repository.save(
+                ReconciliationEntry(
+                    key = key,
+                    actualAmount = actualAmount,
+                    status = if (reconciled) ReconciliationStatus.RECONCILED else ReconciliationStatus.UNRECONCILED,
+                    reconcileDate = if (reconciled) today else current?.reconcileDate,
+                ),
+            )
+        }
         return rowOf(subject, month)
     }
 
@@ -106,13 +109,14 @@ class ReconciliationService(
         val subject = resolveActive(target)
         checkMonth(month, today)
         if (expectedDifference == 0L) fail(DomainError.ReconciliationNoDifference)
-        val row = rowOf(subject, month)
-        if (row.difference != expectedDifference) fail(DomainError.ReconciliationDifferenceChanged)
-        if (row.status == ReconciliationStatus.RECONCILED) fail(DomainError.ReconciliationAlreadyReconciled)
-        if (row.differenceTooLargeToAdjust) fail(DomainError.ReconciliationDifferenceTooLarge)
-        val draft = adjustmentDraft(subject, row, expectedDifference)
-        val entry = requireNotNull(repository.get(ReconciliationKey(target, month)))
+        // The checks read the data inside the unit of writes, so a write between the check and the save cannot pass unseen.
         return atomic.run {
+            val row = rowOf(subject, month)
+            if (row.difference != expectedDifference) fail(DomainError.ReconciliationDifferenceChanged)
+            if (row.status == ReconciliationStatus.RECONCILED) fail(DomainError.ReconciliationAlreadyReconciled)
+            if (row.differenceTooLargeToAdjust) fail(DomainError.ReconciliationDifferenceTooLarge)
+            val draft = adjustmentDraft(subject, row, expectedDifference)
+            val entry = requireNotNull(repository.get(ReconciliationKey(target, month)))
             val created = transactions.add(draft)
             repository.save(entry.copy(status = ReconciliationStatus.RECONCILED, reconcileDate = today))
             created
