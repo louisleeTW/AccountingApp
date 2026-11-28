@@ -22,6 +22,8 @@ android {
     testOptions {
         // The Compose runtime calls android.os.Trace; the redraw tests of the screen state run a real composition on the JVM.
         unitTests.isReturnDefaultValues = true
+        // The layout tests (Robolectric) draw a screen part with the real text layout and read the resources of the app.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -33,4 +35,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
 
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
 }
