@@ -43,18 +43,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.withStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
 import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.lineBox
-import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_HEIGHT
@@ -64,21 +58,14 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_END
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_START
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_RADIUS
 import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
-import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.tealFinanceFormButtonGap
 import com.accountingapp.app.theme.tealFinanceRecurringMarkFill
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
-import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.domain.systemToday
-import com.accountingapp.presentation.DeleteDialogView
 import com.accountingapp.presentation.FieldLook
-import com.accountingapp.presentation.MinimumDialogView
 import com.accountingapp.presentation.LoadState
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.FormCancelResult
@@ -165,13 +152,8 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_SPINNER
 import androidx.compose.foundation.shape.CircleShape
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.LoadingSite
-import com.accountingapp.app.theme.DialogKind
-import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
-import com.accountingapp.presentation.DialogButtonLook
 import androidx.compose.foundation.layout.heightIn
 
 /**
@@ -420,7 +402,7 @@ fun TransactionFormScreen(
             )
         }
         v.deleteDialog?.let { dialog ->
-            DeleteRecordDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
+            DeleteConfirmDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
         }
         v.transferDialog?.let { dialog ->
             FormDiscardDialog(
@@ -668,71 +650,6 @@ private fun RecordOptionPicker(
         sheetTitle = sheetTitle,
         onPick = onPick,
     )
-}
-
-/** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
-@Composable
-internal fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
-    val warning = MaterialTheme.extraColors.warning
-    DialogFrame(
-        title = dialog.title,
-        saving = false,
-        onDismiss = onBack,
-        actions = {
-            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
-            // buttons keep their normal colours.
-            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
-            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
-        },
-    ) {
-        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
-            dialog.lines.forEach { line ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(tealFinanceMinimumBalanceEntryFill(warning))
-                        .border(1.dp, warning, MaterialTheme.shapes.small)
-                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
-                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
-                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
-                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
-                    Alignment.Top,
-                ) {
-                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
-                    Text(
-                        buildAnnotatedString {
-                            append(line.accountName + "：")
-                            withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
-                            append("，" + line.minimumText)
-                        },
-                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The delete dialog (size S). While deleting, the mask covers it and both buttons are off; a failure shows under the sentence. */
-@Composable
-internal fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    val look = dialogButtonLook(dialog.deleting)
-    DialogFrame(
-        title = dialog.title,
-        saving = dialog.deleting,
-        savingLayer = LayerKind.DeleteRecordDialog,
-        onDismiss = onCancel,
-        actions = {
-            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
-            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
-        },
-    ) {
-        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        dialog.error?.let { MessageBanner(it) }
-    }
 }
 
 /**

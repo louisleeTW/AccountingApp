@@ -410,9 +410,9 @@ internal fun PaymentFormContent(entry: PaymentFormEntry, screen: PaymentFormScre
                 onConfirm = actions::confirmDiscard,
             )
         }
-        view.minimumDialog?.let { MinimumBalanceDialog(it, onBack = actions::minimumBack, onConfirm = actions::minimumConfirm) }
+        if (parts.showsMinimumDialog) view.minimumDialog?.let { MinimumBalanceDialog(it, onBack = actions::minimumBack, onConfirm = actions::minimumConfirm) }
         // The model holds the failure of a delete in the dialog state; the frame (204:309) draws it as the snackbar, not as a box in the dialog.
-        view.deleteDialog?.let { DeleteRecordDialog(it.copy(error = null), onCancel = actions::cancelDelete, onConfirm = actions::confirmDelete) }
+        if (parts.showsDeleteDialog) view.deleteDialog?.let { DeleteConfirmDialog(it, onCancel = actions::cancelDelete, onConfirm = actions::confirmDelete, showsError = false) }
     }
 }
 
@@ -450,60 +450,68 @@ internal fun PaymentFormBody(entry: PaymentFormEntry, screen: PaymentFormScreenS
     }
 }
 
+/**
+ * Draws [content] for each of [rows]. The state of what [content] draws (the focus and the keyboard of a field) follows the row, not its
+ * position: when the error box of a failed options read goes away at 重試, the rows after it keep their own state. The key is fixed
+ * here, so a test of this function tests the key that the form gets. It is inline so that [content] keeps the scope of the column that
+ * it is drawn in.
+ */
+@Composable
+internal inline fun PaymentFormRowsKeyed(rows: List<PaymentFormRow>, content: @Composable (PaymentFormRow) -> Unit) {
+    rows.forEach { row -> key(row) { content(row) } }
+}
+
 /** The fields, in the order of [paymentFormRows]. They draw [view], an immutable value that Compose compares; every edit goes to [actions]. */
 @Composable
 private fun PaymentFormFields(view: PaymentFormView, actions: PaymentFormScreenActions, modifier: Modifier) {
     val form = view.form
     Column(modifier, Arrangement.spacedBy(TEAL_FINANCE_PAYMENT_FORM_GAP)) {
-        // The state of a field (its focus and its keyboard) follows its row, not its position: a row that comes or goes does not move it.
-        paymentFormRows(view).forEach { row ->
-            key(row) {
-                when (row) {
-                    PaymentFormRow.OptionsError -> view.optionsError?.let { CardOptionsError(it, view.retryLabel, actions::retry) }
-                    PaymentFormRow.Card -> PaymentCardField(PaymentFormTexts.CARD_LABEL, view.cardName)
-                    PaymentFormRow.Amount -> FormTextField(
-                        value = form.amountText,
-                        onValueChange = actions::setAmount,
-                        label = PaymentFormTexts.AMOUNT_LABEL,
-                        placeholder = PaymentFormTexts.AMOUNT_PLACEHOLDER,
-                        error = view.errors[PaymentField.Amount],
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        valueTransformation = ThousandsSeparatorTransformation,
-                    )
-                    PaymentFormRow.Date -> DateField(
-                        label = PaymentFormTexts.DATE_LABEL,
-                        date = form.date,
-                        onChange = { date -> date?.let(actions::setDate) },
-                        clearable = false,
-                        placeholder = PaymentFormTexts.DATE_PLACEHOLDER,
-                        showIcon = true,
-                        asSheet = true,
-                    )
-                    PaymentFormRow.Account -> CardPickField(
-                        label = PaymentFormTexts.ACCOUNT_LABEL,
-                        placeholder = PaymentFormTexts.ACCOUNT_PLACEHOLDER,
-                        value = paymentAccountValue(view),
-                        enabled = view.accountFieldEnabled,
-                        error = view.errors[PaymentField.Account],
-                        trailing = paymentPickTrailing(view),
-                    ) { close ->
-                        OptionSheet(
-                            title = PaymentFormTexts.ACCOUNT_SHEET_TITLE,
-                            options = paymentAccountOptions(view).map { it.id to it.label },
-                            selectedId = form.accountId,
-                            onDismiss = { close(); actions.touchAccount() },
-                        ) { id -> close(); actions.selectAccount(id) }
-                    }
-                    PaymentFormRow.Note -> FormTextField(
-                        value = form.note,
-                        onValueChange = actions::setNote,
-                        label = PaymentFormTexts.NOTE_LABEL,
-                        placeholder = PaymentFormTexts.NOTE_PLACEHOLDER,
-                        error = view.errors[PaymentField.Note],
-                        singleLine = false,
-                        counter = form.noteCounter,
-                    )
+        PaymentFormRowsKeyed(paymentFormRows(view)) { row ->
+            when (row) {
+                PaymentFormRow.OptionsError -> view.optionsError?.let { OptionsReadErrorBox(it, view.retryLabel, actions::retry) }
+                PaymentFormRow.Card -> PaymentCardField(PaymentFormTexts.CARD_LABEL, view.cardName)
+                PaymentFormRow.Amount -> FormTextField(
+                    value = form.amountText,
+                    onValueChange = actions::setAmount,
+                    label = PaymentFormTexts.AMOUNT_LABEL,
+                    placeholder = PaymentFormTexts.AMOUNT_PLACEHOLDER,
+                    error = view.errors[PaymentField.Amount],
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    valueTransformation = ThousandsSeparatorTransformation,
+                )
+                PaymentFormRow.Date -> DateField(
+                    label = PaymentFormTexts.DATE_LABEL,
+                    date = form.date,
+                    onChange = { date -> date?.let(actions::setDate) },
+                    clearable = false,
+                    placeholder = PaymentFormTexts.DATE_PLACEHOLDER,
+                    showIcon = true,
+                    asSheet = true,
+                )
+                PaymentFormRow.Account -> PickSheetField(
+                    label = PaymentFormTexts.ACCOUNT_LABEL,
+                    placeholder = PaymentFormTexts.ACCOUNT_PLACEHOLDER,
+                    value = paymentAccountValue(view),
+                    enabled = view.accountFieldEnabled,
+                    error = view.errors[PaymentField.Account],
+                    trailing = paymentPickTrailing(view),
+                ) { close ->
+                    OptionSheet(
+                        title = PaymentFormTexts.ACCOUNT_SHEET_TITLE,
+                        options = paymentAccountOptions(view).map { it.id to it.label },
+                        selectedId = form.accountId,
+                        onDismiss = { close(); actions.touchAccount() },
+                    ) { id -> close(); actions.selectAccount(id) }
                 }
+                PaymentFormRow.Note -> FormTextField(
+                    value = form.note,
+                    onValueChange = actions::setNote,
+                    label = PaymentFormTexts.NOTE_LABEL,
+                    placeholder = PaymentFormTexts.NOTE_PLACEHOLDER,
+                    error = view.errors[PaymentField.Note],
+                    singleLine = false,
+                    counter = form.noteCounter,
+                )
             }
         }
     }

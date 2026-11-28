@@ -140,7 +140,7 @@ val TealFinanceAccountListLoadingLayer = SavingLayerStyle(
 /** Saving layer of the recurring rule form (frame node 49:1841). */
 val TealFinanceRecurringFormSavingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
 
-/** Saving layer of the delete record dialog (frame nodes 59:73 to 59:75): black at 0.40 with a spinner in a white circle. */
+/** Saving layer of the delete record dialog (frame nodes 59:73 to 59:75): black at 0.40 with a spinner in a white circle. `DeleteConfirmDialog` uses it for the record form and the payment form. */
 val TealFinanceDeleteRecordDialogSavingLayer = SavingLayerStyle(
     alpha = TEAL_FINANCE_OVERLAY_SCRIM_ALPHA, spinner = TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER, black = true, circle = true,
 )
@@ -256,7 +256,7 @@ enum class BusyDialogButtonStyle {
     NORMAL,
 }
 
-/** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. */
+/** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. [DeleteRecord] is the look of `DeleteConfirmDialog`, which the record form and the payment form share. */
 enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges, InputDialog }
 
 /** The look of the buttons of [kind] while its write runs; the discard dialog runs no write, so it keeps the normal colours. */

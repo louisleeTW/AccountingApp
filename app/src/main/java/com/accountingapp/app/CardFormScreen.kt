@@ -1,20 +1,16 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,20 +24,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PICK_SPINNER
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_RETRY_PADDING
-import com.accountingapp.app.theme.TealFinanceIcons
-import com.accountingapp.app.theme.tealFinanceFieldIconColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.app.theme.tealFinanceSheetGroupTitleStyle
 import com.accountingapp.presentation.CardField
@@ -404,7 +391,7 @@ private fun CardFormFields(view: CardFormView, actions: CardFormScreenActions, m
         cardFormRows(view).forEach { row ->
             key(row) {
                 when (row) {
-                    CardFormRow.OptionsError -> view.optionsError?.let { CardOptionsError(it, view.retryLabel, actions::retry) }
+                    CardFormRow.OptionsError -> view.optionsError?.let { OptionsReadErrorBox(it, view.retryLabel, actions::retry) }
                     CardFormRow.Name -> FormTextField(
                         value = form.name,
                         onValueChange = actions::setName,
@@ -414,7 +401,7 @@ private fun CardFormFields(view: CardFormView, actions: CardFormScreenActions, m
                         shape = shape,
                     )
                     CardFormRow.BoundAccount -> FieldWithHint(view.noBindableHint, view.addAccountLinkLabel, onLink = actions::addAccountLink, emphasizedLink = true, block = TEAL_FINANCE_CARD_FORM_HINT_BLOCK) {
-                        CardPickField(
+                        PickSheetField(
                             label = CardFormTexts.BOUND_ACCOUNT_LABEL,
                             placeholder = CardFormTexts.BOUND_ACCOUNT_PLACEHOLDER,
                             value = cardBoundValue(view),
@@ -457,7 +444,7 @@ private fun CardFormFields(view: CardFormView, actions: CardFormScreenActions, m
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = shape,
                     )
-                    CardFormRow.RewardAccount -> CardPickField(
+                    CardFormRow.RewardAccount -> PickSheetField(
                         label = CardFormTexts.REWARD_ACCOUNT_LABEL,
                         placeholder = CardFormTexts.REWARD_ACCOUNT_PLACEHOLDER,
                         value = cardRewardValue(view),
@@ -488,39 +475,6 @@ private fun CardFormFields(view: CardFormView, actions: CardFormScreenActions, m
 }
 
 /**
- * A pick field with a bottom sheet: a tap opens [sheet], which gets the function that closes it. The field is dimmed to 0.5 and takes no
- * tap while [enabled] is false (frames 202:222, 202:320); [trailing] draws the loading ring or the arrow.
- */
-@Composable
-internal fun CardPickField(
-    label: String,
-    placeholder: String,
-    value: String,
-    enabled: Boolean,
-    error: String?,
-    trailing: PickTrailing,
-    sheet: @Composable (close: () -> Unit) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    PressField(
-        value = value,
-        label = label,
-        placeholder = placeholder,
-        error = error,
-        enabled = enabled,
-        onClick = { open = true },
-        trailing = {
-            when (trailing) {
-                PickTrailing.Spinner -> TealFinanceSpinner(TEAL_FINANCE_CARD_FORM_PICK_SPINNER)
-                PickTrailing.Arrow -> Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme))
-            }
-        },
-        kind = FieldKind.Plain,
-    )
-    if (open && enabled) sheet { open = false }
-}
-
-/**
  * The reward account sheet (frame 200:263): the title, then each group with its title above its accounts. The sheet and its option rows
  * are those of [OptionSheet]; only the group title row is its own.
  */
@@ -537,29 +491,5 @@ private fun GroupedOptionSheet(title: String, rows: List<CardSheetRow>, onDismis
                 is CardSheetRow.Option -> OptionSheetRow(row.label, row.selected) { onPick(row.id) }
             }
         }
-    }
-}
-
-/**
- * The error box above the form after a failed read of the options (frame 202:277): the box of [MessageBanner] with the paddings of node
- * 202:283, and 重試 in the accent colour at the end as a text with 12 at each side (node 202:285, no button of 40).
- */
-@Composable
-internal fun CardOptionsError(text: String, retryLabel: String, onRetry: () -> Unit) {
-    MessageBannerBox(
-        text,
-        PaddingValues(
-            start = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START,
-            end = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END,
-            top = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
-            bottom = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
-        ),
-    ) {
-        Text(
-            retryLabel,
-            Modifier.clickable(role = Role.Button, onClick = onRetry).padding(horizontal = TEAL_FINANCE_CARD_FORM_RETRY_PADDING),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }

@@ -143,6 +143,26 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
 import com.accountingapp.app.theme.tealFinanceTextFieldMinHeight
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.DialogKind
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PICK_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_RETRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
+import com.accountingapp.presentation.DeleteDialogView
+import com.accountingapp.presentation.MinimumDialogView
+import com.accountingapp.presentation.dialogButtonLook
+import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.busyButtonStyle
@@ -1839,5 +1859,130 @@ fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
 fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
     IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
         Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+/**
+ * A pick field with a bottom sheet (shared by the card form and the payment form): a tap opens [sheet], which gets the function that closes it. The field is dimmed to 0.5 and takes no
+ * tap while [enabled] is false (frames 202:222, 202:320); [trailing] draws the loading ring or the arrow.
+ */
+@Composable
+internal fun PickSheetField(
+    label: String,
+    placeholder: String,
+    value: String,
+    enabled: Boolean,
+    error: String?,
+    trailing: PickTrailing,
+    sheet: @Composable (close: () -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    PressField(
+        value = value,
+        label = label,
+        placeholder = placeholder,
+        error = error,
+        enabled = enabled,
+        onClick = { open = true },
+        trailing = {
+            when (trailing) {
+                PickTrailing.Spinner -> TealFinanceSpinner(TEAL_FINANCE_CARD_FORM_PICK_SPINNER)
+                PickTrailing.Arrow -> Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme))
+            }
+        },
+        kind = FieldKind.Plain,
+    )
+    if (open && enabled) sheet { open = false }
+}
+
+/**
+ * The error box above a form after a failed read of the options (frame 202:277; the card form and the payment form draw it): the box of [MessageBanner] with the paddings of node
+ * 202:283, and 重試 in the accent colour at the end as a text with 12 at each side (node 202:285, no button of 40).
+ */
+@Composable
+internal fun OptionsReadErrorBox(text: String, retryLabel: String, onRetry: () -> Unit) {
+    MessageBannerBox(
+        text,
+        PaddingValues(
+            start = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START,
+            end = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END,
+            top = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+            bottom = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+        ),
+    ) {
+        Text(
+            retryLabel,
+            Modifier.clickable(role = Role.Button, onClick = onRetry).padding(horizontal = TEAL_FINANCE_CARD_FORM_RETRY_PADDING),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
+@Composable
+internal fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
+    val warning = MaterialTheme.extraColors.warning
+    DialogFrame(
+        title = dialog.title,
+        saving = false,
+        onDismiss = onBack,
+        actions = {
+            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
+            // buttons keep their normal colours.
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
+            dialog.lines.forEach { line ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(tealFinanceMinimumBalanceEntryFill(warning))
+                        .border(1.dp, warning, MaterialTheme.shapes.small)
+                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
+                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
+                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
+                    Alignment.Top,
+                ) {
+                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
+                    Text(
+                        buildAnnotatedString {
+                            append(line.accountName + "：")
+                            withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
+                            append("，" + line.minimumText)
+                        },
+                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The delete dialog (size S), shared by the record form and the payment form. While deleting, the mask covers it and both buttons are off;
+ * a failure shows under the sentence when [showsError] is true (the payment form shows it as the page message instead, frame 204:309).
+ */
+@Composable
+internal fun DeleteConfirmDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit, showsError: Boolean = true) {
+    val look = dialogButtonLook(dialog.deleting)
+    DialogFrame(
+        title = dialog.title,
+        saving = dialog.deleting,
+        savingLayer = LayerKind.DeleteRecordDialog,
+        onDismiss = onCancel,
+        actions = {
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        if (showsError) dialog.error?.let { MessageBanner(it) }
     }
 }
