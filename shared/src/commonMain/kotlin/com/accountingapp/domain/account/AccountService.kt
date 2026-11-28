@@ -6,7 +6,6 @@ import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.SequentialIds
 import com.accountingapp.domain.card.CardRepository
-import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
@@ -18,11 +17,11 @@ class AccountService(
     private val repository: AccountRepository,
     /** The records of the points accounts: an edit of the initial points checks the balance rule against them. */
     private val pointsRecords: PointsRecordRepository,
+    /** The cards: an account that a card which is not archived uses cannot be archived. */
+    private val cards: CardRepository,
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
     /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
     private val beforeUnarchive: (accountId: String) -> Unit = {},
-    /** The cards: an account that a card which is not archived uses cannot be archived. */
-    private val cards: CardRepository = InMemoryCardRepository(),
 ) {
     fun get(id: String): Account? = repository.get(id)
 

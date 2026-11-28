@@ -15,8 +15,8 @@ import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardRepository
 import com.accountingapp.domain.card.CardRepositoryContract
 import com.accountingapp.domain.card.RewardRate
-import com.accountingapp.domain.card.errorOf
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.errorOf
 import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.presentation.AccountListModel
@@ -304,13 +304,10 @@ class CardStorageTest {
 
     @Test
     fun aVersion10FileOfTheFixedCategorySubtaskKeepsItsDataAndTakesACard() {
-        databaseFile.createStage3Database()
-        val driver = databaseFile.openDriver()
         // The file as the app of the fixed-category subtask left it: schema version 10, the fixed categories ensured.
-        AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 1L)
-        driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 1}", 0)
-        AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
-        driver.close()
+        databaseFile.createFileOfStage4Version(1) { driver ->
+            AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+        }
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 1L)
         val services = AccountingServices(database, today = { today })
@@ -325,13 +322,8 @@ class CardStorageTest {
 
     @Test
     fun aVersion11FileWithAPointsAccountKeepsItAndTheAccountCanBeTheRewardAccountOfACard() {
-        databaseFile.createStage3Database()
-        val driver = databaseFile.openDriver()
         // The file as the app of the points-account-form subtask left it: schema version 11, a points account stored.
-        AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 2L)
-        driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 2}", 0)
-        driver.execute(null, "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)", 0)
-        driver.close()
+        databaseFile.createFileOfStage4Version(2) { driver -> driver.execute(null, POINTS_ACCOUNT_ROW, 0) }
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 2L)
         val services = AccountingServices(database, today = { today })
@@ -349,14 +341,11 @@ class CardStorageTest {
 
     @Test
     fun aVersion12FileWithPointsRecordsKeepsThemAndTakesACardAndTheBalanceIsKept() {
-        databaseFile.createStage3Database()
-        val driver = databaseFile.openDriver()
         // The file as the app of the points-records subtask left it: schema version 12, a points account and a record.
-        AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 3L)
-        driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 3}", 0)
-        driver.execute(null, "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)", 0)
-        driver.execute(null, "INSERT INTO points_record VALUES ('points-record-1', 'account-4', 'DECREASE', 200, '2026-11-20', '兌換', 'MANUAL', 1764000000000, 1)", 0)
-        driver.close()
+        databaseFile.createFileOfStage4Version(3) { driver ->
+            driver.execute(null, POINTS_ACCOUNT_ROW, 0)
+            driver.execute(null, "INSERT INTO points_record VALUES ('points-record-1', 'account-4', 'DECREASE', 200, '2026-11-20', '兌換', 'MANUAL', 1764000000000, 1)", 0)
+        }
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 3L)
         val services = AccountingServices(database, today = { today })
@@ -372,3 +361,19 @@ class CardStorageTest {
         assertNull(services.cards.get(card.id)!!.closingDay)
     }
 }
+
+/**
+ * Writes the file as the app of schema version `STAGE3_SCHEMA_VERSION + versionsAboveStage3` left it: the stage-3 file,
+ * migrated by that many versions, with `user_version` set, and [block] writes what that app stored.
+ */
+private fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int, block: (SqlDriver) -> Unit = {}) {
+    createStage3Database()
+    val driver = openDriver()
+    AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + versionsAboveStage3.toLong())
+    driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + versionsAboveStage3}", 0)
+    block(driver)
+    driver.close()
+}
+
+private const val POINTS_ACCOUNT_ROW =
+    "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)"

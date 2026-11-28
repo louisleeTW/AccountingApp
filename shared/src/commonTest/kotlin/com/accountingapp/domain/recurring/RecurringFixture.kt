@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -44,7 +45,7 @@ class RecurringFixture {
     val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     val recurring = RecurringService(ruleRepo, transactions, accountRepo, categoryRepo)
-    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), beforeUnarchive = { recurring.onAccountRestored(it, today) })
+    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository(), beforeUnarchive = { recurring.onAccountRestored(it, today) })
     val categories = CategoryService(categoryRepo, beforeEnable = { recurring.onCategoryEnabled(it, today) })
 
     val bank = accounts.create("活存", AccountType.CURRENT, 10_000)

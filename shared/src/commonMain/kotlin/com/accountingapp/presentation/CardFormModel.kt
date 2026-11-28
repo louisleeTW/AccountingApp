@@ -524,15 +524,15 @@ class CardFormModel(
         var form = state.form
         var touched = state.touched
         if (outcome is CardSaveOutcome.Stay) {
-            // An account that the save found archived is cleared, and it is not offered again.
+            // An account that the save found archived is cleared from every field that holds it, and it is not offered again.
             val archivedIds = mutableSetOf<String>()
-            if (CardField.BoundAccount in outcome.clear) {
-                form.boundAccountId?.let(archivedIds::add)
+            if (CardField.BoundAccount in outcome.clear) form.boundAccountId?.let(archivedIds::add)
+            if (CardField.RewardAccount in outcome.clear) form.rewardAccountId?.let(archivedIds::add)
+            if (form.boundAccountId in archivedIds) {
                 form = form.copy(boundAccountId = null)
                 touched = touched - CardField.BoundAccount
             }
-            if (CardField.RewardAccount in outcome.clear) {
-                form.rewardAccountId?.let(archivedIds::add)
+            if (form.rewardAccountId in archivedIds) {
                 form = form.copy(rewardAccountId = null)
                 touched = touched - CardField.RewardAccount
             }

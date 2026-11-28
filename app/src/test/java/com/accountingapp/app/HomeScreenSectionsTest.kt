@@ -4,6 +4,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
@@ -24,7 +25,7 @@ import kotlin.test.assertIs
  */
 class HomeScreenSectionsTest {
     private val accountRepo = InMemoryAccountRepository()
-    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val home = HomeModel(AccountListModel(accounts, BalanceService(accountRepo, InMemoryTransactionRepository(), InMemoryPointsRecordRepository())))
 
     private fun page(body: HomePageModel.() -> Unit): HomePageModel = HomePageModel().apply(body)

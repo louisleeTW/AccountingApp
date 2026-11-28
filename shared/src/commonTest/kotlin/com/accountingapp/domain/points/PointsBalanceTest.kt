@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.errorOf
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService

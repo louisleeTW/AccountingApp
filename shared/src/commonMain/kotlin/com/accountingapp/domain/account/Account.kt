@@ -3,6 +3,7 @@ package com.accountingapp.domain.account
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.percentText
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 
@@ -39,15 +40,7 @@ class InterestRate private constructor(val hundredths: Int) {
     override fun equals(other: Any?): Boolean = other is InterestRate && other.hundredths == hundredths
     override fun hashCode(): Int = hundredths
 
-    override fun toString(): String {
-        val whole = hundredths / 100
-        val fraction = hundredths % 100
-        return when {
-            fraction == 0 -> "$whole"
-            fraction % 10 == 0 -> "$whole.${fraction / 10}"
-            else -> "$whole.${fraction.toString().padStart(2, '0')}"
-        }
-    }
+    override fun toString(): String = percentText(hundredths)
 
     companion object {
         private val pattern = Regex("""^(-?)(\d+)(?:\.(\d+))?$""")

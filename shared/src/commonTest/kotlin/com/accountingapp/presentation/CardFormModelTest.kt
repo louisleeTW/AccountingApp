@@ -33,8 +33,11 @@ class CardFormModelTest {
     private fun newModel(editId: String? = null) = CardFormModel(world.cards, world.accounts, editId)
 
     /** The form as the screen opens it: the card read (edit) and the options read, both finished. */
-    private fun ready(editId: String? = null): CardFormModel {
-        val model = newModel(editId)
+    private fun ready(editId: String? = null): CardFormModel = readyIn(world, editId)
+
+    /** The same as [ready] over the services of another world. */
+    private fun readyIn(source: CardWorld, editId: String? = null): CardFormModel {
+        val model = CardFormModel(source.cards, source.accounts, editId)
         model.open()
         if (editId != null) assertNull(model.finishCardRead(model.readCard()))
         model.finishOptionsRead(model.readOptions())
@@ -145,11 +148,29 @@ class CardFormModelTest {
     }
 
     @Test
+    fun theViewHoldsTheMessagesOfTheFieldsAndTheTitle() {
+        val model = ready()
+        model.fillRequired(name = "一".repeat(21))
+        model.setClosingDay("0")
+
+        val view = model.view()
+
+        assertEquals(
+            mapOf(CardField.Name to "名稱最多 20 字。", CardField.ClosingDay to "結帳日需為 1 到 31 的整數。"),
+            view.errors,
+        )
+        assertEquals("新增信用卡", view.title)
+        assertEquals("編輯信用卡", ready(addStoredCard().id).view().title)
+    }
+
+    @Test
     fun saveTurnsOnWhenTheNameAndTheBoundAccountAreFilled() {
         val model = ready()
         assertFalse(model.canSave)
+        assertEquals(SaveButtonLook.DISABLED, model.view().saveLook)
         model.setName("玉山")
         assertFalse(model.canSave)
+        assertEquals(SaveButtonLook.DISABLED, model.view().saveLook)
         model.selectBoundAccount(bound.id)
 
         assertTrue(model.canSave)
@@ -236,10 +257,11 @@ class CardFormModelTest {
         val model = ready()
         model.fillRequired()
 
-        for (text in listOf("0", "32", "-1", "5.5", "5.0", "abc", "1e1", "100", "99999999999")) {
+        for (text in listOf("0", "32", "-1", "5.5", "5.0", "abc", "1e1", "100", "9999999999", "2147483648", "99999999999")) {
             model.setClosingDay(text)
             assertEquals("結帳日需為 1 到 31 的整數。", model.shownError(CardField.ClosingDay), text)
             assertFalse(model.canSave, text)
+            assertEquals(SaveButtonLook.DISABLED, model.view().saveLook, text)
         }
     }
 
@@ -270,6 +292,17 @@ class CardFormModelTest {
     }
 
     @Test
+    fun aChangeOfTheClosingDayToAnotherValueKeepsTheDueDay() {
+        val model = ready()
+        model.setClosingDay("5")
+        model.setDueDay("20")
+
+        model.setClosingDay("6")
+
+        assertEquals("20", model.view().form.dueDayText)
+    }
+
+    @Test
     fun theDueDayTakesNoInputWhileTheClosingDayIsEmpty() {
         val model = ready()
 
@@ -284,7 +317,7 @@ class CardFormModelTest {
         model.fillRequired()
         model.setClosingDay("5")
 
-        for (text in listOf("0", "32", "-3", "2.5", "x")) {
+        for (text in listOf("0", "32", "-3", "2.5", "x", "2147483648", "9999999999")) {
             model.setDueDay(text)
             assertEquals("繳款截止日需為 1 到 31 的整數。", model.shownError(CardField.DueDay), text)
             assertFalse(model.canSave, text)
@@ -327,6 +360,9 @@ class CardFormModelTest {
     fun aRewardRateOfZeroOrBelowOrAboveOneHundredShowsTheRangeMessage() {
         val model = ready()
         model.fillRequired()
+        model.setRewardRate("1")
+        model.selectRewardAccount(reward.id)
+        assertTrue(model.canSave)
 
         for (text in listOf("0", "0.00", "-1", "100.01", "101", "120", "abc", "120.555")) {
             model.setRewardRate(text)
@@ -339,6 +375,9 @@ class CardFormModelTest {
     fun aRewardRateWithMoreThanTwoDecimalsShowsTheDecimalsMessage() {
         val model = ready()
         model.fillRequired()
+        model.setRewardRate("1")
+        model.selectRewardAccount(reward.id)
+        assertTrue(model.canSave)
 
         for (text in listOf("1.255", "0.001", "1.500")) {
             model.setRewardRate(text)
@@ -371,6 +410,17 @@ class CardFormModelTest {
         assertFalse(model.view().showsRewardAccount)
         model.setRewardRate("2")
         assertNull(model.view().form.rewardAccountId)
+    }
+
+    @Test
+    fun aChangeOfTheRewardRateToAnotherValueKeepsTheRewardAccount() {
+        val model = ready()
+        model.setRewardRate("1.5")
+        model.selectRewardAccount(reward.id)
+
+        model.setRewardRate("2")
+
+        assertEquals(reward.id, model.view().form.rewardAccountId)
     }
 
     @Test
@@ -409,6 +459,8 @@ class CardFormModelTest {
 
         assertNull(model.shownError(CardField.RewardAccount))
         assertTrue(model.canSave)
+        model.setRewardRate("2")
+        assertNull(model.shownError(CardField.RewardAccount))
     }
 
     @Test
@@ -496,9 +548,7 @@ class CardFormModelTest {
         localWorld.points("點數")
         val archived = localWorld.current("封存活存")
         localWorld.archiveAccount(archived)
-        val model = CardFormModel(localWorld.cards, localWorld.accounts)
-        model.open()
-        model.finishOptionsRead(model.readOptions())
+        val model = readyIn(localWorld)
 
         assertEquals(listOf("A活存", "b活存", "C活存"), model.view().boundOptions.map { it.label })
     }
@@ -516,9 +566,7 @@ class CardFormModelTest {
         localWorld.archiveAccount(archivedPoints)
         val archivedCash = localWorld.cash("封存現金")
         localWorld.archiveAccount(archivedCash)
-        val model = CardFormModel(localWorld.cards, localWorld.accounts)
-        model.open()
-        model.finishOptionsRead(model.readOptions())
+        val model = readyIn(localWorld)
 
         val groups = model.view().rewardGroups
 
@@ -555,9 +603,7 @@ class CardFormModelTest {
         assertEquals(listOf("新台幣帳戶", "點數帳戶"), view.rewardGroups.map { it.title })
         val onlyCash = CardWorld()
         onlyCash.current("活存 A")
-        val model = CardFormModel(onlyCash.cards, onlyCash.accounts)
-        model.open()
-        model.finishOptionsRead(model.readOptions())
+        val model = readyIn(onlyCash)
         assertEquals(listOf("新台幣帳戶"), model.view().rewardGroups.map { it.title })
     }
 
@@ -676,9 +722,7 @@ class CardFormModelTest {
         empty.cash("現金")
         empty.usdCurrent("美元活存")
         empty.points("點數")
-        val model = CardFormModel(empty.cards, empty.accounts)
-        model.open()
-        model.finishOptionsRead(model.readOptions())
+        val model = readyIn(empty)
         model.setName("玉山")
 
         val view = model.view()
@@ -726,9 +770,7 @@ class CardFormModelTest {
     @Test
     fun theLinkLeavesTheFormAndTheInputIsNotKept() {
         val empty = CardWorld()
-        val model = CardFormModel(empty.cards, empty.accounts)
-        model.open()
-        model.finishOptionsRead(model.readOptions())
+        val model = readyIn(empty)
         model.setName("玉山")
 
         assertEquals(FormLink.ToAddAccount, model.tapAddAccountLink())
@@ -758,6 +800,63 @@ class CardFormModelTest {
         assertTrue(model.view().cardLoading)
         assertFalse(model.view().canSave)
         assertEquals(CardForm(), model.view().form)
+    }
+
+    @Test
+    fun aFilledEditFormStaysOffWhileTheOptionsLoadAndAfterTheyFailed() {
+        val card = addStoredCard()
+        val loading = newModel(card.id)
+        loading.open()
+        assertNull(loading.finishCardRead(loading.readCard()))
+        assertTrue(loading.check.isValid)
+        assertFalse(loading.canSave)
+
+        flakyAccounts.failGetAll = true
+        val failed = newModel(card.id)
+        failed.open()
+        assertNull(failed.finishCardRead(failed.readCard()))
+        failed.finishOptionsRead(failed.readOptions())
+        assertTrue(failed.check.isValid)
+        assertFalse(failed.canSave)
+    }
+
+    @Test
+    fun theDropDownsStayOffWhileTheCardOfAnEditIsRead() {
+        val card = addStoredCard()
+        val model = newModel(card.id)
+        model.open()
+        model.finishOptionsRead(model.readOptions())
+
+        assertTrue(model.view().cardLoading)
+        assertFalse(model.view().boundFieldEnabled)
+        assertFalse(model.view().rewardFieldEnabled)
+    }
+
+    @Test
+    fun theFormTakesNoInputWhileTheCardOfAnEditIsRead() {
+        val card = addStoredCard()
+        val model = newModel(card.id)
+        model.open()
+
+        model.setName("改")
+        model.setClosingDay("5")
+        model.setInitialUnpaid("9")
+        model.setRewardRate("2")
+        model.touch(CardField.BoundAccount)
+
+        assertEquals(CardForm(), model.view().form)
+        assertTrue(model.state.touched.isEmpty())
+    }
+
+    @Test
+    fun theRetryDoesNothingWhileTheCardOfAnEditIsRead() {
+        val card = addStoredCard()
+        flakyAccounts.failGetAll = true
+        val model = newModel(card.id)
+        model.open()
+        model.finishOptionsRead(model.readOptions())
+
+        assertFalse(model.tapRetry())
     }
 
     @Test
@@ -1095,6 +1194,8 @@ class CardFormModelTest {
             CardSaveOutcome.GoBack("儲存失敗，此信用卡(卡A)已封存，無法編輯。", CardFormTarget.CardPage),
             outcome,
         )
+        assertFalse(model.view().saving)
+        assertNull(model.beginSave())
         assertEquals(2_000L, storedCard().initialUnpaid)
     }
 
@@ -1108,6 +1209,8 @@ class CardFormModelTest {
         val outcome = saveOf(model)
 
         assertEquals(CardSaveOutcome.GoBack("儲存失敗，此信用卡已不存在。", CardFormTarget.Accounts), outcome)
+        assertFalse(model.view().saving)
+        assertNull(model.beginSave())
     }
 
     @Test
@@ -1150,6 +1253,50 @@ class CardFormModelTest {
         assertNull(model.view().form.rewardAccountId)
         assertEquals(bound.id, model.view().form.boundAccountId)
         assertEquals("1.5", model.view().form.rewardRateText)
+        assertTrue(model.view().rewardGroups.none { group -> group.options.any { it.id == reward.id } })
+        model.selectRewardAccount(reward.id)
+        assertNull(model.view().form.rewardAccountId)
+    }
+
+    @Test
+    fun tableRow2AClearedRewardAccountShowsNoRequiredMessageUntilTheFieldIsTouchedAgain() {
+        val model = ready()
+        model.fillRequired()
+        model.setRewardRate("1.5")
+        model.selectRewardAccount(reward.id)
+        model.touch(CardField.RewardAccount)
+        world.archiveAccount(reward)
+        saveOf(model)
+
+        assertNull(model.shownError(CardField.RewardAccount))
+        assertFalse(model.canSave)
+    }
+
+    @Test
+    fun tableRow2WhenOneArchivedAccountIsTheBoundAndTheRewardAccountBothFieldsAreCleared() {
+        val other = world.current("活存 C")
+        val model = ready()
+        model.fillRequired()
+        model.setRewardRate("1.5")
+        model.selectRewardAccount(bound.id)
+        model.touch(CardField.RewardAccount)
+        world.archiveAccount(bound)
+
+        val outcome = saveOf(model)
+
+        assertEquals(
+            CardSaveOutcome.Stay("儲存失敗，帳戶(活存 A)已封存，請重新選擇。", setOf(CardField.BoundAccount)),
+            outcome,
+        )
+        assertNull(model.view().form.boundAccountId)
+        assertNull(model.view().form.rewardAccountId)
+        assertNull(model.shownError(CardField.RewardAccount))
+        model.selectBoundAccount(other.id)
+        assertFalse(model.canSave)
+        model.selectRewardAccount(other.id)
+        assertTrue(model.canSave)
+        assertEquals(CardSaveOutcome.Saved("新增成功，信用卡(玉山)已建立。"), saveOf(model))
+        assertEquals(other.id, storedCard().rewardAccountId)
     }
 
     @Test
@@ -1318,6 +1465,8 @@ class CardFormModelTest {
             CardSaveOutcome.GoBack("儲存失敗，此信用卡(卡A)已封存，無法編輯。", CardFormTarget.CardPage),
             saveOf(model),
         )
+        assertFalse(model.view().saving)
+        assertNull(model.beginSave())
     }
 
     @Test
@@ -1365,6 +1514,27 @@ class CardFormModelTest {
     }
 
     @Test
+    fun noFieldAndNoDropDownTakesInputWhileTheSaveRuns() {
+        val model = ready()
+        model.fillRequired()
+        model.setClosingDay("5")
+        model.setRewardRate("1")
+        model.selectRewardAccount(reward.id)
+        val before = model.view().form
+        assertNotNull(model.beginSave())
+
+        model.setClosingDay("6")
+        model.setDueDay("7")
+        model.setInitialUnpaid("9")
+        model.setRewardRate("2")
+        model.touch(CardField.RewardAccount)
+
+        assertEquals(before, model.view().form)
+        assertTrue(model.state.touched.isEmpty())
+        assertFalse(model.view().rewardFieldEnabled)
+    }
+
+    @Test
     fun saveCannotStartWhileTheFormIsInvalid() {
         val model = ready()
         model.setName("玉山")
@@ -1381,6 +1551,32 @@ class CardFormModelTest {
 
         assertNull(model.beginSave())
         assertEquals(1, world.cards.list(includeArchived = true).size)
+    }
+
+    @Test
+    fun aRequestWithAnInvalidValueIsAFailedSaveAndStoresNothing() {
+        val model = ready()
+        val forms = listOf(
+            CardForm(name = "玉山", boundAccountId = bound.id, closingDayText = "0"),
+            CardForm(name = "玉山", boundAccountId = bound.id, closingDayText = "5", dueDayText = "32"),
+            CardForm(name = "玉山", boundAccountId = bound.id, rewardRateText = "abc"),
+            CardForm(name = "玉山", boundAccountId = bound.id, initialUnpaidText = "abc"),
+        )
+
+        for (form in forms) {
+            assertEquals(CardSaveOutcome.Stay("儲存失敗，請重新操作。"), model.performSave(CardSaveRequest(form, null)), form.toString())
+        }
+
+        assertTrue(world.cards.list(includeArchived = true).isEmpty())
+    }
+
+    @Test
+    fun aDomainErrorThatNoScenarioNamesIsAFailedSave() {
+        val model = ready()
+        val form = CardForm(name = "玉山", boundAccountId = "account-404")
+
+        assertEquals(CardSaveOutcome.Stay("儲存失敗，請重新操作。"), model.performSave(CardSaveRequest(form, null)))
+        assertTrue(world.cards.list(includeArchived = true).isEmpty())
     }
 
     @Test

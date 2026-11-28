@@ -3,6 +3,7 @@ package com.accountingapp.domain.points
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.errorOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

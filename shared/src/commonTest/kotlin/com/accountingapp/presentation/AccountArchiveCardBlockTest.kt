@@ -8,7 +8,7 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardWorld
 import com.accountingapp.domain.card.RewardRate
-import com.accountingapp.domain.card.errorOf
+import com.accountingapp.domain.errorOf
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test

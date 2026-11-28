@@ -1,15 +1,13 @@
 package com.accountingapp.domain.points
 
 import com.accountingapp.domain.CalendarDate
-import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
-import kotlin.test.assertFailsWith
 
 /**
  * One points account (unit 點) with [initialPoints], and the services over in-memory repositories. [seed] writes a
@@ -21,7 +19,7 @@ class PointsFixture(initialPoints: Long = 0) {
     val recordRepository = InMemoryPointsRecordRepository()
     val transactionRepository = InMemoryTransactionRepository()
     var now = 1_000L
-    val accounts = AccountService(accountRepository, pointsRecords = recordRepository)
+    val accounts = AccountService(accountRepository, pointsRecords = recordRepository, cards = InMemoryCardRepository())
     val points = PointsService(recordRepository, accountRepository, clock = { now })
     val balances = BalanceService(accountRepository, transactionRepository, recordRepository)
     val account: Account = accounts.create("信用卡點數", AccountType.POINTS, 0, pointsUnit = "點", initialPoints = initialPoints)
@@ -55,5 +53,3 @@ class PointsFixture(initialPoints: Long = 0) {
 
     fun balance(): Long = points.balanceOf(account.id)
 }
-
-fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException> { block() }.error

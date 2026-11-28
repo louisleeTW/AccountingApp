@@ -24,6 +24,19 @@ abstract class CardRepositoryContract {
         archived = archived,
     )
 
+    /** A card with every optional field filled and the largest initial unpaid amount. */
+    private fun fullCard() = Card(
+        id = "card-1",
+        name = "玉山 \"主卡\"",
+        boundAccountId = "account-3",
+        closingDay = 31,
+        dueDay = 15,
+        rewardRate = RewardRate.parse("0.05"),
+        rewardAccountId = "account-9",
+        initialUnpaid = 999_999_999,
+        archived = true,
+    )
+
     @Test
     fun aMissingCardIsNull() {
         assertNull(newRepository().get("card-404"))
@@ -32,17 +45,7 @@ abstract class CardRepositoryContract {
     @Test
     fun aSavedCardIsReadBackWithEveryField() {
         val repository = newRepository()
-        val saved = Card(
-            id = "card-1",
-            name = "玉山 \"主卡\"",
-            boundAccountId = "account-3",
-            closingDay = 31,
-            dueDay = 15,
-            rewardRate = RewardRate.parse("0.05"),
-            rewardAccountId = "account-9",
-            initialUnpaid = 999_999_999,
-            archived = true,
-        )
+        val saved = fullCard()
 
         repository.save(saved)
 
@@ -84,6 +87,39 @@ abstract class CardRepositoryContract {
         assertEquals(listOf("card-1", "card-2"), repository.getAll().map { it.id })
         assertEquals("新名稱", repository.get("card-1")!!.name)
         assertEquals(true, repository.get("card-1")!!.archived)
+    }
+
+    @Test
+    fun aSecondSaveCanTurnEveryOptionalFieldToNull() {
+        val repository = newRepository()
+        val full = fullCard()
+        repository.save(full)
+
+        val cleared = full.copy(closingDay = null, dueDay = null, rewardRate = null, rewardAccountId = null)
+        repository.save(cleared)
+
+        assertEquals(cleared, repository.get("card-1"))
+    }
+
+    @Test
+    fun aSecondSaveReplacesEveryValueOfTheCard() {
+        val repository = newRepository()
+        repository.save(card("card-1"))
+
+        val changed = Card(
+            id = "card-1",
+            name = "新名稱",
+            boundAccountId = "account-4",
+            closingDay = 1,
+            dueDay = 2,
+            rewardRate = RewardRate.parse("1.5"),
+            rewardAccountId = "account-8",
+            initialUnpaid = 1,
+            archived = true,
+        )
+        repository.save(changed)
+
+        assertEquals(changed, repository.get("card-1"))
     }
 
     @Test

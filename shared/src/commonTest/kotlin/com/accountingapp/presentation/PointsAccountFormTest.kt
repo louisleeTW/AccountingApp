@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
@@ -21,7 +22,7 @@ import kotlin.test.assertTrue
  */
 class PointsAccountFormTest {
     private val repository = InMemoryAccountRepository()
-    private val service = AccountService(repository, InMemoryPointsRecordRepository())
+    private val service = AccountService(repository, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val model = AccountFormModel(service)
 
     private fun pointsForm(

@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -67,7 +68,7 @@ internal class RecordStoreFixture {
     val categoryRepo = InMemoryCategoryRepository()
     val transactionRepo = ItemsReadFailingTransactionRepository()
     val storeRepo = FlakyStoreRepository()
-    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
+    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone makes each save later than the one before. */

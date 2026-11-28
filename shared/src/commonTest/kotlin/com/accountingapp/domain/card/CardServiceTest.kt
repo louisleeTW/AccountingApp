@@ -1,6 +1,7 @@
 package com.accountingapp.domain.card
 
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.errorOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -283,6 +284,17 @@ class CardServiceTest {
         assertEquals(DomainError.CardRewardAccountArchived, errorOf { cards.create(draft(name = "卡B", rewardRate = rate, rewardAccountId = reward.id)) })
     }
 
+    @Test
+    fun theKindOfTheRewardAccountIsCheckedBeforeItsArchivedState() {
+        val archivedUsd = world.usdCurrent("封存美元")
+        world.archiveAccount(archivedUsd)
+
+        assertEquals(
+            DomainError.CardRewardAccountInvalid,
+            errorOf { cards.create(draft(rewardRate = RewardRate.parse("1"), rewardAccountId = archivedUsd.id)) },
+        )
+    }
+
     // ---- 初始未繳金額 ----
 
     @Test
@@ -326,11 +338,34 @@ class CardServiceTest {
     }
 
     @Test
+    fun aMissingRewardAccountIsReportedBeforeTheStateOfTheBoundAccount() {
+        val rate = RewardRate.parse("1")
+
+        world.archiveAccount(bound)
+        assertEquals(DomainError.CardRewardAccountRequired, errorOf { cards.create(draft(rewardRate = rate, rewardAccountId = null)) })
+        assertEquals(
+            DomainError.CardRewardAccountRequired,
+            errorOf { cards.create(draft(boundAccountId = world.cash().id, rewardRate = rate, rewardAccountId = null)) },
+        )
+    }
+
+    @Test
     fun anArchivedAccountIsReportedBeforeADuplicateName() {
         cards.create(draft(name = "玉山"))
         world.archiveAccount(bound)
 
         assertEquals(DomainError.CardBoundAccountArchived, errorOf { cards.create(draft(name = "玉山")) })
+    }
+
+    @Test
+    fun anArchivedRewardAccountIsReportedBeforeADuplicateName() {
+        cards.create(draft(name = "玉山"))
+        world.archiveAccount(reward)
+
+        assertEquals(
+            DomainError.CardRewardAccountArchived,
+            errorOf { cards.create(draft(name = "玉山", rewardRate = RewardRate.parse("1"), rewardAccountId = reward.id)) },
+        )
     }
 
     @Test
@@ -507,16 +542,17 @@ class CardServiceTest {
     // ---- list ----
 
     @Test
-    fun theListHasTheActiveCardsFirstThenTheArchivedOnesWhenRequestedEachByName() {
-        val b = cards.create(draft(name = "b卡"))
-        cards.create(draft(name = "A卡"))
-        val z = cards.create(draft(name = "z卡"))
+    fun theListHasTheActiveCardsFirstThenTheArchivedOnesWhenRequestedEachByNameIgnoringCase() {
+        cards.create(draft(name = "b卡"))
+        val z = cards.create(draft(name = "Z卡"))
+        cards.create(draft(name = "C卡"))
+        val a = cards.create(draft(name = "a卡"))
         cards.archive(z.id)
-        cards.archive(b.id)
+        cards.archive(a.id)
 
-        assertEquals(listOf("A卡"), cards.list().map { it.name })
-        assertEquals(listOf("A卡", "b卡", "z卡"), cards.list(includeArchived = true).map { it.name })
-        assertEquals(listOf(false, true, true), cards.list(includeArchived = true).map { it.archived })
+        assertEquals(listOf("b卡", "C卡"), cards.list().map { it.name })
+        assertEquals(listOf("b卡", "C卡", "a卡", "Z卡"), cards.list(includeArchived = true).map { it.name })
+        assertEquals(listOf(false, false, true, true), cards.list(includeArchived = true).map { it.archived })
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
@@ -52,7 +53,7 @@ class SqlDelightPersistenceTest {
         val firstDriver = openDriver()
         AccountingDatabase.Schema.create(firstDriver)
         val first = AccountingDatabase(firstDriver)
-        val accounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository())
+        val accounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository(), InMemoryCardRepository())
         val categories = CategoryService(SqlDelightCategoryRepository(first))
         val transactions = TransactionService(
             SqlDelightTransactionRepository(first),
@@ -81,7 +82,7 @@ class SqlDelightPersistenceTest {
         val firstDriver = openDriver()
         AccountingDatabase.Schema.create(firstDriver)
         val first = AccountingDatabase(firstDriver)
-        val firstAccounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository())
+        val firstAccounts = AccountService(SqlDelightAccountRepository(first), InMemoryPointsRecordRepository(), InMemoryCardRepository())
         val firstCategories = CategoryService(SqlDelightCategoryRepository(first))
         val firstTransactions = TransactionService(
             SqlDelightTransactionRepository(first),
@@ -99,7 +100,7 @@ class SqlDelightPersistenceTest {
         // Act: second app start with new services creates new rows.
         val secondDriver = openDriver()
         val second = AccountingDatabase(secondDriver)
-        val accounts = AccountService(SqlDelightAccountRepository(second), InMemoryPointsRecordRepository())
+        val accounts = AccountService(SqlDelightAccountRepository(second), InMemoryPointsRecordRepository(), InMemoryCardRepository())
         val categories = CategoryService(SqlDelightCategoryRepository(second))
         val transactions = TransactionService(
             SqlDelightTransactionRepository(second),

@@ -5,6 +5,7 @@ import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,7 +13,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class AccountCurrencyServiceTest {
-    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository())
 
     private fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException>(block = block).error
 

@@ -2,6 +2,7 @@ package com.accountingapp.domain.card
 
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.fail
+import com.accountingapp.domain.percentText
 
 /**
  * The reward rate of a card in percent: above 0 and at most 100, at most two decimals. It is kept in hundredths of a
@@ -12,15 +13,7 @@ class RewardRate private constructor(val hundredths: Int) {
     override fun hashCode(): Int = hundredths
 
     /** The percent text without trailing zeros: `1.5`, `1`, `0.05`, `12.34`. */
-    override fun toString(): String {
-        val whole = hundredths / 100
-        val fraction = hundredths % 100
-        return when {
-            fraction == 0 -> "$whole"
-            fraction % 10 == 0 -> "$whole.${fraction / 10}"
-            else -> "$whole.${fraction.toString().padStart(2, '0')}"
-        }
-    }
+    override fun toString(): String = percentText(hundredths)
 
     companion object {
         private const val MAX_HUNDREDTHS = 10_000

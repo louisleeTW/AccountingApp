@@ -1,7 +1,5 @@
 package com.accountingapp.domain.card
 
-import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
@@ -10,7 +8,6 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
-import kotlin.test.assertFailsWith
 
 /**
  * The services over in-memory repositories, and short ways to make the accounts that a card uses. [archiveAccount]
@@ -54,5 +51,3 @@ class CardWorld(
         initialUnpaid = 2_000,
     )
 }
-
-fun errorOf(block: () -> Unit): DomainError = assertFailsWith<DomainException> { block() }.error

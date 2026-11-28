@@ -6,6 +6,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
@@ -38,7 +39,7 @@ internal class RecordFormFixture {
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
     val transactionRepo = InMemoryTransactionRepository()
-    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
+    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone must make each save later than the one before. */

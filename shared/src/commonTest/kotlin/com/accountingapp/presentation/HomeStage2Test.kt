@@ -10,6 +10,7 @@ import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.recurring.CatchUpResult
 import com.accountingapp.domain.recurring.RecurringFixture
@@ -532,7 +533,7 @@ class HomeStage2Test {
         val repo = ThrowingBudgetRepository(com.accountingapp.domain.budget.InMemoryBudgetRepository())
         val accountRepo = ThrowingAccountRepository(fx.accountRepo)
         val budgets = com.accountingapp.domain.budget.BudgetService(
-            repo, AccountService(accountRepo, InMemoryPointsRecordRepository()), fx.categories, fx.transactionRepo,
+            repo, AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository()), fx.categories, fx.transactionRepo,
         )
         val model = BudgetPageModel(budgets, today = { fx.today })
         model.open()

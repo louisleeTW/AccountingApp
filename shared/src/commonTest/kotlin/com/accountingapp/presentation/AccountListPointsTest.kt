@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
@@ -31,7 +32,7 @@ class AccountListPointsTest {
     private val accountRepository = InMemoryAccountRepository()
     private val recordRepository = InMemoryPointsRecordRepository()
     private val transactionRepository = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepository, pointsRecords = recordRepository)
+    private val accounts = AccountService(accountRepository, pointsRecords = recordRepository, cards = InMemoryCardRepository())
     private val points = PointsService(recordRepository, accountRepository)
     private val balances = BalanceService(accountRepository, transactionRepository, recordRepository)
     private val model = AccountListModel(accounts, balances)

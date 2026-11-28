@@ -5,6 +5,7 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -39,7 +40,7 @@ class MonthlyPageSessionTest {
     private val storeRepo = InMemoryStoreRepository()
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = storeRepo)
     private val food = CategoryService(categoryRepo).add(CategoryType.EXPENSE, "餐飲")
-    private val cash: Account = AccountService(accountRepo, InMemoryPointsRecordRepository()).create("隨身現金", AccountType.CASH, 0)
+    private val cash: Account = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository()).create("隨身現金", AccountType.CASH, 0)
     private val keeper = MonthlyPageKeeper()
     private val messages = mutableListOf<Pair<String, Boolean>>()
     private var databaseOpens = true

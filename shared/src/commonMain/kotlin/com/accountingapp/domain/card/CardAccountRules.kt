@@ -7,8 +7,7 @@ import com.accountingapp.domain.money.Currency
 /** Which account a card can use (信用卡.md, 綁定帳戶與回饋帳戶). Every role needs an active account. */
 object CardAccountRules {
     /** The bound account: an active current account in TWD. */
-    fun canBind(account: Account): Boolean =
-        !account.archived && account.type == AccountType.CURRENT && account.currency == Currency.TWD
+    fun canBind(account: Account): Boolean = !account.archived && isBindableKind(account)
 
     /** A cash reward: an active TWD account that is not a points account. */
     fun canReceiveCashReward(account: Account): Boolean =

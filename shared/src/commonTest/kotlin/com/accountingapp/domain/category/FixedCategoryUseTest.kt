@@ -12,6 +12,7 @@ import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.budget.InMemoryBudgetRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
@@ -36,7 +37,7 @@ class FixedCategoryUseTest {
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
     private val budgetRepo = InMemoryBudgetRepository()
-    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository())
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo).also {
         it.seedDefaultsIfEmpty()
         it.ensureFixedCategories()

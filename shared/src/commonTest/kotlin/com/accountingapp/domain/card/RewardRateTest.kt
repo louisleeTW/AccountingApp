@@ -1,8 +1,10 @@
 package com.accountingapp.domain.card
 
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.errorOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 /** 回饋率 (信用卡-新增編輯 欄位說明, D-87): a percentage above 0 and at most 100, at most 2 decimals. */
 class RewardRateTest {
@@ -42,6 +44,9 @@ class RewardRateTest {
         assertEquals(DomainError.RewardRateOutOfRange, errorOf { RewardRate.parse("101") })
         assertEquals(DomainError.RewardRateOutOfRange, errorOf { RewardRate.parse("120") })
         assertEquals(DomainError.RewardRateOutOfRange, errorOf { RewardRate.parse("99999999999999999999") })
+        // The integer part times 100 wraps around Int to 4 (0.04 %); only the check of the integer part refuses it.
+        assertEquals(DomainError.RewardRateOutOfRange, errorOf { RewardRate.parse("42949673") })
+        assertEquals(DomainError.RewardRateOutOfRange, errorOf { RewardRate.parse("42949673.5") })
     }
 
     @Test
@@ -81,5 +86,14 @@ class RewardRateTest {
     fun twoRatesWithTheSameValueAreEqual() {
         assertEquals(RewardRate.parse("1.5"), RewardRate.parse("1.50"))
         assertEquals(RewardRate.ofHundredths(150), RewardRate.parse("1.5"))
+    }
+
+    @Test
+    fun aValueOutsideOneToTenThousandHundredthsIsRefused() {
+        assertFailsWith<IllegalArgumentException> { RewardRate.ofHundredths(0) }
+        assertFailsWith<IllegalArgumentException> { RewardRate.ofHundredths(-1) }
+        assertFailsWith<IllegalArgumentException> { RewardRate.ofHundredths(10_001) }
+        assertEquals(1, RewardRate.ofHundredths(1).hundredths)
+        assertEquals(10_000, RewardRate.ofHundredths(10_000).hundredths)
     }
 }
