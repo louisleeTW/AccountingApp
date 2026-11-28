@@ -196,9 +196,10 @@ class AccountListPointsTest {
             ),
         )
 
-        val rows = model.load(showArchived = false).rows.associateBy { it.name }
+        val loaded = model.load(showArchived = false).rows
+        val rows = loaded.associateBy { it.name }
 
-        assertEquals(listOf("P1", "P2", "P3"), model.load(showArchived = false).rows.map { it.name })
+        assertEquals(listOf("P1", "P2", "P3"), loaded.map { it.name })
         assertEquals("1,234 點", rows.getValue("P1").balanceText)
         assertEquals("-5 哩", rows.getValue("P2").balanceText)
         assertEquals("0 點", rows.getValue("P3").balanceText)
@@ -249,6 +250,7 @@ class AccountListPointsTest {
         val added = model.load(showArchived = false)
         points.add(account.id, PointsRecordType.DECREASE, 34, day)
         val decreased = model.load(showArchived = false)
+        val row = decreased.rows.single { it.name == "Pts" }
 
         assertEquals("NT$ 10,000", beforeState.totalText)
         assertEquals(listOf("Main"), beforeState.rows.map { it.name })
@@ -257,7 +259,6 @@ class AccountListPointsTest {
         assertEquals("NT$ 10,000", added.totalText)
         assertEquals("1,200 點", decreased.rows.single { it.name == "Pts" }.balanceText)
         assertEquals("NT$ 10,000", decreased.totalText)
-        val row = decreased.rows.single { it.name == "Pts" }
         assertNull(row.twdValueText)
         assertFalse(row.balanceText.contains("約 NT$"))
         assertFalse(row.summaryText.contains("約 NT$"))
@@ -278,29 +279,43 @@ class AccountListPointsTest {
     }
 
     @Test
-    fun anArchivedPointsRowShowsItsBalanceTextAndTheArchivedFlagAndTheRestoreAllowsRecordsAgain() {
+    fun anArchivedPointsRowShowsItsBalanceTextAndTheArchivedFlagAndStaysOutOfTheDefaultList() {
         val account = pointsAccount("Pts", initial = 100)
-        val increase = points.add(account.id, PointsRecordType.INCREASE, 20, day)
+        points.add(account.id, PointsRecordType.INCREASE, 20, day)
         points.add(account.id, PointsRecordType.DECREASE, 10, day)
 
         accounts.archive(account.id)
         val archivedRow = model.load(showArchived = true).rows.single()
+        val hiddenRows = model.load(showArchived = false).rows
 
         assertEquals(100L, accounts.get(account.id)!!.initialPoints)
         assertEquals(2, points.list(account.id).size)
         assertEquals(110L, points.balanceOf(account.id))
         assertEquals("110 點", archivedRow.balanceText)
         assertTrue(archivedRow.archived)
-        assertTrue(model.load(showArchived = false).rows.isEmpty())
+        assertTrue(hiddenRows.isEmpty())
+    }
+
+    @Test
+    fun theRestoreOfAnArchivedPointsAccountAllowsRecordAddEditAndDeleteAgain() {
+        val account = pointsAccount("Pts", initial = 100)
+        val increase = points.add(account.id, PointsRecordType.INCREASE, 20, day)
+        points.add(account.id, PointsRecordType.DECREASE, 10, day)
+        accounts.archive(account.id)
 
         accounts.unarchive(account.id)
         val added = points.add(account.id, PointsRecordType.INCREASE, 5, day)
-        assertEquals(115L, points.balanceOf(account.id))
+        val afterAdd = points.balanceOf(account.id)
         points.update(account.id, added.id, 7, day)
-        assertEquals(117L, points.balanceOf(account.id))
+        val afterUpdate = points.balanceOf(account.id)
         points.delete(account.id, added.id)
-        assertEquals(110L, points.balanceOf(account.id))
-        assertEquals("110 點", model.load(showArchived = false).rows.single().balanceText)
+        val afterDelete = points.balanceOf(account.id)
+        val rowAfter = model.load(showArchived = false).rows.single()
+
+        assertEquals(115L, afterAdd)
+        assertEquals(117L, afterUpdate)
+        assertEquals(110L, afterDelete)
+        assertEquals("110 點", rowAfter.balanceText)
         assertEquals(listOf(increase.id), points.list(account.id).filter { it.type == PointsRecordType.INCREASE }.map { it.id })
     }
 
