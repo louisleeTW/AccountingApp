@@ -65,40 +65,52 @@ abstract class PointsRecordRepositoryContract {
     }
 
     @Test
-    fun savingAnExistingIdReplacesTheRecordAndKeepsItsPlaceInTheList() {
+    fun savingAnExistingIdReplacesTheWholeRecordAndKeepsItsPlaceInTheList() {
         val repository = repository()
-        repository.save(record("a", points = 1))
-        repository.save(record("b", points = 2))
+        repository.save(record("z", points = 1))
+        repository.save(record("m", points = 2))
+        repository.save(record("a", points = 3))
 
-        repository.save(record("a", points = 9, note = "改"))
+        val replacement = PointsRecord(
+            id = "z",
+            accountId = "account-2",
+            type = PointsRecordType.DECREASE,
+            points = 9,
+            date = CalendarDate(2027, 1, 2),
+            note = "改",
+            origin = PointsRecordOrigin.CARD_REWARD,
+            savedAt = 1_764_000_999_999,
+            createdOrder = 8,
+        )
+        repository.save(replacement)
 
-        assertEquals(listOf("a", "b"), repository.getAll().map { it.id })
-        assertEquals(9L, repository.get("a")!!.points)
-        assertEquals("改", repository.get("a")!!.note)
+        assertEquals(listOf("z", "m", "a"), repository.getAll().map { it.id })
+        assertEquals(replacement, repository.get("z"))
     }
 
     @Test
     fun theRecordsOfOneAccountAreSeparatedFromTheOthers() {
         val repository = repository()
+        repository.save(record("z", accountId = "account-1"))
+        repository.save(record("m", accountId = "account-2"))
         repository.save(record("a", accountId = "account-1"))
-        repository.save(record("b", accountId = "account-2"))
-        repository.save(record("c", accountId = "account-1"))
 
-        assertEquals(listOf("a", "c"), repository.getOf("account-1").map { it.id })
-        assertEquals(listOf("b"), repository.getOf("account-2").map { it.id })
+        assertEquals(listOf("z", "a"), repository.getOf("account-1").map { it.id })
+        assertEquals(listOf("m"), repository.getOf("account-2").map { it.id })
         assertTrue(repository.getOf("account-3").isEmpty())
     }
 
     @Test
     fun aDeletedRecordIsGoneAndTheOthersStay() {
         val repository = repository()
+        repository.save(record("z"))
+        repository.save(record("m"))
         repository.save(record("a"))
-        repository.save(record("b"))
 
-        repository.delete("a")
+        repository.delete("z")
 
-        assertNull(repository.get("a"))
-        assertEquals(listOf("b"), repository.getAll().map { it.id })
+        assertNull(repository.get("z"))
+        assertEquals(listOf("m", "a"), repository.getAll().map { it.id })
     }
 
     @Test

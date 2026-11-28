@@ -176,6 +176,21 @@ class PointsRecordServiceTest {
         assertEquals(500L, fixture.points.balanceOf(other.id))
     }
 
+    @Test
+    fun theBalanceRuleOfASaveIgnoresTheRecordsOfAnotherPointsAccount() {
+        val fixture = PointsFixture()
+        val other = fixture.accounts.create("另一個", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        fixture.seed(PointsRecordType.INCREASE, 500, accountId = other.id)
+        val increase = fixture.seed(PointsRecordType.INCREASE, 3)
+        fixture.seed(PointsRecordType.DECREASE, 3)
+        assertEquals(0L, fixture.balance())
+
+        assertEquals(DomainError.PointsBalanceBelowZero, errorOf { fixture.points.add(fixture.account.id, PointsRecordType.DECREASE, 1, day) })
+        assertEquals(DomainError.PointsBalanceBelowZero, errorOf { fixture.points.update(fixture.account.id, increase.id, 1, increase.date) })
+        assertEquals(DomainError.PointsBalanceBelowZero, errorOf { fixture.points.delete(fixture.account.id, increase.id) })
+        assertEquals(0L, fixture.balance())
+    }
+
     // ---- the save rule: the seven rows of the example table (balance -5 points) ----
 
     @Test
@@ -336,6 +351,21 @@ class PointsRecordServiceTest {
     }
 
     // ---- a card reward is not a manual record ----
+
+    @Test
+    fun aCardRewardCountsInTheBalanceRuleOfAnEditAndADeleteOfAManualRecord() {
+        val fixture = PointsFixture()
+        fixture.seed(PointsRecordType.INCREASE, 10, origin = PointsRecordOrigin.CARD_REWARD)
+        val increase = fixture.seed(PointsRecordType.INCREASE, 4)
+        val decrease = fixture.seed(PointsRecordType.DECREASE, 5)
+        assertEquals(9L, fixture.balance())
+
+        fixture.points.update(fixture.account.id, decrease.id, 10, decrease.date)
+        assertEquals(4L, fixture.balance())
+        fixture.points.delete(fixture.account.id, increase.id)
+
+        assertEquals(0L, fixture.balance())
+    }
 
     @Test
     fun aCardRewardRecordCannotBeEditedOrDeletedByTheUser() {

@@ -191,13 +191,46 @@ class PointsBalanceTest {
     fun theBalanceRuleOfTheInitialPointsCountsTheCardRewardsToo() {
         val fixture = PointsFixture(initialPoints = 10)
         fixture.seed(PointsRecordType.INCREASE, 5, origin = PointsRecordOrigin.CARD_REWARD)
-        fixture.points.add(fixture.account.id, PointsRecordType.DECREASE, 15, day)
+        fixture.points.add(fixture.account.id, PointsRecordType.DECREASE, 12, day)
+        assertEquals(3L, fixture.balance())
+        assertEquals(3L, fixture.balances.balanceOf(fixture.account.id))
+
+        // With the reward: 3 -> 0 is lower but not below 0, so it is allowed. Without the reward it would be -2 -> -5 and refused.
+        fixture.accounts.update(fixture.account.id, "信用卡點數", 0, pointsUnit = "點", initialPoints = 7)
         assertEquals(0L, fixture.balance())
+        // With the reward: 0 -> -1 is refused.
+        assertEquals(DomainError.PointsBalanceBelowZero, errorOf { fixture.accounts.update(fixture.account.id, "信用卡點數", 0, pointsUnit = "點", initialPoints = 6) })
+        assertEquals(7L, fixture.accounts.get(fixture.account.id)!!.initialPoints)
+    }
 
-        assertEquals(DomainError.PointsBalanceBelowZero, errorOf { fixture.accounts.update(fixture.account.id, "信用卡點數", 0, pointsUnit = "點", initialPoints = 9) })
-        fixture.accounts.update(fixture.account.id, "信用卡點數", 0, pointsUnit = "點", initialPoints = 11)
+    @Test
+    fun theBalanceRuleOfTheInitialPointsIgnoresTheRecordsOfAnotherPointsAccount() {
+        val fixture = PointsFixture(initialPoints = 10)
+        fixture.points.add(fixture.account.id, PointsRecordType.DECREASE, 5, day)
+        val other = fixture.accounts.create("另一個", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        fixture.points.add(other.id, PointsRecordType.INCREASE, 100, day)
 
-        assertEquals(1L, fixture.balance())
+        assertEquals(
+            DomainError.PointsBalanceBelowZero,
+            errorOf { fixture.accounts.update(fixture.account.id, "信用卡點數", 0, pointsUnit = "點", initialPoints = 2) },
+        )
+
+        assertEquals(10L, fixture.accounts.get(fixture.account.id)!!.initialPoints)
+    }
+
+    @Test
+    fun eachPointsAccountHasTheBalanceOfItsOwnRecordsOnly() {
+        val fixture = PointsFixture(initialPoints = 10)
+        fixture.points.add(fixture.account.id, PointsRecordType.DECREASE, 5, day)
+        val other = fixture.accounts.create("另一個", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        fixture.points.add(other.id, PointsRecordType.INCREASE, 100, day)
+
+        assertEquals(5L, fixture.balances.balanceOf(fixture.account.id))
+        assertEquals(100L, fixture.balances.accountBalanceOf(other.id).balance)
+        assertEquals(
+            mapOf(fixture.account.id to 5L, other.id to 100L),
+            fixture.balances.overview().pointsAccounts.associate { it.account.id to it.balance },
+        )
     }
 
     @Test
