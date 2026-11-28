@@ -133,6 +133,53 @@ class FixedCategoryListTest {
     }
 
     @Test
+    fun renamingAnOrdinaryCategoryToEachFixedNameOfItsOwnTypeShowsTheDuplicateMessageAndKeepsTheOldName() {
+        val cases = listOf(
+            CategoryType.EXPENSE to listOf("手續費", "對帳調整"),
+            CategoryType.INCOME to listOf("信用卡回饋", "對帳調整"),
+        )
+        cases.forEach { (type, fixedNames) ->
+            val ordinary = service.list(type).first { !it.fixed }
+            fixedNames.forEach { fixedName ->
+                assertEquals("此名稱已存在。", model.validateName(type, fixedName, ordinary.id))
+                assertEquals(NameOutcome.FieldError("此名稱已存在。"), model.rename(ordinary.id, fixedName))
+                assertEquals(NameOutcome.FieldError("此名稱已存在。"), model.rename(ordinary.id, " $fixedName "))
+                assertEquals(ordinary.name, service.get(ordinary.id)!!.name)
+            }
+        }
+    }
+
+    @Test
+    fun renamingAnIncomeCategoryToTheFixedExpenseNameFeeIsSaved() {
+        val other = service.list(CategoryType.INCOME).first { it.name == "其他" }
+
+        assertNull(model.validateName(CategoryType.INCOME, "手續費", other.id))
+        assertEquals(NameOutcome.Saved("改名成功，分類已改名為(手續費)。"), model.rename(other.id, "手續費"))
+        assertEquals("手續費", service.get(other.id)!!.name)
+        assertFalse(service.get(other.id)!!.fixed)
+    }
+
+    @Test
+    fun renamingAnExpenseCategoryToTheFixedIncomeNameRewardIsSaved() {
+        val other = service.list(CategoryType.EXPENSE).first { it.name == "其他" }
+
+        assertNull(model.validateName(CategoryType.EXPENSE, "信用卡回饋", other.id))
+        assertEquals(NameOutcome.Saved("改名成功，分類已改名為(信用卡回饋)。"), model.rename(other.id, "信用卡回饋"))
+        assertEquals("信用卡回饋", service.get(other.id)!!.name)
+    }
+
+    @Test
+    fun theNameCheckWithTheOwnIdAndTheOwnCurrentNameGivesNoMessageForOrdinaryCategoriesOfBothTypes() {
+        listOf(CategoryType.EXPENSE, CategoryType.INCOME).forEach { type ->
+            val ordinary = service.list(type).first { !it.fixed }
+
+            assertNull(model.validateName(type, ordinary.name, ordinary.id))
+            assertNull(model.validateName(type, " ${ordinary.name} ", ordinary.id))
+            assertEquals("此名稱已存在。", model.validateName(type, ordinary.name, null))
+        }
+    }
+
+    @Test
     fun theNameCheckComesBeforeTheSaveForAFixedNameEvenWhenTheFixedRowIsMissing() {
         val bare = CategoryListModel(CategoryService(InMemoryCategoryRepository()))
 
