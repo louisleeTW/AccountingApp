@@ -303,8 +303,11 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
         assertEquals("-", view.twdValueText)
         assertFalse(view.canSave)
-        assertNull(m.beginSave())
+        // The save runs when the form lets it start, so the store check below does not depend on the refusal of 儲存.
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
         // The fetch ended and set no fetch failure message.
         assertFalse(view.fetchingRate)
         assertNull(view.state.fetchError)
@@ -324,11 +327,46 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
         assertEquals("", view.form.amountInText)
         assertFalse(view.canSave)
-        assertNull(m.beginSave())
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
         assertFalse(view.fetchingRate)
         assertNull(view.state.fetchError)
         assertNull(view.banner)
+    }
+
+    /**
+     * The store proof of step 1 alone: 儲存 is pressed on the refused form and the save runs when the form lets it start. The
+     * store check comes before the refusal check, so it fails when no later guard stops a rate above the limit.
+     */
+    @Test
+    fun step1ThePressOnSaveOfAFetchedRateOf10000OnAUsdExpenseWritesNoRecord() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
+    }
+
+    /** The store proof of step 2 alone, for the transfer from TWD to USD. */
+    @Test
+    fun step2ThePressOnSaveOfAFetchedRateOf10000OnATransferFromTwdToUsdWritesNoRecord() {
+        val m = f.transferForm(f.twd("活存"), f.usd("美元"))
+        m.setAmount("3215")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
     }
 
     @Test
@@ -343,6 +381,19 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals("9999.999999", view.form.rateText)
         assertNull(view.rateError)
         assertTrue(view.canSave)
+    }
+
+    /** The control of steps 1 and 2: the same save path stores a record when the rate is the limit, so an empty store above means a refusal. */
+    @Test
+    fun aFetchedRateOfTheLimitSavesANewRecordThatHoldsThatRate() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+        f.fetch(m)
+
+        assertIs<SaveOutcome.Saved>(f.save(m))
+
+        assertEquals(listOf(9_999_999_999L), f.transactionRepo.getAll().map { it.rate!!.micros })
     }
 }
 
@@ -461,12 +512,29 @@ class ExchangeRateLimitRuleFormTest {
         assertEquals("10000.00", m.state.form.rateText)
         assertEquals(RateLimitTexts.RECORD_MESSAGE, m.error(RecurringField.Rate))
         assertFalse(m.canSave)
-        assertNull(m.beginSave())
+        // The save runs when the form lets it start, so the store check below does not depend on the refusal of 儲存.
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.fx.recurring.list())
+        assertNull(request)
         // The fetch ended and set no fetch failure message.
         assertFalse(m.state.fetchingRate)
         assertNull(m.state.fetchError)
         assertNull(m.view().fetchError)
+    }
+
+    /** The store proof of step 3 alone: 儲存 is pressed on the refused rule form and the save runs when the form lets it start. */
+    @Test
+    fun step3ThePressOnSaveOfAFetchedRateOf10000OnAUsdExpenseRuleWritesNoRule() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.fx.recurring.list())
+        assertNull(request)
     }
 
     @Test
@@ -479,6 +547,18 @@ class ExchangeRateLimitRuleFormTest {
         assertEquals("9999.999999", m.state.form.rateText)
         assertNull(m.error(RecurringField.Rate))
         assertTrue(m.canSave)
+    }
+
+    /** The control of step 3: the same save path stores a rule when the rate is the limit, so an empty store above means a refusal. */
+    @Test
+    fun aFetchedRateOfTheLimitSavesANewRuleThatHoldsThatRate() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+        f.fetch(m)
+
+        assertIs<RecurringSaveOutcome.Saved>(f.save(m))
+
+        assertEquals(listOf(9_999_999_999L), f.fx.recurring.list().map { it.rate!!.micros })
     }
 }
 
