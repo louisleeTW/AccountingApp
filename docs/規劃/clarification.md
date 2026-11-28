@@ -374,3 +374,137 @@ Earlier decisions D-1 to D-73 (stage-2 and stage-3) are in `docs/規劃/clarific
 
 ### Confirmed
 2026-11-25T23:45:43+0800 — the user approved the scope of stage-4 and this file at Gate A (「核准，開始寫規格」), after the replan of the roadmap (`roadmap.html`). By answer 27, the open points use the recommended answers and are marked `assumed`.
+
+## stage-5 2026-11-28
+
+## Clarification: accounting app, replan after stage-4 and the new stage-5
+
+### Request
+/Volumes/SSD/ai-agent-tasks/20261128/103135-記帳App階段五規格設計/details/pm/request.md
+
+The request has these sources: the old stage-5 row (electronic invoice scan) and the old stage-6 row (platforms) of `docs/規劃/roadmap.md`; the words of the user in sections A to D of `/Volumes/SSD/ai-agent-tasks/20261120/192626-記帳App階段二至六開發/details/next-pm-session-input.md`; and the exchange-rate upper limit (decision of the user on 2026-11-27). The roadmap is planned again in this run: the caller asks for it.
+
+The words of the user (verbatim):
+
+- A (2026-11-27): 「下一個stage有幾個東西要納入規劃：重新設計月份畫面，目前看起來有些陽春，感覺和其他功能的設計不同；增加分期付款，概念類似週期付款，但會佔據信用卡可用額度的一部份，然後每月隨繳卡費付款；增加帳戶明細，我希望能看到各個帳戶自己的交易紀錄」
+- B (2026-11-27): 「11/26 的需求也一起納入 stage-5 規劃。還有一個，我希望能夠查看週期紀錄 + 分期付款，每個月及每年各個帳戶要付多少錢，這樣我才能在扣款之前先存好錢」
+- C (2026-11-26): 「增加一個系統設定的功能，主要是能夠選擇介面要用Light、Dark、System，預設System，然後可以顯示系統版本以及更新說明，每次App更新後第一次啟動，都要固定顯示更新說明。除此之外是打算增加匯入、匯出功能，能夠將資料輸出成一個壓縮檔備份，並且增加一個Google登入，在對帳完成之後，將該月的資料寫成Google試算表，放到使用者指定的位置，前面的匯出功能也可以指定位置」
+- D (2026-11-27): item A2 of the stage-3 open-items review (Android system backup against the text 「位置只保存在手機上」) is decided in this planning, with the export backup and the Google functions. Item A12 (a theme change while a form is open loses the typed content) is advice of the main Session, not an instruction of the user.
+- Exchange rate (2026-11-27): 「A1：匯率加上限 9,999.999999。」
+- Instruction for this planning: 「規劃時，都依照建議進行就好」
+
+### Baseline
+/Volumes/SSD/ai-agent-tasks/20261128/103135-記帳App階段五規格設計/details/pm/baseline-summary.md
+
+Earlier decisions D-1 to D-117 (stage-2 to stage-4) are in `docs/規劃/clarification.md`. They stay settled, except where a decision below changes them. Facts from the web (Google sign-in, Drive and Sheets permissions, Android file picker, Android system backup, the electronic invoice QR Code format) are in `/Volumes/SSD/ai-agent-tasks/20261128/103135-記帳App階段五規格設計/details/grilling/fact-1.md`.
+
+### Questions and answers
+
+The user gave the instruction 「規劃時，都依照建議進行就好」 before this run. So no question was put to the user in the clarification. Each question below has the recommended answer as its answer, and the decision is recorded as `assumed`, unless the words of the user or an earlier decision of the user give it (`validated`). The user sees the key decisions at Gate A and can change them there.
+
+1. Question: 這些需求加上電子發票掃描，要放在同一個階段，還是拆成多個階段？
+   - Recommended: 拆成多個階段，由 roadmap 步驟提出切法。建議的順序：先做補完 stage-4 記帳模型的功能（月份畫面、帳戶明細、信用額度與分期付款、各帳戶預計付款），再做系統設定與備份，再做 Google 試算表匯出，再做電子發票掃描，最後是平板、iOS 與網頁版。
+   - Answer: recommended (by the instruction of the user).
+2. Question: 加入 Google 登入後，「資料只存在本機、不需登入」的原則怎麼改？
+   - Recommended: 不登入也能使用全部記帳功能，資料仍只存在裝置上；Google 登入是選用的，只用於把已對帳月份匯出成 Google 試算表。不做雲端同步與跨裝置同步。
+   - Answer: recommended.
+3. Question: 月份畫面的重新設計要改到什麼程度？
+   - Recommended: 只改清單檢視的外觀與版面，使它和首頁、信用卡頁一致：上方是當月收入、支出、結餘的摘要卡片；紀錄依日期分組，每個日期標題顯示星期與當日收支小計；分類合計以列加上佔比長條呈現。顯示哪些紀錄、合計的算法、圖表的資料都不變。搜尋與篩選不做。
+   - Answer: recommended.
+4. Question: 帳戶明細要從哪裡開啟，顯示什麼？
+   - Recommended: 在「帳戶」分頁與首頁點帳戶列開啟帳戶頁。帳戶頁顯示餘額與會改變該帳戶餘額的全部紀錄（收入、支出、轉入、轉出與手續費、信用卡繳款、現金回饋、對帳調整），一次顯示一個月並可切換月份，每一列顯示該筆之後的餘額。刷卡紀錄不改變帳戶餘額，所以不列在帳戶頁，帳戶頁另列出綁定的信用卡並可進入信用卡頁。
+   - Answer: recommended.
+5. Question: 信用額度要怎麼記？
+   - Recommended: 信用卡加上選填欄位「信用額度」。有填額度的卡顯示「可用額度」= 信用額度 − 未繳金額 − 分期未入帳金額。刷卡或新增分期會使可用額度低於 0 時只顯示警示，仍可儲存（和存款下限相同的做法）。
+   - Answer: recommended. The words of the user in A (「會佔據信用卡可用額度的一部份」) make the credit limit necessary; this replaces answer 8 of the stage-4 clarification (「不做」).
+6. Question: 分期付款要在哪裡建立，怎麼入帳？
+   - Recommended: 在信用卡頁的「分期付款」區塊新增。填名稱、總金額、期數、首期日期、分類；每期金額 = 總金額 ÷ 期數（捨去小數），餘數加在第一期。每期到期日自動產生一筆刷卡支出（做法和週期紀錄相同），計入該卡未繳金額，並在那一個月計入報表與預算。尚未產生的期數合計是「分期未入帳金額」，佔用可用額度。
+   - Answer: recommended. The words of the user give the concept (「概念類似週期付款」「每月隨繳卡費付款」).
+7. Question: 分期付款的手續費或利息要怎麼處理？
+   - Recommended: 不另設欄位；總金額由使用者填寫實際要付的總額（含手續費）。利率計算不做。
+   - Answer: recommended.
+8. Question: 分期建立後可以改什麼？可以提前結束嗎？
+   - Recommended: 產生第一期之前全部欄位可改；之後只能改名稱、分類、商店與備註（套用到之後的期數）。可「提前結清」（今天產生一筆剩餘金額的刷卡支出並結束分期）；可刪除分期（已產生的紀錄保留，剩餘金額不再佔用額度）。沒有暫停。
+   - Answer: recommended.
+9. Question: 「每個月及每年各個帳戶要付多少錢」要怎麼算、放在哪裡？
+   - Recommended: 在「週期紀錄」頁新增檢視「預計付款」。依實際到期日（不是平均）計算選定月份或年度內，每個帳戶要付的金額：從帳戶扣款的啟用中支出規則、轉出規則（本金與手續費，另列一行）、以及綁定該帳戶的信用卡的刷卡支出規則與分期付款（列在該卡之下，標示隨卡費繳款，依刷卡日所在月份計算）。可逐月往後看 12 個月，也可看今年與明年的全年合計與各月金額。每個帳戶列出組成項目。stage-4 的每月、每年平均統計與圖表不變。
+   - Answer: recommended.
+10. Question: 系統設定從哪裡開啟？更新說明的內容從哪裡來、怎麼關閉？
+    - Recommended: 首頁右上角的設定按鈕開啟「設定」頁。外觀可選淺色、深色、跟隨系統（預設跟隨系統），立即套用。顯示 App 版本；更新說明的文字隨 App 內建，每個版本一則，可在設定頁查看全部。每次更新後第一次啟動顯示更新說明對話框，按「知道了」關閉；第一次安裝不顯示。切換主題時保留目前頁面與表單已輸入的內容。
+    - Answer: recommended. Theme options, default, version, and the release notes at the first start after an update are the words of the user.
+11. Question: 備份檔的格式、密碼與匯入方式？
+    - Recommended: 匯出把全部資料寫成一個 zip 檔（內含文字格式的資料檔與記載格式版本、App 版本、匯出時間的資訊檔），由 Android 系統的檔案選擇器指定位置（手機儲存空間，或出現在選擇器中的雲端硬碟，例如 Google 雲端硬碟；不需要在 App 內登入 Google）。不加密碼；匯出前提醒檔案未加密。匯入時檢查格式版本與完整性，顯示匯出時間與筆數，使用者確認後以備份內容取代裝置上的全部資料（不合併）；失敗時裝置上的資料不變。定期自動備份不做。
+    - Answer: recommended.
+12. Question: Android 系統備份（stage-3 待確認事項 A2）要怎麼處理？
+    - Recommended: 在提供匯出備份的那個階段關閉 Android 系統備份與換機轉移（stage-3 審查頁的建議）。之後資料只會因為使用者自己的動作（匯出備份、匯出 Google 試算表）離開手機；換手機時用匯出與匯入搬移資料。在那個階段交付之前，系統備份維持開啟。規格中「位置只保存在手機上」的文字在那個階段改寫。
+    - Answer: recommended. Cost: after that stage, Google no longer backs up the data automatically; a lost phone with no exported backup loses the data. This is a key decision to show at Gate A.
+13. Question: Google 試算表要在什麼時候匯出、寫什麼、放在哪裡？
+    - Recommended: 使用者在「設定」登入 Google（選用）。某個月的全部帳戶與信用卡都已對帳時，「對帳」頁顯示「匯出到 Google 試算表」，並在最後一個完成對帳時詢問是否匯出；由使用者確認後才送出，不自動送出。每個月一個試算表檔（例如「記帳本 2026-11」），內容是該月的紀錄、分類合計、各帳戶與信用卡的對帳結果。放在 App 在使用者的 Google 雲端硬碟建立的資料夾，資料夾名稱由使用者在設定指定。單向（App 到 Google）；同一個月再次匯出會取代同一個檔案的內容；已匯出的月份變回未對帳時，標示匯出已過期。沒有網路或失敗時顯示訊息，可重試。
+    - Answer: recommended. These points are working values for the roadmap. The PM run of the stage that holds the Google export clarifies them again.
+14. Question: 電子發票掃描與平板、iOS、網頁版的範圍要改嗎？
+    - Recommended: 電子發票掃描的範圍不變。平板、iOS 與網頁版的範圍不變，但「不包含」中的「帳號登入」移除（Google 登入已是功能）；設定、備份與 Google 匯出在 iOS 與網頁版的做法在那個階段的 PM 流程釐清。
+    - Answer: recommended.
+
+### Decisions
+
+#### Roadmap and principles
+- D-118 (validated, from the request; the order is assumed): The roadmap is planned again. The rows of stage-1 to stage-4 keep their ID, label, scope, out-of-scope list, blockers, and status `ready`, word for word. Everything after stage-4 is planned again: the functions of A, B, C, and D, the exchange-rate limit, the electronic invoice scan (old stage-5), and the platforms (old stage-6). The work is too large for one stage. `pm-roadmap` proposes the split and the numbers. Preferred order: (1) the functions that complete the stage-4 accounting model and need no new permission and no outside service: month screen, account page, credit limit and installments, planned payments of each account, and the exchange-rate text; (2) settings, and backup export and import, with the decision on the Android system backup; (3) Google sign-in and the Google Sheets export, which needs the settings page and the reconciliation of stage-4; (4) the electronic invoice scan; (5) the platforms, last, because they repeat every function. This run writes the specification documents and the design of the first new stage only (new stage-5).
+- D-119 (validated, from request C; the wording is assumed): The principle of stage-1 changes. The user needs no sign-in for any accounting function, and all data stays in the database on the device. Google sign-in is optional and has one use: the export of a reconciled month to Google Sheets. There is no cloud sync and no sync between devices. The texts 「不需登入」 and 「只存在本機」 in the specification documents are corrected in the stage that delivers the backup or the Google export, not before.
+
+#### Month screen
+- D-120 (validated, from request A; the details are assumed): The redesign changes the look and the layout of the tab 「月份」, inside the shared theme TealFinance, so that it agrees with the home page and the card page. View 「清單」: (1) at the top, a summary card with the income, the expense, and the balance (收入 − 支出) of the month, in large amounts, with the month switch; (2) the category totals as rows with a bar that shows the share of each category in the total of its type, in place of the two-column tables; (3) the records in groups by date; each date header shows the date, the weekday, and the income and expense subtotals of that day; (4) each record row shows the category, the note or the store, the account or the card, and the amount in the income or expense color.
+- D-121 (assumed): The redesign changes no rule: which records show, the sort order, the sums, the fee and card rows, the switch 「清單／圖表」, and the data of the three charts stay as stage-4 wrote them. The view 「圖表」 uses the same card style. The day subtotals use the same counting rules as the month totals (transfers do not count; fees count). Search and filter of records are deferred needs.
+
+#### Account page
+- D-122 (validated, from request A; the details are assumed): Each account that is not a points account gets an account page (帳戶頁). A tap on the account row opens it, on the tab 「帳戶」 and on the home page. The page shows the name, the type, the currency, the balance (a foreign account also shows its New Taiwan dollar value), and the action 「編輯」 that opens the account form. The page of a points account does not change.
+- D-123 (assumed): The account page lists every record that changes the balance of the account: income, expense paid from the account, transfer out (with its fee) and transfer in, card payment paid from the account, cash reward posted to the account, and reconciliation adjustment. A card purchase or refund does not show, because it does not change the balance; the page lists the cards that are bound to the account, each with its unpaid amount and a link to the card page.
+- D-124 (assumed): The list shows one month at a time (default: the current month) with a month switch, the income total and the expense total of the account for that month, and the balance at the start and at the end of the month. The sort is date descending, then entry order descending. Each row shows the balance of the account after that record. A tap on a row opens the record form or the payment form, as in the month list. The page of an archived account shows its records as well.
+
+#### Credit limit
+- D-125 (validated, from request A; replaces D-84; the limits are assumed): A card gets the optional field 「信用額度」: a New Taiwan dollar integer from 1 to 999,999,999. A card with a limit shows 「可用額度」 = 信用額度 − 未繳金額 − 分期未入帳金額 (D-129) on the card page and on the card row of the tab 「帳戶」. A card without a limit shows no available amount.
+- D-126 (assumed): When the save of a card expense, or of a new installment plan, makes 可用額度 less than 0, a warning dialog shows before the save; the user can save or cancel (the pattern of the minimum-balance dialog, D-14). A record that the app generates (recurring rule, installment period) never opens the dialog. An available amount less than 0 shows in the warning color.
+
+#### Installments
+- D-127 (validated, from request A; the fields are assumed): An installment plan (分期付款) belongs to one card. The user makes it on the card page, in a new block 「分期付款」 with the entry 「新增分期」. Fields: 名稱 (required, at most 30 characters), 總金額 (New Taiwan dollar integer from 1 to 999,999,999; it is the full amount that the user pays, fees included), 期數 (integer from 2 to 60), 首期日期 (default today; a past date is allowed), 分類 (an active expense category, required), 商店 (optional), 備註 (optional, at most 100 characters). There is no fee field and no interest calculation. An installment is in New Taiwan dollars only. The record form does not make an installment.
+- D-128 (assumed): Amount of each period = 總金額 ÷ 期數, rounded down to an integer; the remainder is added to the first period. Period k is due on the day of 首期日期 in each following month; in a month without that day, it is due on the last day of the month.
+- D-129 (validated, from request A; the details are assumed): On each due date the app generates one card expense record for the period, by the same mechanism as a recurring rule (at the start of the app, the periods that were missed are generated, and the message of the recurring records counts them). The record has the amount of the period, the category, the store, and a note that names the plan and the period (for example 「手機 第 3/12 期」). It adds to the unpaid amount of the card, so the user pays it with the card payment. It counts in the reports and the budgets in the month of its date. It gets the reward of the card as every card expense (D-89). 分期未入帳金額 of a plan = 總金額 − the amounts of the periods that are generated. It lowers 可用額度 and counts in nothing else (not in 未繳金額, 信用卡未繳 of the home page, 淨資產, reports, or budgets).
+- D-130 (assumed): The block 「分期付款」 lists the active plans with name, amount of a period, progress (k/N), 分期未入帳金額, and the next due date; finished plans show in a separate list 「已結束」. Before the first period is generated, the user can change every field. After that, the user can change only 名稱, 分類, 商店, and 備註; the change applies to later periods. A generated record is a normal card record: the user can edit or delete it, and that does not change the plan. 「提前結清」 generates one card expense today with the remaining amount and ends the plan. 「刪除」 removes the plan after a confirmation: the generated records stay, and the remaining amount no longer lowers 可用額度. There is no pause.
+- D-131 (assumed): A card with an active plan cannot be archived; a message tells the user to settle or delete its plans first. A period that is generated in a month that is 「已對帳」 for the card sets it to 「未對帳」 with no dialog (D-109). 本期應繳 and 未出帳 (D-81) count a generated period as a card expense; their formulas do not change.
+
+#### Planned payments of each account
+- D-132 (validated, from request B; the details are assumed): The page 「週期紀錄」 gets a second view 「預計付款」. It shows how much each account must pay in a period, from the active recurring rules and the active installment plans, by their real due dates in the period, not by averages. The averages and the charts of stage-4 (D-102, D-105) stay in the first view and do not change.
+- D-133 (assumed): What counts for an account in a period: (a) each due date of an active expense rule that the account pays (帳戶扣款); (b) each due date of an active transfer rule out of the account, with its amount and its fee, shown in its own line 「轉出」; (c) for each card that is bound to the account, each due date of an active expense rule with that card and each period of an active installment plan of that card, shown below the card name with the label 「隨卡費繳款」. A card item counts in the month of its purchase date; the page says that the account pays it with the card payment after the statement. Income rules do not count. A paused rule and a rule that generates no record (D-28, D-86) do not count. A rule counts from its start date and has no end; an installment plan counts only its periods that are not generated yet, and the ones generated in the period.
+- D-134 (assumed): Period 「每月」: one month, default the current month, and the user can go forward to the 11 months after it. Period 「每年」: a calendar year, the current year or the next year, with the total of the year and the amount of each of its 12 months for each account. Each account shows its total and the list of its items (name or note, due dates, amount). A sum of an account is in the currency of the account; the total of all accounts is in New Taiwan dollars, and a rule on a foreign account counts with its fixed rate (the pattern of D-103). An installment item opens the card page; a rule item opens the rule form.
+
+#### Exchange-rate limit
+- D-135 (validated; decision of the user on 2026-11-27, already in the code): An exchange rate is more than 0, has at most 6 decimals, and is at most 9,999.999999. It applies to 初始匯率 of the account form (message 「初始匯率不可大於 9,999.999999。」), to 匯率 of the record form and of the recurring form (message 「匯率不可大於 9,999.999999。」), to a rate from 「取得匯率」 (the rate goes into the field and the field shows the message; no new failure message), and to the rate that the record form calculates from the two amounts of a transfer. The other rate messages do not change. The documents 帳戶管理, 收支紀錄, and 週期紀錄 get this text in the first new stage. The rate of a card purchase in a foreign 消費幣別 (D-85) follows the same limit (assumed).
+
+#### Settings
+- D-136 (validated, from request C; the place is assumed): A page 「設定」 opens from a settings button at the top right of the home page. Section 「外觀」: 淺色, 深色, 跟隨系統 (default 跟隨系統). The choice applies at once and is kept on the device. Section 「關於」: the version of the app, and 「更新說明」.
+- D-137 (validated, from request C; the details are assumed): The release notes are text in Traditional Chinese inside the app, one entry for each version; each delivery adds its entry. 「更新說明」 on the settings page shows all entries, newest first. At the first start after an update of the app, a dialog shows the notes of every version that is newer than the last version the user saw; 「知道了」 closes it. It does not show at the first start after a new install. It shows before the other start messages (recurring records).
+- D-138 (assumed; advice A12 of the main Session): A change of the theme, in the app or in the system, keeps the current page and the content that the user typed in an open form.
+
+#### Backup
+- D-139 (validated, from request C; the details are assumed): 「匯出備份」 on the settings page writes all data of the app to one zip file. The user selects the place with the file picker of Android: the phone storage, or a cloud drive that shows in the picker, for example Google Drive, with no Google sign-in in the app (fact file, section 4). The default file name holds the date and the time. The zip holds data files in a text format and an information file with the format version, the app version, and the export time. There is no password; a text before the export says that the file is not encrypted. A password is a deferred need.
+- D-140 (assumed): 「匯入備份」 lets the user select a zip file. The app checks the format version and that the file is complete, shows the export time and the number of records, and asks for a confirmation. Then the content of the backup replaces all data on the device. There is no merge. A file of a newer format version, or a damaged file, is refused with a message. When the import fails, the data on the device does not change. The theme choice and the Google sign-in are not part of a backup. A scheduled automatic backup is a deferred need.
+- D-141 (assumed; the recommendation of the stage-3 open-items review for item A2): The stage that delivers the export backup also turns off the Android system backup and the transfer to a new device (fact file, section 5). From then on, data leaves the phone only by an action of the user: an export backup or a Google Sheets export. The settings page tells the user to move to a new phone with export and import. Until that stage is delivered, the system backup stays on. That stage rewrites the text 「位置只保存在手機上，不傳送到其他裝置或伺服器」 of the document 商店 to agree with this.
+
+#### Google sign-in and Google Sheets export
+- D-142 (validated, from request C; the details are working values): The user can sign in to Google on the settings page, see the account, and sign out. The app asks only for the permission to the files that the app itself makes in Google Drive (fact file, section 1). The export is one-way, from the app to Google.
+- D-143 (working values): When every account and card that the page 「對帳」 lists for a month is 「已對帳」, the page shows 「匯出到 Google 試算表」, and the app asks at that moment if the user wants to export. The user confirms each export; the app never sends data without a confirmation. One spreadsheet file for each month, with the records of the month, the category totals, and the reconciliation result of each account and card. The file goes into a folder that the app makes in the Google Drive of the user; the user sets the folder name on the settings page. A second export of the same month replaces the content of the same file. When an exported month goes back to 「未對帳」 (D-109), the page marks the export as out of date. With no network, or after a failure, a message shows and the user can try again.
+- D-144 (fact; blocker for that stage): The developer needs a Google Cloud project, a consent screen, and an Android client ID with the package name and the SHA-1 of the signing key. While the consent screen has the status "Testing", the consent of a user ends after 7 days (fact file, sections 1 and 2). The fact file could not confirm from an official source that the app can write into a Drive folder that the user selects and the app did not make.
+- D-145 (assumed): D-142 and D-143 are working values for the roadmap. The PM run of the stage that holds the Google export clarifies them with the user again.
+
+#### Electronic invoice scan and platforms
+- D-146 (validated, from the roadmap and the request): The scope of the electronic invoice scan does not change (two QR Codes, draft record with line items, no second record for the same invoice number, the user can correct a cut item name). Acceptance: the QR Code content is checked with sample text on the emulator; the user checks the camera on a real phone. The format is the specification 「電子發票證明聯一維及二維條碼規格說明」 (fact file, section 6). Its PM run clarifies the details.
+- D-147 (assumed): The scope of the platforms (tablet layout, iOS, web) does not change, and it stays the last stage. Its out-of-scope list no longer has 「帳號登入」; 「雲端同步或跨裝置同步」 stays out of scope. How settings, backup, and the Google export work on iOS and on the web is not clarified; its PM run does that.
+
+#### Documents, design, and process
+- D-148 (assumed): The stage-1 to stage-4 documents are updated where the new stage-5 changes them: the lines that say that the credit limit and installments are not provided (baseline C-1, C-2), the account list and the home page (account row opens the account page, C-7), the page 「週期紀錄」 (C-6), the tab 「月份」, and the exchange-rate fields (S-3 to S-6). The texts on sign-in, local data, and the system backup (C-3, C-4) change in their own later stage (D-119, D-141).
+- D-149 (validated, from the request): The design uses the shared theme TealFinance (Figma variable collection `AccountingApp/TealFinance`, style file `style-teal-finance.md`). No new style. No frame of an earlier stage in Figma is changed or deleted. New frames go below the frames that exist in the section of the same name, or in a new section, on the Figma page `Android`. The name of the app is 「記帳本」.
+- D-150 (validated, from the request): No development and no change under `app/` or `shared/`. Only `docs/` changes. When an approved specification and the roadmap do not agree, the approved specification applies. The stage-4 development works from the stage-4 documents of commit `8fe848f` in its own worktree.
+- D-151 (assumed): Deferred needs to record: search and filter of records; a fee field and interest of an installment; an installment in a foreign currency; a pause of an installment; a password for the backup; a merge at import; a scheduled automatic backup; a choice of any Google Drive folder that exists; automatic export without a confirmation; cloud sync.
+- D-152 (assumed; process): The confirmation of this file is part of Gate A, as in the stage-4 run: the user approves the roadmap and this file together.
+
+### Confirmed
+2026-11-28T10:46:27+0800 — the user approved the replanned roadmap (`roadmap.html`, stage-5 to stage-9) and this file at Gate A (「核准，開始寫 stage-5 規格」). By the instruction 「規劃時，都依照建議進行就好」, the open points use the recommended answers and are marked `assumed`. This run handles stage-5.
