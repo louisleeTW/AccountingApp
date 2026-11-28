@@ -49,7 +49,7 @@ class RecurringCardStorageTest {
         val bankId: String,
         val rewardId: String,
         val cardId: String,
-        val foodId: String,
+        val subscriptionId: String,
     )
 
     private fun openNew(rate: String? = "1"): Opened {
@@ -62,8 +62,8 @@ class RecurringCardStorageTest {
         val card = services.cards.create(
             CardDraft("玉山", bank.id, rewardRate = rate?.let(RewardRate::parse), rewardAccountId = reward.id.takeIf { rate != null }),
         )
-        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
-        return Opened(driver, services, bank.id, reward.id, card.id, food.id)
+        val subscription = services.categories.add(CategoryType.EXPENSE, "訂閱")
+        return Opened(driver, services, bank.id, reward.id, card.id, subscription.id)
     }
 
     /** A new file with a bank account, a points account, a card of 2 % that rewards the points account, and the category 訂閱; and a USD 32.5 rule of that card. */
@@ -83,9 +83,9 @@ class RecurringCardStorageTest {
         val bank = services.accounts.create("活存", AccountType.CURRENT, 10_000)
         val points = services.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
         val card = services.cards.create(CardDraft("哩程卡", bank.id, rewardRate = RewardRate.parse("2"), rewardAccountId = points.id))
-        val food = services.categories.add(CategoryType.EXPENSE, "訂閱")
+        val subscription = services.categories.add(CategoryType.EXPENSE, "訂閱")
         val rule = RecurringRuleDraft(
-            TransactionType.EXPENSE, 1_000, bank.id, null, food.id, RecurringPeriod.MONTHLY, today,
+            TransactionType.EXPENSE, 1_000, bank.id, null, subscription.id, RecurringPeriod.MONTHLY, today,
             rate = ExchangeRate.parse("32.5"), cardId = card.id, consumptionCurrency = Currency.USD,
         )
         return OpenedPoints(driver, services, points.id, card.id, rule)
@@ -98,7 +98,7 @@ class RecurringCardStorageTest {
         rate: String? = "32.5",
         period: RecurringPeriod = RecurringPeriod.MONTHLY,
     ) = RecurringRuleDraft(
-        TransactionType.EXPENSE, amount, bankId, null, foodId, period, start, "雲端儲存",
+        TransactionType.EXPENSE, amount, bankId, null, subscriptionId, period, start, "雲端儲存",
         rate = rate?.let(ExchangeRate::parse), cardId = cardId, consumptionCurrency = currency,
     )
 
@@ -163,7 +163,7 @@ class RecurringCardStorageTest {
     fun aRuleWithoutACardIsStoredWithNoCardAndNewTaiwanDollarsAndSurvivesARestart() {
         val opened = openNew()
         val rule = opened.services.recurring.create(
-            RecurringRuleDraft(TransactionType.EXPENSE, 120, opened.bankId, null, opened.foodId, RecurringPeriod.MONTHLY, today, "房租"), today,
+            RecurringRuleDraft(TransactionType.EXPENSE, 120, opened.bankId, null, opened.subscriptionId, RecurringPeriod.MONTHLY, today, "房租"), today,
         ).rule
         opened.driver.close()
 
@@ -212,7 +212,7 @@ class RecurringCardStorageTest {
 
         opened.services.recurring.update(
             rule.id,
-            RecurringRuleDraft(TransactionType.EXPENSE, 500, opened.bankId, null, opened.foodId, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5)),
+            RecurringRuleDraft(TransactionType.EXPENSE, 500, opened.bankId, null, opened.subscriptionId, RecurringPeriod.MONTHLY, CalendarDate(2026, 12, 5)),
             today,
         )
         opened.driver.close()
@@ -399,10 +399,10 @@ class RecurringCardStorageTest {
         val bank = services.accounts.create("新活存", AccountType.CURRENT, 10_000)
         val reward = services.accounts.create("新回饋活存", AccountType.CURRENT, 0)
         val card = services.cards.create(CardDraft("新卡", bank.id, rewardRate = RewardRate.parse("1"), rewardAccountId = reward.id))
-        val food = services.categories.add(CategoryType.EXPENSE, "新訂閱")
+        val subscription = services.categories.add(CategoryType.EXPENSE, "新訂閱")
         val rule = services.recurring.create(
             RecurringRuleDraft(
-                TransactionType.EXPENSE, 1_000, bank.id, null, food.id, RecurringPeriod.MONTHLY, today,
+                TransactionType.EXPENSE, 1_000, bank.id, null, subscription.id, RecurringPeriod.MONTHLY, today,
                 rate = ExchangeRate.parse("32.5"), cardId = card.id, consumptionCurrency = Currency.USD,
             ),
             today,

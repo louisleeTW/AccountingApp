@@ -86,8 +86,6 @@ internal class CardRuleWorld : RecurringFixture(clock = { 5_000L }) {
 class RecurringCardTest {
     private val w = CardRuleWorld()
 
-    private fun date(year: Int, month: Int, day: Int) = CalendarDate(year, month, day)
-
     // ---- 產生規則 and 信用卡.md 回饋: the generated card expense ----
 
     @Test
@@ -441,7 +439,7 @@ class RecurringCardTest {
     }
 
     @Test
-    fun aRuleCanBeCreatedWithTheCardOfAnAccountOfThatCardOnlyWhenTheCardExists() {
+    fun aRuleCannotBeCreatedWithACardThatDoesNotExist() {
         val draft = RecurringRuleDraft(
             TransactionType.EXPENSE, 100, w.bank.id, null, w.food.id, RecurringPeriod.MONTHLY, date(2027, 3, 1), cardId = "card-404",
         )

@@ -95,7 +95,7 @@ class RecurringService(
         transactions.check(draft.toTransactionDraft())
         val intervalDays = checkedInterval(draft)
         if (draft.startDate < today) fail(DomainError.StartDateBeforeToday)
-        val card = draft.cardValues()
+        val (cardId, consumptionCurrency) = draft.cardValues()
         val rule = RecurringRule(
             id = newId(),
             type = draft.type,
@@ -111,8 +111,8 @@ class RecurringService(
             rate = draft.rate,
             amountIn = draft.amountIn.takeIf { draft.type == TransactionType.TRANSFER },
             intervalDays = intervalDays,
-            cardId = card.first,
-            consumptionCurrency = card.second,
+            cardId = cardId,
+            consumptionCurrency = consumptionCurrency,
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -141,7 +141,7 @@ class RecurringService(
             draft.period != skipped.period || intervalDays != skipped.intervalDays -> skipped.lastProcessedDue ?: skipped.startDate
             else -> skipped.anchorDate
         }
-        val card = draft.cardValues()
+        val (cardId, consumptionCurrency) = draft.cardValues()
         val rule = skipBefore(
             skipped.copy(
                 amount = draft.amount,
@@ -155,8 +155,8 @@ class RecurringService(
                 rate = draft.rate,
                 amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
                 intervalDays = intervalDays,
-                cardId = card.first,
-                consumptionCurrency = card.second,
+                cardId = cardId,
+                consumptionCurrency = consumptionCurrency,
             ),
             today,
         )
@@ -287,10 +287,10 @@ class RecurringService(
     }
 
     private fun RecurringRuleDraft.toTransactionDraft(): TransactionDraft {
-        val (cardId, currency) = cardValues()
+        val (ruleCardId, currency) = cardValues()
         return TransactionDraft(
             type, startDate, amount, accountId, toAccountId, categoryId, note, rate, amountIn,
-            cardId = cardId, consumptionCurrency = currency, twdAmount = creditedOf(cardId, currency, amount, rate),
+            cardId = ruleCardId, consumptionCurrency = currency, twdAmount = creditedOf(ruleCardId, currency, amount, rate),
         )
     }
 
