@@ -112,11 +112,25 @@ class AccountListEntriesTest {
     }
 
     @Test
-    fun theKeyOfTheTitleDiffersFromTheKeyOfEveryCard() {
+    fun everyEntryOfTheListHasItsOwnKey() {
+        accounts.create("活存 A", AccountType.CURRENT, 100)
+        accounts.create("現金", AccountType.CASH, 5)
         pointsAccount("信用卡點數")
+        pointsAccount("航空哩程", "哩", 12500)
 
         val keys = entriesOf(showArchived = false).map { it.key }
 
-        assertEquals(2, keys.toSet().size)
+        assertEquals(5, keys.size)
+        assertEquals(5, keys.toSet().size)
+    }
+
+    @Test
+    fun aGivenTitleShowsNothingWhenNoRowIsAPointsRow() {
+        accounts.create("活存 A", AccountType.CURRENT, 100)
+        val rows = model.load(showArchived = false).rows
+
+        val entries = accountListEntries(rows, "點數")
+
+        assertEquals(listOf("card:活存 A"), entries.map { it.text() })
     }
 }

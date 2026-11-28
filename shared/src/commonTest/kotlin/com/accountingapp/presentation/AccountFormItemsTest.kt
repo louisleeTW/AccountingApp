@@ -104,6 +104,42 @@ class AccountFormItemsTest {
 
         assertEquals("", form.pointsUnit)
         assertEquals("0", form.initialPointsText)
-        assertEquals(false, form.validate().canSave)
+        assertEquals(false, form.copy(name = "航空哩程").validate().canSave)
+    }
+
+    @Test
+    fun aForeignCurrentOrCashAccountShowsTheInitialRateRightAfterTheBalance() {
+        for (type in listOf(AccountType.CURRENT, AccountType.CASH)) {
+            val form = AddAccountForm(type = type, currency = Currency.USD)
+
+            assertEquals(
+                listOf(
+                    AccountFormItem.Name,
+                    AccountFormItem.Type,
+                    AccountFormItem.Currency,
+                    AccountFormItem.Balance,
+                    AccountFormItem.InitialRate,
+                    AccountFormItem.MinimumBalance,
+                ),
+                form.visibleItems,
+                "fields of $type",
+            )
+        }
+    }
+
+    @Test
+    fun aTwdFixedDepositShowsNoInitialRate() {
+        assertEquals(
+            listOf(
+                AccountFormItem.Name,
+                AccountFormItem.Type,
+                AccountFormItem.Currency,
+                AccountFormItem.Balance,
+                AccountFormItem.MaturityDate,
+                AccountFormItem.InterestRate,
+                AccountFormItem.MinimumBalance,
+            ),
+            AddAccountForm(type = AccountType.FIXED_DEPOSIT).visibleItems,
+        )
     }
 }

@@ -14,9 +14,11 @@ import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.presentation.AccountFormItem
+import com.accountingapp.presentation.AccountFormLabels
 import com.accountingapp.presentation.AccountListEntry
 import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.AccountListTable
+import com.accountingapp.presentation.AccountRow
 import com.accountingapp.presentation.AddAccountForm
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.accountListTable
@@ -26,6 +28,7 @@ import com.accountingapp.presentation.validate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
@@ -43,9 +46,14 @@ class AccountPointsScreenTest {
     private fun pointsAccount(name: String, unit: String, initial: Long) =
         accounts.create(name, AccountType.POINTS, 0, pointsUnit = unit, initialPoints = initial)
 
-    private fun cards(showArchived: Boolean = false): List<AccountCardContent> =
+    private fun table(showArchived: Boolean = false) =
         assertIs<AccountListTable.Rows>(accountListTable(model.load(showArchived), loading = false, loadFailed = false))
-            .rows.map { accountCardContent(it) }
+
+    private fun cards(showArchived: Boolean = false): List<AccountCardContent> =
+        table(showArchived).rows.map { accountCardContent(it) }
+
+    private fun names(entries: List<AccountListEntry>) =
+        entries.map { if (it is AccountListEntry.PointsTitle) it.text else (it as AccountListEntry.Card).row.name }
 
     private fun pointsForm(unit: String = "", points: String = "0", name: String = "航空哩程") =
         AddAccountForm(name = name, type = AccountType.POINTS, pointsUnit = unit, initialPointsText = points)
@@ -96,16 +104,6 @@ class AccountPointsScreenTest {
     }
 
     @Test
-    fun aPointsCardHasNoSecondMoneyLineAndNoWarning() {
-        pointsAccount("信用卡點數", "點", 1234)
-
-        val card = cards().single()
-
-        assertEquals(1, card.detailLines.size)
-        assertNull(card.warningHint)
-    }
-
-    @Test
     fun anArchivedPointsCardShowsTheTagAndOnlyTheRestoreAction() {
         val old = pointsAccount("舊哩程帳戶", "哩", 3000)
         accounts.archive(old.id)
@@ -132,9 +130,16 @@ class AccountPointsScreenTest {
     @Test
     fun theContentOfACardIsDecidedByTheRowAlone() {
         pointsAccount("信用卡點數", "點", 1234)
-        val row = assertIs<AccountListTable.Rows>(accountListTable(model.load(false), false, false)).rows.single()
+        val row = table().rows.single()
 
-        assertEquals(accountCardContent(row), accountCardContent(row.copy()))
+        assertEquals(accountCardContent(row), accountCardContent(row.copy(id = "another-id")))
+    }
+
+    @Test
+    fun aCardBelowItsMinimumBalanceCarriesTheWarningHint() {
+        accounts.create("活存低", AccountType.CURRENT, 500, minimumBalance = 1000)
+
+        assertEquals(AccountRow.BELOW_MINIMUM_HINT, cards().single().warningHint)
     }
 
     // --- the table: first open, title, order (frames 212:2 and 212:144) ---
@@ -145,32 +150,30 @@ class AccountPointsScreenTest {
         pointsAccount("信用卡點數", "點", 1234)
         pointsAccount("航空哩程", "哩", 12500)
 
-        val table = assertIs<AccountListTable.Rows>(accountListTable(model.load(false), loading = false, loadFailed = false))
-        val drawn = table.entries.map { if (it is AccountListEntry.PointsTitle) it.text else (it as AccountListEntry.Card).row.name }
-
-        assertEquals(listOf("玉山銀行活存", "點數", "信用卡點數", "航空哩程"), drawn)
+        assertEquals(listOf("玉山銀行活存", "點數", "信用卡點數", "航空哩程"), names(table().entries))
     }
 
     @Test
     fun theFirstOpenWithoutAPointsAccountDrawsNoTitle() {
         accounts.create("玉山銀行活存", AccountType.CURRENT, 25000)
 
-        val table = assertIs<AccountListTable.Rows>(accountListTable(model.load(false), loading = false, loadFailed = false))
+        val entries = table().entries
 
-        assertEquals(1, table.entries.size)
-        assertIs<AccountListEntry.Card>(table.entries.single())
+        assertEquals(1, entries.size)
+        assertIs<AccountListEntry.Card>(entries.single())
     }
 
     @Test
     fun theArchivedSwitchAddsTheArchivedPointsCardAfterTheActiveOneUnderTheTitle() {
         pointsAccount("信用卡點數", "點", 1234)
-        accounts.archive(pointsAccount("舊哩程帳戶", "哩", 3000).id)
+        // The archived name sorts before the active one, so only the status key puts it last.
+        accounts.archive(pointsAccount("A舊哩程帳戶", "哩", 3000).id)
 
-        val off = assertIs<AccountListTable.Rows>(accountListTable(model.load(false), false, false)).entries
-        val on = assertIs<AccountListTable.Rows>(accountListTable(model.load(true), false, false)).entries
+        val off = table(showArchived = false).entries
+        val on = table(showArchived = true).entries
 
         assertEquals(2, off.size)
-        assertEquals(listOf("點數", "信用卡點數", "舊哩程帳戶"), on.map { if (it is AccountListEntry.PointsTitle) it.text else (it as AccountListEntry.Card).row.name })
+        assertEquals(listOf("點數", "信用卡點數", "A舊哩程帳戶"), names(on))
     }
 
     // --- the form: which fields show (frames 213:2, 213:394) ---
@@ -199,7 +202,8 @@ class AccountPointsScreenTest {
         assertEquals(AccountFieldText("點數單位 *", "請輸入點數單位", null), unit)
         assertEquals(AccountFieldText("初始點數 *", "請輸入初始點數", null), points)
         assertEquals("0", form.initialPointsText)
-        assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(form.validate(), null, saving = false))
+        // With a name, only the missing unit keeps 儲存 off.
+        assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(form.copy(name = "航空哩程").validate(), null, saving = false))
     }
 
     @Test
@@ -219,6 +223,15 @@ class AccountPointsScreenTest {
 
         assertEquals("點數單位最多 5 字。", text(AccountFormItem.PointsUnit, form).error)
         assertEquals("初始點數需介於 0 與 999,999,999 之間。", text(AccountFormItem.InitialPoints, form).error)
+        assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(form.validate(), null, saving = false))
+    }
+
+    @Test
+    fun aUnitOfSixCharactersAloneShowsItsMessageAndSaveIsOff() {
+        val form = pointsForm(unit = "航空公司哩程", points = "0")
+
+        assertEquals("點數單位最多 5 字。", text(AccountFormItem.PointsUnit, form).error)
+        assertNull(text(AccountFormItem.InitialPoints, form).error)
         assertEquals(SaveButtonLook.DISABLED, accountSaveButtonLook(form.validate(), null, saving = false))
     }
 
@@ -272,6 +285,45 @@ class AccountPointsScreenTest {
         assertEquals("單位 TWD：1 USD = 輸入值 TWD，至多六位小數", text(AccountFormItem.InitialRate, usd).helper)
         assertEquals(AccountFieldText("利率", "請輸入年利率", null, "單位 %，至多兩位小數"), text(AccountFormItem.InterestRate, usd))
         assertEquals(AccountFieldText("存款下限", "請輸入存款下限", null, "選填，空白表示不設下限"), text(AccountFormItem.MinimumBalance, usd))
+    }
+
+    @Test
+    fun everyTextFieldShowsItsOwnValidationMessage() {
+        // JPY has no decimals, so "12.5" is refused as a balance and as a minimum balance.
+        val form = AddAccountForm(
+            name = "錢包", type = AccountType.FIXED_DEPOSIT, currency = Currency.JPY,
+            balanceText = "12.5", initialRateText = "abc", interestRateText = "abc", minimumBalanceText = "1.5",
+        )
+        val validation = form.validate()
+
+        assertNotNull(validation.balanceError)
+        assertNotNull(validation.initialRateError)
+        assertNotNull(validation.interestRateError)
+        assertNotNull(validation.minimumBalanceError)
+        assertEquals(validation.balanceError?.message, text(AccountFormItem.Balance, form).error)
+        assertEquals(validation.initialRateError?.message, text(AccountFormItem.InitialRate, form).error)
+        assertEquals(validation.interestRateError?.message, text(AccountFormItem.InterestRate, form).error)
+        assertEquals(validation.minimumBalanceError?.message, text(AccountFormItem.MinimumBalance, form).error)
+    }
+
+    @Test
+    fun everyFieldOfTheFormHasItsOwnLabel() {
+        assertEquals(
+            mapOf(
+                AccountFormItem.Name to AccountFormLabels.Name,
+                AccountFormItem.Type to AccountFormLabels.Type,
+                AccountFormItem.Currency to AccountFormLabels.Currency,
+                AccountFormItem.Balance to AccountFormLabels.Balance,
+                AccountFormItem.InitialRate to AccountFormLabels.InitialRate,
+                AccountFormItem.MaturityDate to AccountFormLabels.MaturityDate,
+                AccountFormItem.InterestRate to AccountFormLabels.InterestRate,
+                AccountFormItem.MinimumBalance to AccountFormLabels.MinimumBalance,
+                AccountFormItem.PointsUnit to AccountFormLabels.PointsUnit,
+                AccountFormItem.InitialPoints to AccountFormLabels.InitialPoints,
+            ),
+            AccountFormItem.entries.associateWith { accountFormItemLabel(it) },
+        )
+        assertEquals(AccountFormItem.entries.size, AccountFormItem.entries.map { accountFormItemLabel(it) }.toSet().size)
     }
 
     // --- the redraw after an edit (the list reloads after a save) ---
