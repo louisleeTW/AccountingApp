@@ -5,7 +5,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 // Layout values of the card page and of the card rows of the account list (frames 198:29, 198:171, 198:234, 198:293, 218:281).
 // Every value is in dp and comes from the frame node named in its comment.
@@ -72,9 +71,8 @@ val TEAL_FINANCE_CARD_ROW_LINE_GAP: Dp = 2.dp
 val TEAL_FINANCE_CARD_ROW_ITEM_GAP: Dp = 8.dp
 val TEAL_FINANCE_CARD_ROW_BILLING_GAP: Dp = 4.dp
 
-/** The unpaid amount of the header card: 32 Bold on a 48 high line (frame node 198:51). */
-fun tealFinanceCardUnpaidTextStyle(typography: Typography): TextStyle =
-    typography.headlineLarge.copy(lineHeight = 48.sp)
+/** The unpaid amount of the header card: 32 Bold on a 48 high line (frame node 198:51); `headlineLarge` of the theme has this size, weight, and line height. */
+fun tealFinanceCardUnpaidTextStyle(typography: Typography): TextStyle = typography.headlineLarge
 
 /** The unpaid amount of a card row: 16 Bold (frame node 218:319), the weight of an amount line of the other cards. */
 fun tealFinanceCardRowAmountTextStyle(typography: Typography): TextStyle = typography.titleSmall.copy(fontWeight = FontWeight.Bold)

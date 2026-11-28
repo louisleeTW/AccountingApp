@@ -88,9 +88,9 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         check(enabled.isEmpty()) { "An expense category is still enabled: ${enabled.map { it.name }}" }
     }
 
-    /** Shows the app. The home page is the first page. */
-    protected fun open() {
-        compose.setContent { AccountingAppTheme(dark = false) { AppRoot(app) } }
+    /** Shows the app. The home page is the first page. [dark] chooses the colour scheme (light by default). */
+    protected fun open(dark: Boolean = false) {
+        compose.setContent { AccountingAppTheme(dark = dark) { AppRoot(app) } }
         waitFor("新增紀錄")
         settle()
     }

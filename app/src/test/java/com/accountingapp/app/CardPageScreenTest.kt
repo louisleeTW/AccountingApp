@@ -1,11 +1,20 @@
 package com.accountingapp.app
 
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceExtraColors
 import com.accountingapp.data.AccountingServices
+import com.accountingapp.data.openAccountingDatabase
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
@@ -49,6 +58,7 @@ import com.accountingapp.presentation.CardRecordRow
 import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.SnackbarStyle
+import com.accountingapp.presentation.formatDate
 import com.accountingapp.presentation.snackbarPlacement
 import com.accountingapp.presentation.takesKeyboardInset
 import kotlinx.coroutines.CompletableDeferred
@@ -1125,5 +1135,192 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         waitFor("紀錄清單")
 
         assertTrue(audit().textsOf("紀錄清單").isNotEmpty())
+    }
+
+    // --- the rules that QA round 1 found without an assertion (cases DATA-003, INVAL-002, NORMAL-003, NORMAL-004, NORMAL-006, NORMAL-008) ---
+
+    /** The semantics node with [id], from the whole tree of the screen. */
+    private fun nodeOf(id: Int): SemanticsNode {
+        fun find(node: SemanticsNode): SemanticsNode? = if (node.id == id) node else node.children.firstNotNullOfOrNull(::find)
+        return compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().firstNotNullOf(::find)
+    }
+
+    @Test
+    fun aRecordThatChangedWhileItsEditPageWasOpenShowsInTheRowCardTheUnpaidAmountAndTheNotYetBilledAmountAfterTheReturn() {
+        var recordId = ""
+        var draft: TransactionDraft? = null
+        seed { s ->
+            val account = s.accounts.create("玉山銀行活存帳戶", AccountType.CURRENT, 100_000)
+            // A closing day that is not today: the expense of today is after the latest statement date, so all of it is 未出帳.
+            val card = s.cards.create(CardDraft("卡A", account.id, closingDay = if (today.day == 1) 2 else 1, dueDay = 20, initialUnpaid = 0))
+            val food = s.categories.list(CategoryType.EXPENSE).first { it.name == "餐飲" }
+            val expense = TransactionDraft(TransactionType.EXPENSE, today, 4_000, account.id, categoryId = food.id, cardId = card.id)
+            recordId = s.transactions.add(expense).id
+            draft = expense.copy(amount = 3_000)
+        }
+        openPage("卡A")
+        // Before: the row card, 未繳金額 and 未出帳 draw NT$ 4,000.
+        assertEquals(3, audit().textsOf("NT$ 4,000").size, "the row card, the unpaid amount, and the not yet billed amount before the edit")
+
+        tap(formatDate(today))
+        waitFor("金額 *")
+        settle()
+        seed { s -> s.transactions.edit(recordId, draft!!) }
+        tap("返回")
+        // The page reads again: it shows the card again (it is empty while it loads) with no old amount.
+        compose.waitUntil(15_000) { audit().let { it.textsOf("紀錄清單").isNotEmpty() && it.textsOf("NT$ 4,000").isEmpty() } }
+        settle()
+
+        val page = audit()
+        val listLabel = page.text("紀錄清單").box
+        val amounts = page.textsOf("NT$ 3,000")
+        assertTrue(page.textsOf("NT$ 4,000").isEmpty(), "the old amount stays on the card page")
+        assertEquals(1, amounts.count { it.box.top >= listLabel.bottom }, "the row card of the expense draws NT$ 3,000 once")
+        assertEquals(2, amounts.count { it.box.bottom <= listLabel.top }, "未繳金額 and 未出帳 draw NT$ 3,000")
+        assertEquals(1, page.textsOf("NT$ 0").size, "本期應繳 draws NT$ 0")
+    }
+
+    @Test
+    fun aCardThatCannotBeReadLeavesTheCardPageForTheAccountListWithTheQueryFailureAndCanBeOpenedAgain() {
+        lateinit var broken: com.accountingapp.domain.category.Category
+        seed { s ->
+            val account = s.accounts.create("玉山銀行活存帳戶", AccountType.CURRENT, 100_000)
+            s.cards.create(CardDraft("卡B", account.id))
+            broken = s.categories.list(CategoryType.EXPENSE).first()
+        }
+        open()
+        tab("帳戶")
+        waitFor("卡B")
+        settle()
+        // A second handle of the database file damages a category: the card page reads the category names, the account list does not.
+        val database = openAccountingDatabase(ApplicationProvider.getApplicationContext<Application>())
+        fun writeCategoryType(type: String) = database.accountingQueries.updateCategory(
+            id = broken.id, type = type, name = broken.name, enabled = if (broken.enabled) 1L else 0L,
+            created_order = broken.createdOrder, fixed = if (broken.fixed) 1L else 0L,
+        )
+        writeCategoryType("DAMAGED")
+
+        tap("卡B")
+        val message = "查詢失敗，請重新操作。"
+        compose.waitUntil(15_000) { audit().let { it.textsOf(message).isNotEmpty() && it.textsOf("新增帳戶").isNotEmpty() && it.textsOf("卡B").isNotEmpty() } }
+
+        // The card page is gone and the account list is drawn, with its title, an account name, and the message.
+        val list = audit()
+        assertTrue(list.textsOf("帳戶").isNotEmpty(), "the title of the account list")
+        assertTrue(list.textsOf("玉山銀行活存帳戶").isNotEmpty(), "an account name of the account list")
+        assertTrue(list.textsOf("紀錄清單").isEmpty(), "the card page stays after the failed read")
+        assertTrue(list.controls.none { it.label == "繳款" }, "the button 繳款 of the card page stays after the failed read")
+
+        // The data is readable again: the same card row opens the card page.
+        writeCategoryType(broken.type.name)
+        tap("卡B")
+        waitFor("紀錄清單")
+        assertTrue(audit().textsOf("紀錄清單").isNotEmpty())
+    }
+
+    @Test
+    fun theNarrowCardPageDrawsNoColumnHeaderOfTheWideTableAndTheButtonPayIsAboveTheFirstRecordCard() {
+        seed { seedCards(it) }
+        openPage("卡A")
+
+        val page = audit()
+
+        for (header in listOf("#", "日期", "類型", "分類", "金額", "備註")) {
+            assertTrue(page.textsOf(header).isEmpty(), "the column header [$header] of the wide table is drawn on the narrow page")
+        }
+        // The first record card is the newest record: the payment of 2026/11/15.
+        val firstCard = page.textsOf("2026/11/15").first().box
+        val pay = page.control("繳款").rect
+        assertTrue(pay.bottom <= firstCard.top, "the button 繳款 (bottom ${pay.bottom}) is not above the first record card (top ${firstCard.top})")
+    }
+
+    @Test
+    fun aTapOnTheSecondCardRowOpensThePageOfThatCardAndNotTheFirstOne() {
+        seed { s ->
+            val account = s.accounts.create("玉山銀行活存帳戶", AccountType.CURRENT, 100_000)
+            s.cards.create(CardDraft("卡A", account.id, initialUnpaid = 2_000))
+            s.cards.create(CardDraft("卡B", account.id, initialUnpaid = 5_000))
+        }
+        open()
+        tab("帳戶")
+        waitFor("卡B")
+        settle()
+
+        tap("卡B")
+        waitFor("紀錄清單")
+        settle()
+        val second = audit()
+        assertEquals(1, second.textsOf("卡B").size, "the name of the second card")
+        assertTrue(second.textsOf("卡A").isEmpty(), "the page of the first card shows")
+        assertEquals(1, second.textsOf("NT$ 5,000").size, "the unpaid amount of the second card")
+        assertTrue(second.textsOf("NT$ 2,000").isEmpty(), "the unpaid amount of the first card shows")
+
+        tap("返回")
+        waitFor("卡A")
+        settle()
+        tap("卡A")
+        waitFor("紀錄清單")
+        settle()
+        val first = audit()
+        assertEquals(1, first.textsOf("卡A").size, "the name of the first card")
+        assertTrue(first.textsOf("卡B").isEmpty(), "the page of the second card shows")
+        assertEquals(1, first.textsOf("NT$ 2,000").size, "the unpaid amount of the first card")
+    }
+
+    @Test
+    fun aCardRowIsLessHighThanTheCardOfItsAccount() {
+        seed { seedCards(it) }
+        open()
+        tab("帳戶")
+        waitFor("卡A")
+        settle()
+
+        val list = audit()
+        // The card of the account is the lowest layout that holds the name of the account and its icon 編輯.
+        val nameLayouts = generateSequence(nodeOf(list.text("玉山銀行活存帳戶").id).layoutInfo) { it.parentInfo }.toList()
+        val iconLayouts = generateSequence(nodeOf(list.control("編輯").id).layoutInfo) { it.parentInfo }.toSet()
+        val accountCard = nameLayouts.first { it in iconLayouts }
+        val cardRow = nodeOf(list.controls.first { it.label.contains("卡A") }.id).layoutInfo
+
+        // With the largest system font the card row holds more lines than the card of its account (name, amount, two billing values), so the rule holds up to it.
+        if (!largestFont) assertTrue(cardRow.height < accountCard.height, "the card row is ${cardRow.height} high, the card of its account ${accountCard.height}")
+    }
+
+    private fun assertColoursOfTheCardPage(dark: Boolean, background: Color, surface: Color) {
+        seed { seedCards(it) }
+        open(dark)
+        tab("帳戶")
+        waitFor("卡A")
+        settle()
+        tap("卡A")
+        waitFor("紀錄清單")
+        settle()
+
+        // The same texts under both schemes.
+        val page = audit()
+        assertEquals(1, page.textsOf("卡A").size)
+        assertTrue(page.textsOf("未繳金額").isNotEmpty() && page.textsOf("紀錄清單").isNotEmpty())
+        assertEquals(1, page.controlsOf("繳款").size)
+        // The pixel left of the header card is the page, the pixel inside the card left of its text is the card.
+        val name = page.text("卡A").box
+        val y = ((name.top + name.bottom) / 2).toInt()
+        val density = compose.density.density
+        // The window drawn into a bitmap (the capture of the compose test waits for a frame that this test environment never draws).
+        val view = (compose as AndroidComposeTestRule<*, *>).activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val scheme = if (dark) "dark" else "light"
+        assertEquals(background.toArgb(), bitmap.getPixel((4 * density).toInt(), y), "the page background under the $scheme scheme")
+        assertEquals(surface.toArgb(), bitmap.getPixel((20 * density).toInt(), y), "the fill of the header card under the $scheme scheme")
+    }
+
+    @Test
+    fun theCardPageUnderTheLightSchemeDrawsTheBackgroundAndTheCardFillOfStyleJson() {
+        assertColoursOfTheCardPage(dark = false, background = Color(0xFFF4FAF8), surface = Color(0xFFFFFFFF))
+    }
+
+    @Test
+    fun theCardPageUnderTheDarkSchemeDrawsTheBackgroundAndTheCardFillOfStyleJson() {
+        assertColoursOfTheCardPage(dark = true, background = Color(0xFF0F1514), surface = Color(0xFF18211F))
     }
 }
