@@ -3,17 +3,21 @@ package com.accountingapp.domain.recurring
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 
-enum class RecurringPeriod { DAILY, WEEKLY, MONTHLY, YEARLY }
+/** [EVERY_N_DAYS] is the cycle 每 N 天: its N is [RecurringRule.intervalDays], an integer from 2 to 365. */
+enum class RecurringPeriod { DAILY, WEEKLY, MONTHLY, YEARLY, EVERY_N_DAYS }
 
 /**
- * The due dates of a period that follow [anchor]: the first one is [anchor] itself, the interval is always 1.
- * - Daily: every day. Weekly: the weekday of [anchor].
+ * The due dates of a period that follow [anchor]: the first one is [anchor] itself. The interval is always 1, except for
+ * [RecurringPeriod.EVERY_N_DAYS], where it is [intervalDays] (the other periods ignore it).
+ * - Daily: every day. Weekly: the weekday of [anchor]. Every N days: each due date is N days after the one before.
  * - Monthly: the day of [anchor]; a month without that day gives its last day.
  * - Yearly: the month and day of [anchor]; 29 February in a year that is not a leap year gives 28 February.
  */
-fun RecurringPeriod.dueDates(anchor: CalendarDate): Sequence<CalendarDate> = when (this) {
+fun RecurringPeriod.dueDates(anchor: CalendarDate, intervalDays: Int = 1): Sequence<CalendarDate> = when (this) {
     RecurringPeriod.DAILY -> generateSequence(0L) { it + 1 }.map { calendarDateOfEpochDay(anchor.toEpochDay() + it) }
     RecurringPeriod.WEEKLY -> generateSequence(0L) { it + 1 }.map { calendarDateOfEpochDay(anchor.toEpochDay() + 7 * it) }
+    RecurringPeriod.EVERY_N_DAYS ->
+        generateSequence(0L) { it + 1 }.map { calendarDateOfEpochDay(anchor.toEpochDay() + intervalDays.toLong() * it) }
     RecurringPeriod.MONTHLY -> generateSequence(0) { it + 1 }.map { monthsLater ->
         val month = YearMonth(anchor.year, anchor.month).plusMonths(monthsLater)
         CalendarDate(month.year, month.month, minOf(anchor.day, month.lengthInDays()))

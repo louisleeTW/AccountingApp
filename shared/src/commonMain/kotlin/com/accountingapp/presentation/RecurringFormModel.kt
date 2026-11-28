@@ -8,6 +8,7 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.category.FixedCategories
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.rate.RateFetchResult
@@ -19,7 +20,7 @@ import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 
 /** The fields that can show a validation message. */
-enum class RecurringField { Amount, Account, ToAccount, Category, Rate, AmountIn, Period, StartDate, Note }
+enum class RecurringField { Amount, Account, ToAccount, Category, Rate, AmountIn, Period, IntervalDays, StartDate, Note }
 
 /**
  * What the user typed and picked. [accountId] is the source account of a transfer. A null id or period is "not chosen".
@@ -41,12 +42,14 @@ data class RecurringForm(
     val amountInText: String = "",
     /** The calculated 轉入金額 is too big to hold ([amountInText] is then empty): it shows the upper limit message. */
     val amountInOverflow: Boolean = false,
+    /** 間隔天數, the N of 每 N 天. Empty for every other cycle: the field is hidden and cleared then. */
+    val intervalText: String = "",
 )
 
 /**
  * The validation messages of a form, by field. A [missing] field is a required field that is not filled: its message
- * is held, and the page draws it only for 金額, 匯率 and 轉入金額 after the user edited the field (the frames show those
- * three messages; no frame shows a message for another empty field). Save stays off while any message is held.
+ * is held, and the page draws it only for 金額, 匯率, 轉入金額 and 間隔天數 after the user edited the field (the frames show
+ * those four messages; no frame shows a message for another empty field). Save stays off while any message is held.
  * [valueOutOfRange] is true when the TWD value of the amount at the rate does not fit in a 64-bit integer: no
  * message exists for it, and the rule cannot be saved.
  */
@@ -75,7 +78,7 @@ data class RecurringFormState(
     val fetchingRate: Boolean = false,
     /** The message of the last failed 取得匯率; it goes away at the next edit, fetch or save. */
     val fetchError: String? = null,
-    /** The fields that the user edited among 金額, 匯率 and 轉入金額: an empty one of them shows its required message. */
+    /** The fields that the user edited among 金額, 匯率, 轉入金額 and 間隔天數: an empty one of them shows its required message. */
     val touched: Set<RecurringField> = emptySet(),
 )
 
@@ -141,6 +144,10 @@ data class RecurringFormView(
     val categoryPlaceholder: String = RecurringFormTexts.CATEGORY_PLACEHOLDER,
     val periodLabel: String = RecurringFormTexts.PERIOD_LABEL,
     val periodPlaceholder: String = RecurringFormTexts.PERIOD_PLACEHOLDER,
+    /** 間隔天數 shows for the cycle 每 N 天 only. */
+    val showsInterval: Boolean = false,
+    val intervalLabel: String = RecurringFormTexts.INTERVAL_LABEL,
+    val intervalPlaceholder: String = RecurringFormTexts.INTERVAL_PLACEHOLDER,
     val startDateLabel: String = RecurringFormTexts.START_DATE_LABEL,
     val startDatePlaceholder: String = RecurringFormTexts.START_DATE_PLACEHOLDER,
     val noteLabel: String = RecurringFormTexts.NOTE_LABEL,
@@ -169,6 +176,10 @@ object RecurringFormTexts {
     const val CATEGORY_PLACEHOLDER = "請選擇分類"
     const val PERIOD_LABEL = "週期 *"
     const val PERIOD_PLACEHOLDER = "請選擇週期"
+    const val INTERVAL_LABEL = "間隔天數 *"
+    const val INTERVAL_PLACEHOLDER = "請輸入間隔天數"
+    const val INTERVAL_REQUIRED = "請輸入間隔天數。"
+    const val INTERVAL_OUT_OF_RANGE = "間隔天數須為 2 到 365 的整數。"
     const val START_DATE_LABEL = "起始日 *"
     const val START_DATE_PLACEHOLDER = "請選擇起始日"
     const val NOTE_LABEL = "備註"
@@ -308,6 +319,7 @@ class RecurringFormModel(
             fetchError = state.fetchError,
             showsAmountIn = currencies.crossTransfer,
             amountInCurrencyCode = currencies.toCurrency?.name.takeIf { currencies.crossTransfer },
+            showsInterval = state.form.period == RecurringPeriod.EVERY_N_DAYS,
         )
     }
 
@@ -351,6 +363,7 @@ class RecurringFormModel(
                 toAccountId = rule.toAccountId,
                 categoryId = rule.categoryId,
                 period = rule.period,
+                intervalText = rule.intervalDays?.toString().orEmpty(),
                 startDate = rule.startDate,
                 note = rule.note,
                 rateText = rule.rate?.toString().orEmpty(),
@@ -416,9 +429,14 @@ class RecurringFormModel(
 
     private val ownAccountIds: Set<String> get() = setOfNotNull(original?.accountId, original?.toAccountId)
 
-    /** The active accounts, and the archived source account that the edited rule already uses (with the archived mark). */
+    /**
+     * The active accounts, and the archived source account that the edited rule already uses (with the archived mark).
+     * Never a points account (週期紀錄-新增編輯.md 欄位說明 帳戶).
+     */
     val accountOptions: List<RecurringOption>
-        get() = snapshot?.accounts.orEmpty().filter { !it.archived || it.id == original?.accountId }.map { accountOption(it) }
+        get() = snapshot?.accounts.orEmpty()
+            .filter { !it.isPoints && (!it.archived || it.id == original?.accountId) }
+            .map { accountOption(it) }
 
     /**
      * The options of the target of a transfer: the active accounts and the archived target account that the edited
@@ -426,12 +444,18 @@ class RecurringFormModel(
      */
     val toAccountOptions: List<RecurringOption>
         get() = snapshot?.accounts.orEmpty()
-            .filter { (!it.archived || it.id == original?.toAccountId) && it.id != state.form.accountId }
+            .filter { !it.isPoints && (!it.archived || it.id == original?.toAccountId) && it.id != state.form.accountId }
             .map { accountOption(it) }
 
-    /** The enabled categories of the type, and the disabled category that the edited rule already uses. */
+    /**
+     * The enabled categories of the type, and the disabled category that the edited rule already uses. The fixed
+     * categories come first in the order 手續費, 信用卡回饋, 對帳調整, then the others by creation order, not grouped.
+     */
     val categoryOptions: List<RecurringOption>
-        get() = categoriesOfType(state.form.type).filter { it.enabled || it.id == original?.categoryId }.map { categoryOption(it) }
+        get() = categoriesOfType(state.form.type)
+            .filter { it.enabled || it.id == original?.categoryId }
+            .sortedWith(compareBy({ FixedCategories.rankOf(it) ?: Int.MAX_VALUE }, { it.createdOrder }))
+            .map { categoryOption(it) }
 
     val periodOptions: List<RecurringOption> = RecurringPeriod.entries.map { RecurringOption(it.name, periodLabel(it)) }
 
@@ -440,13 +464,14 @@ class RecurringFormModel(
     val categoryHint: String? get() = DISABLED_CATEGORY_HINT.takeIf { isDisabled(state.form.categoryId) }
 
     /**
-     * Shown under the account fields when no account can be chosen: none is active (a transfer needs two). It does not
+     * Shown under the account fields when no account can be chosen: none is active and not a points account (a transfer
+     * needs two). It does not
      * apply while an edited rule still uses an archived account: that field shows the current account.
      */
     val noAccountsHint: String?
         get() {
             val loaded = snapshot?.takeIf { optionsReady } ?: return null
-            val active = loaded.accounts.count { !it.archived }
+            val active = loaded.accounts.count { !it.archived && !it.isPoints }
             val needed = if (state.form.type == TransactionType.TRANSFER) 2 else 1
             val keepsArchived = ownAccountIds.any { isArchived(it) }
             return NO_ACCOUNTS_HINT.takeIf { active < needed && !keepsArchived }
@@ -495,6 +520,7 @@ class RecurringFormModel(
             if (old.amountText.isNotEmpty() && new.amountText.isEmpty()) add(RecurringField.Amount)
             if (old.rateText.isNotEmpty() && new.rateText.isEmpty()) add(RecurringField.Rate)
             if (old.amountInText.isNotEmpty() && new.amountInText.isEmpty()) add(RecurringField.AmountIn)
+            if (old.intervalText.isNotEmpty() && new.intervalText.isEmpty()) add(RecurringField.IntervalDays)
         } - setOfNotNull(touch)
         return state.touched - clearedByForm + setOfNotNull(touch)
     }
@@ -539,7 +565,16 @@ class RecurringFormModel(
         change { it.copy(categoryId = id) }
     }
 
-    fun selectPeriod(period: RecurringPeriod) = change { it.copy(period = period) }
+    /** Another cycle than 每 N 天 hides 間隔天數 and clears it. */
+    fun selectPeriod(period: RecurringPeriod) = change {
+        it.copy(period = period, intervalText = it.intervalText.takeIf { period == RecurringPeriod.EVERY_N_DAYS }.orEmpty())
+    }
+
+    /** 間隔天數; the field shows for 每 N 天 only, so the text is ignored for another cycle. */
+    fun setIntervalDays(text: String) {
+        if (state.form.period != RecurringPeriod.EVERY_N_DAYS) return
+        change(RecurringField.IntervalDays) { it.copy(intervalText = text) }
+    }
 
     /** Ignored while the start date is off (the rule generated a record). */
     fun selectStartDate(date: CalendarDate) {
@@ -597,6 +632,10 @@ class RecurringFormModel(
             else messages[RecurringField.AmountIn] = it
         }
         if (form.period == null) markMissing(RecurringField.Period, "請選擇週期。")
+        if (form.period == RecurringPeriod.EVERY_N_DAYS && intervalDaysOf(form.intervalText) == null) {
+            if (form.intervalText.isBlank()) markMissing(RecurringField.IntervalDays, RecurringFormTexts.INTERVAL_REQUIRED)
+            else messages[RecurringField.IntervalDays] = RecurringFormTexts.INTERVAL_OUT_OF_RANGE
+        }
         val start = form.startDate
         if (start == null) {
             markMissing(RecurringField.StartDate, "請選擇起始日。")
@@ -715,6 +754,7 @@ class RecurringFormModel(
                 toAccountId = form.toAccountId.takeIf { transfer },
                 categoryId = form.categoryId.takeIf { !transfer },
                 period = form.period ?: return saveFailedOutcome(),
+                intervalDays = intervalDaysOf(form.intervalText).takeIf { form.period == RecurringPeriod.EVERY_N_DAYS },
                 startDate = form.startDate ?: return saveFailedOutcome(),
                 note = form.note,
                 rate = values.rate,
@@ -845,6 +885,14 @@ class RecurringFormModel(
             RecurringPeriod.WEEKLY -> "每週"
             RecurringPeriod.MONTHLY -> "每月"
             RecurringPeriod.YEARLY -> "每年"
+            RecurringPeriod.EVERY_N_DAYS -> "每 N 天"
+        }
+
+        /** N of 每 N 天: an integer from 2 to 365 written with digits only (spaces around it are ignored), else null. */
+        fun intervalDaysOf(text: String): Int? {
+            val digits = text.trim()
+            if (digits.isEmpty() || !digits.all { it in '0'..'9' }) return null
+            return digits.toIntOrNull()?.takeIf { it in RecurringService.MIN_INTERVAL_DAYS..RecurringService.MAX_INTERVAL_DAYS }
         }
     }
 }

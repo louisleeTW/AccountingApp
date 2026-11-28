@@ -1,0 +1,4 @@
+-- Stage 4: the N of the cycle 每 N 天 (週期紀錄), 2 to 365. Every account, category, record, line item, store, budget, points
+-- record, card, card payment and recurring rule of an installed stage-3 or earlier stage-4 database keeps its rows. A rule
+-- that exists keeps its cycle and has no N (NULL).
+ALTER TABLE recurring_rule ADD COLUMN interval_days INTEGER;

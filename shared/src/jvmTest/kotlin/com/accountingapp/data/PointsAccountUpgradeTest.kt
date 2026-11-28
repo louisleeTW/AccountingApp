@@ -38,8 +38,8 @@ class PointsAccountUpgradeTest {
     private fun pointsForm() = AddAccountForm(name = "航空哩程", type = AccountType.POINTS, pointsUnit = "哩", initialPointsText = "1200")
 
     @Test
-    fun theCurrentSchemaIsSevenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFee() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 7L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsEightVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringInterval() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 8L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -183,7 +183,7 @@ class PointsAccountUpgradeTest {
         // The file as the app of the fixed-category subtask left it: schema version 10, the fixed categories ensured.
         AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 1L)
         driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 1}", 0)
-        AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+        ensureFixedCategoriesOnOldFile(driver, today)
         driver.close()
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 1L)

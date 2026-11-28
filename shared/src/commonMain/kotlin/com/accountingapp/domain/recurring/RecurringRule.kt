@@ -49,6 +49,8 @@ data class RecurringRule(
     val rate: ExchangeRate? = null,
     /** The amount that the target account gets, in the smallest unit of its currency. Only for a transfer between a TWD account and a foreign account. */
     val amountIn: Long? = null,
+    /** The N of the cycle 每 N 天, 2 to 365. Null for every other cycle, and for every rule of stage 3. */
+    val intervalDays: Int? = null,
 )
 
 /** The values that the user enters to create or edit a rule. */
@@ -64,6 +66,8 @@ data class RecurringRuleDraft(
     val note: String = "",
     val rate: ExchangeRate? = null,
     val amountIn: Long? = null,
+    /** The N of the cycle 每 N 天, 2 to 365. Another cycle keeps no interval, whatever this holds. */
+    val intervalDays: Int? = null,
 )
 
 interface RecurringRuleRepository {

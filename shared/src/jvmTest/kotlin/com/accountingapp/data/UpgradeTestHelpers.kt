@@ -3,6 +3,7 @@ package com.accountingapp.data
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import com.accountingapp.data.db.AccountingDatabase
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.budget.BudgetSetting
@@ -52,6 +53,16 @@ internal fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int
     driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + versionsAboveStage3}", 0)
     block(driver)
     driver.close()
+}
+
+/**
+ * Runs `ensureFixedCategories` on a file of schema version 10 to 16, as the app of that schema did. The services of the current
+ * schema read the interval column of the recurring rule, which such a file has not, so the column exists only for the call.
+ */
+internal fun ensureFixedCategoriesOnOldFile(driver: SqlDriver, today: CalendarDate) {
+    driver.execute(null, "ALTER TABLE recurring_rule ADD COLUMN interval_days INTEGER", 0)
+    AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+    driver.execute(null, "ALTER TABLE recurring_rule DROP COLUMN interval_days", 0)
 }
 
 internal const val POINTS_ACCOUNT_ROW =

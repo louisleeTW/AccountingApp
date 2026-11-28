@@ -486,6 +486,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 generated = rule.generated.toLong(),
                 rate = rule.rate?.micros,
                 amount_in = rule.amountIn,
+                interval_days = rule.intervalDays?.toLong(),
             )
             queries.updateRecurringRule(
                 id = rule.id,
@@ -504,6 +505,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 generated = rule.generated.toLong(),
                 rate = rule.rate?.micros,
                 amount_in = rule.amountIn,
+                interval_days = rule.intervalDays?.toLong(),
             )
         }
     }
@@ -537,6 +539,7 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
         generated = generated != 0L,
         rate = rate?.let(ExchangeRate::ofMicros),
         amountIn = amount_in,
+        intervalDays = interval_days?.toInt(),
     )
 }
 

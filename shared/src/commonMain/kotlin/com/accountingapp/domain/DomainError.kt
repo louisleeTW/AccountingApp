@@ -204,6 +204,9 @@ sealed class DomainError {
     data object RecurringRuleAlreadyPaused : DomainError()
     data object RecurringRuleAlreadyActive : DomainError()
     data object StartDateBeforeToday : DomainError()
+
+    /** A rule of the cycle 每 N 天 has no N, or an N that is not an integer from 2 to 365. */
+    data object RecurringIntervalInvalid : DomainError()
 }
 
 class DomainException(val error: DomainError) : RuntimeException(error.toString())

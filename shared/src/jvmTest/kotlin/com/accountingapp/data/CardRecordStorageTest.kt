@@ -68,8 +68,8 @@ class CardRecordStorageTest {
     // ---- the schema ----
 
     @Test
-    fun theCurrentSchemaIsSevenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFee() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 7L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsEightVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringInterval() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 8L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -372,7 +372,7 @@ class CardRecordStorageTest {
     @Test
     fun aVersion10FileOfTheFixedCategorySubtaskKeepsItsDataAndTakesACardRecordAndAPayment() {
         databaseFile.createFileOfStage4Version(1) { driver ->
-            AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+            ensureFixedCategoriesOnOldFile(driver, today)
         }
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 1L)

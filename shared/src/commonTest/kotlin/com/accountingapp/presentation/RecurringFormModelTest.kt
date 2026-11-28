@@ -340,12 +340,12 @@ class RecurringFormModelTest {
     }
 
     @Test
-    fun thePeriodOptionsAreDailyWeeklyMonthlyYearly() {
+    fun thePeriodOptionsAreDailyWeeklyMonthlyYearlyEveryNDays() {
         val m = opened()
 
-        assertEquals(listOf("每日", "每週", "每月", "每年"), labels(m.periodOptions))
+        assertEquals(listOf("每日", "每週", "每月", "每年", "每 N 天"), labels(m.periodOptions))
         assertEquals(
-            listOf(RecurringPeriod.DAILY, RecurringPeriod.WEEKLY, RecurringPeriod.MONTHLY, RecurringPeriod.YEARLY),
+            listOf(RecurringPeriod.DAILY, RecurringPeriod.WEEKLY, RecurringPeriod.MONTHLY, RecurringPeriod.YEARLY, RecurringPeriod.EVERY_N_DAYS),
             m.periodOptions.map { RecurringPeriod.valueOf(it.id) },
         )
     }
@@ -1521,7 +1521,7 @@ class RecurringFormModelTest {
         assertTrue(view.showsCategory)
         assertEquals(listOf("薪資"), labels(view.categoryOptions))
         assertEquals(listOf("活存", "現金"), labels(view.accountOptions))
-        assertEquals(listOf("每日", "每週", "每月", "每年"), labels(view.periodOptions))
+        assertEquals(listOf("每日", "每週", "每月", "每年", "每 N 天"), labels(view.periodOptions))
     }
 
     @Test

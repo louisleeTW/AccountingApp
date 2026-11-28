@@ -47,8 +47,8 @@ class PointsRecordStorageTest {
     }
 
     @Test
-    fun theCurrentSchemaIsSevenVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFee() {
-        assertEquals(STAGE3_SCHEMA_VERSION + 7L, AccountingDatabase.Schema.version)
+    fun theCurrentSchemaIsEightVersionsAboveStage3BecauseOfTheFixedCategoryThePointsColumnsThePointsRecordsTheCardsTheCardRecordsTheRewardsAndTheTransferFeeAndTheRecurringInterval() {
+        assertEquals(STAGE3_SCHEMA_VERSION + 8L, AccountingDatabase.Schema.version)
     }
 
     @Test
@@ -193,7 +193,7 @@ class PointsRecordStorageTest {
         // The file as the app of the fixed-category subtask left it: schema version 10, the fixed categories ensured.
         AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 1L)
         driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 1}", 0)
-        AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+        ensureFixedCategoriesOnOldFile(driver, today)
         driver.close()
 
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 1L)
@@ -239,7 +239,7 @@ class PointsRecordStorageTest {
         val driver = databaseFile.openDriver()
         // The file as the app of the points-account-form subtask left it: version 11, the fixed categories ensured, a points account.
         AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + 1L)
-        AccountingServices(AccountingDatabase(driver), today = { today }).categories.ensureFixedCategories()
+        ensureFixedCategoriesOnOldFile(driver, today)
         AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION + 1L, STAGE3_SCHEMA_VERSION + 2L)
         driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + 2}", 0)
         driver.execute(null, "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)", 0)
@@ -248,7 +248,7 @@ class PointsRecordStorageTest {
         val database = databaseFile.upgradeFrom(STAGE3_SCHEMA_VERSION + 2L)
         val services = AccountingServices(database, today = { today })
 
-        assertEquals(16L, AccountingDatabase.Schema.version)
+        assertEquals(17L, AccountingDatabase.Schema.version)
         val account = services.accounts.get("account-4")!!
         assertEquals("哩", account.pointsUnit)
         assertEquals(1_200L, account.initialPoints)

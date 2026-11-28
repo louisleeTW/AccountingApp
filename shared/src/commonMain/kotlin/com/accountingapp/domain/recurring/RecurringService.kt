@@ -72,6 +72,7 @@ class RecurringService(
     /** Creates an active rule. A rule that starts [today] generates today's record at once. */
     fun create(draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult = writes.withLock {
         transactions.check(draft.toTransactionDraft())
+        val intervalDays = checkedInterval(draft)
         if (draft.startDate < today) fail(DomainError.StartDateBeforeToday)
         val rule = RecurringRule(
             id = newId(),
@@ -87,14 +88,15 @@ class RecurringService(
             anchorDate = draft.startDate,
             rate = draft.rate,
             amountIn = draft.amountIn.takeIf { draft.type == TransactionType.TRANSFER },
+            intervalDays = intervalDays,
         )
         saveWithImmediateRecord(rule, today)
     }
 
     /**
      * Edits a rule; its state and type stay. Earlier unprocessed due dates are skipped first, under the old period.
-     * A start date change counts only while the rule has generated nothing. A period change continues from the last
-     * processed due date.
+     * A start date change counts only while the rule has generated nothing. A change of the period, or of N of the cycle
+     * 每 N 天, continues from the last processed due date (from the start date while none was processed).
      */
     fun update(id: String, draft: RecurringRuleDraft, today: CalendarDate): RecurringSaveResult = writes.withLock {
         val stored = rules.get(id) ?: fail(DomainError.RecurringRuleNotFound)
@@ -104,12 +106,13 @@ class RecurringService(
             keepAccountIds = setOfNotNull(stored.accountId, stored.toAccountId),
             keepCategoryId = stored.categoryId,
         )
+        val intervalDays = checkedInterval(draft)
         val startChanged = !stored.generated && draft.startDate != stored.startDate
         if (startChanged && draft.startDate < today) fail(DomainError.StartDateBeforeToday)
         val skipped = skipBefore(stored, today)
         val anchor = when {
             startChanged -> draft.startDate
-            draft.period != skipped.period -> skipped.lastProcessedDue ?: skipped.startDate
+            draft.period != skipped.period || intervalDays != skipped.intervalDays -> skipped.lastProcessedDue ?: skipped.startDate
             else -> skipped.anchorDate
         }
         val rule = skipped.copy(
@@ -123,6 +126,7 @@ class RecurringService(
             anchorDate = anchor,
             rate = draft.rate,
             amountIn = draft.amountIn.takeIf { stored.type == TransactionType.TRANSFER },
+            intervalDays = intervalDays,
         )
         saveWithImmediateRecord(rule, today)
     }
@@ -219,7 +223,15 @@ class RecurringService(
     /** The due dates after the last processed one, in order. The sequence has no end. */
     private fun unprocessedDueDates(rule: RecurringRule): Sequence<CalendarDate> {
         val processed = rule.lastProcessedDue
-        return rule.period.dueDates(rule.anchorDate).dropWhile { processed != null && it <= processed }
+        return rule.period.dueDates(rule.anchorDate, rule.intervalDays ?: 1).dropWhile { processed != null && it <= processed }
+    }
+
+    /** N of the cycle 每 N 天 must be an integer from 2 to 365; every other cycle keeps no N. */
+    private fun checkedInterval(draft: RecurringRuleDraft): Int? {
+        if (draft.period != RecurringPeriod.EVERY_N_DAYS) return null
+        val days = draft.intervalDays
+        if (days == null || days !in MIN_INTERVAL_DAYS..MAX_INTERVAL_DAYS) fail(DomainError.RecurringIntervalInvalid)
+        return days
     }
 
     private fun RecurringRuleDraft.toTransactionDraft() =
@@ -228,4 +240,9 @@ class RecurringService(
     /** The record copies the amount, the rate and the amount in of the rule as they are now; it has no store and no line items. */
     private fun RecurringRule.toTransactionDraft(date: CalendarDate) =
         TransactionDraft(type, date, amount, accountId, toAccountId, categoryId, note, rate, amountIn)
+
+    companion object {
+        const val MIN_INTERVAL_DAYS = 2
+        const val MAX_INTERVAL_DAYS = 365
+    }
 }

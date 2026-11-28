@@ -38,9 +38,14 @@ data class RecurringRowItem(
     val accountText: String,
     /** The category name, `-` for a transfer. */
     val categoryText: String,
+    /** 每日, 每週, 每月, 每年, or `每 30 天` for the cycle 每 N 天. */
     val periodText: String,
     val startDateText: String,
     val stateText: String,
+    /** The note on one line (line breaks become spaces); `-` when the rule has none. The column cuts a long note with an ellipsis. */
+    val noteText: String,
+    /** The full note, the tooltip of the column; `-` when the rule has none. */
+    val noteTooltip: String,
     /** The reasons why the rule generates no record, one per line; empty when there is none. */
     val reasons: List<String>,
     val actions: List<RecurringAction>,
@@ -367,9 +372,12 @@ class RecurringListModel(
                 RecurringPeriod.WEEKLY -> "每週"
                 RecurringPeriod.MONTHLY -> "每月"
                 RecurringPeriod.YEARLY -> "每年"
+                RecurringPeriod.EVERY_N_DAYS -> "每 ${rule.intervalDays} 天"
             },
             startDateText = formatDate(rule.startDate),
             stateText = if (paused) "暫停中" else "啟用中",
+            noteText = if (rule.note.isBlank()) NO_NOTE else rule.note.replace(LINE_BREAK, " "),
+            noteTooltip = if (rule.note.isBlank()) NO_NOTE else rule.note,
             reasons = rules.blockers(rule).map {
                 when (it) {
                     is RuleBlocker.ArchivedAccount -> "帳戶「${accountName(it.accountId)}」已封存，暫不產生紀錄"
@@ -402,5 +410,7 @@ class RecurringListModel(
         const val QUERY_FAILURE = "查詢失敗，請重新操作。"
         private const val DELETE_FAILURE = "刪除失敗，請重新操作。"
         private const val EMPTY = "尚無週期紀錄"
+        private const val NO_NOTE = "-"
+        private val LINE_BREAK = Regex("\\r\\n|\\r|\\n")
     }
 }
