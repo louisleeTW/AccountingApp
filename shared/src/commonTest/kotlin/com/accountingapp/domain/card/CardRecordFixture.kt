@@ -32,12 +32,13 @@ class CardRecordWorld {
     val transactionRepository = InMemoryTransactionRepository()
     val paymentRepository = InMemoryCardPaymentRepository()
     val pointsRepository = InMemoryPointsRecordRepository()
+    val storeRepository = InMemoryStoreRepository()
 
     val accounts = AccountService(accountRepository, pointsRepository, cardRepository)
     val cards = CardService(cardRepository, accountRepository)
     val categories = CategoryService(categoryRepository)
     val transactions = TransactionService(
-        transactionRepository, accountRepository, categoryRepository, clock = { 5_000L }, stores = InMemoryStoreRepository(),
+        transactionRepository, accountRepository, categoryRepository, clock = { 5_000L }, stores = storeRepository,
         cards = cardRepository,
     )
     val payments = CardPaymentService(paymentRepository, cardRepository, accountRepository, clock = { 5_000L })

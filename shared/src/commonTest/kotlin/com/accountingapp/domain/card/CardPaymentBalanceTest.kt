@@ -150,11 +150,12 @@ class CardPaymentBalanceTest {
     }
 
     @Test
-    fun anEditThatLowersThePaymentIsNotReportedEvenWhenTheBalanceIsBelowTheMinimum() {
-        val payment = pay(1_500)
-        assertEquals(8_500, balanceOfBank())
+    fun anEditThatLowersThePaymentIsNotReportedEvenWhenTheBalanceStaysBelowTheMinimum() {
+        val payment = pay(3_000)
+        assertEquals(7_000, balanceOfBank())
 
-        assertEquals(emptyList(), breachesOf(payment, bank.id, 500))
+        // after the edit the balance is 7,500: still below 9,000, but it did not fall
+        assertEquals(emptyList(), breachesOf(payment, bank.id, 2_500))
     }
 
     @Test

@@ -9,15 +9,24 @@ import kotlin.test.assertNull
 abstract class CardPaymentRepositoryContract {
     abstract fun newRepository(): CardPaymentRepository
 
-    private fun payment(id: String, cardId: String = "card-1", amount: Long = 1_000, note: String = "") = CardPayment(
+    private fun payment(
+        id: String,
+        cardId: String = "card-1",
+        amount: Long = 1_000,
+        note: String = "",
+        date: CalendarDate = CalendarDate(2026, 11, 28),
+        accountId: String = "account-1",
+        createdOrder: Long = 7,
+        savedAt: Long = 1_764_000_000_000,
+    ) = CardPayment(
         id = id,
         cardId = cardId,
         amount = amount,
-        date = CalendarDate(2026, 11, 28),
-        accountId = "account-1",
+        date = date,
+        accountId = accountId,
         note = note,
-        createdOrder = 7,
-        savedAt = 1_764_000_000_000,
+        createdOrder = createdOrder,
+        savedAt = savedAt,
     )
 
     @Test
@@ -60,11 +69,15 @@ abstract class CardPaymentRepositoryContract {
         repository.save(payment("payment-1", amount = 100))
         repository.save(payment("payment-2", amount = 200))
 
-        repository.save(payment("payment-1", amount = 150, note = "改"))
+        val edited = payment(
+            "payment-1", cardId = "card-2", amount = 150, note = "改", date = CalendarDate(2026, 12, 1),
+            accountId = "account-2", createdOrder = 8, savedAt = 1_764_000_999_999,
+        )
+
+        repository.save(edited)
 
         assertEquals(listOf("payment-1", "payment-2"), repository.getAll().map { it.id })
-        assertEquals(150L, repository.get("payment-1")!!.amount)
-        assertEquals("改", repository.get("payment-1")!!.note)
+        assertEquals(edited, repository.get("payment-1"))
     }
 
     @Test

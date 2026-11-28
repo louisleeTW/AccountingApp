@@ -38,12 +38,16 @@ class TransactionService(
 
     /**
      * The past items of a store (收支紀錄-新增編輯.md 從過去品項帶入 Dialog): one entry for each item name in the saved records
-     * of the store whose account has [currency], with the unit price and date of its latest use. Reads the records with
-     * their line items.
+     * of the store whose record currency is [currency] (the consumption currency of a card record, else the currency of
+     * its account), with the unit price and date of its latest use. Reads the records with their line items.
      */
     fun pastItems(storeId: String, currency: Currency): List<PastItem> {
         val currencies = accounts.getAll().associate { it.id to it.currency }
-        return PastItems.of(repository.getAllWithItems(), storeId) { currencies[it] == currency }
+        val sameCurrency = repository.getAllWithItems().filter { record ->
+            val accountCurrency = currencies[record.accountId]
+            accountCurrency != null && record.recordCurrency(accountCurrency) == currency
+        }
+        return PastItems.of(sameCurrency, storeId) { true }
     }
 
     fun add(draft: TransactionDraft): Transaction {

@@ -1,6 +1,5 @@
 package com.accountingapp.data
 
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.accountingapp.data.db.AccountingDatabase
@@ -52,27 +51,6 @@ class CardRecordStorageTest {
     fun removeFile() {
         databaseFile.delete()
     }
-
-    private fun tableColumns(driver: SqlDriver, table: String): List<List<String>> =
-        driver.executeQuery(
-            null, "PRAGMA table_info($table)",
-            { cursor ->
-                val rows = mutableListOf<List<String>>()
-                while (cursor.next().value) {
-                    // name, type, notnull, default value, primary key
-                    rows += listOf(cursor.getString(1)!!, cursor.getString(2)!!, cursor.getLong(3)!!.toString(), cursor.getString(4).orEmpty(), cursor.getLong(5)!!.toString())
-                }
-                QueryResult.Value(rows)
-            },
-            0,
-        ).value
-
-    private fun rowCount(driver: SqlDriver, table: String): Long =
-        driver.executeQuery(
-            null, "SELECT COUNT(*) FROM $table",
-            { cursor -> QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L) },
-            0,
-        ).value
 
     /** A new file with the services, the first account of a current account in TWD with 10,000, and a card on it. */
     private class Opened(val driver: SqlDriver, val services: AccountingServices, val bankId: String, val cardId: String, val foodId: String, val salaryId: String)
@@ -303,16 +281,19 @@ class CardRecordStorageTest {
         val first = opened.services
         val payment = first.cardPayments.add(opened.cardId, CardPaymentDraft(2_000, day, opened.bankId))
         val gone = first.cardPayments.add(opened.cardId, CardPaymentDraft(300, day, opened.bankId))
-        first.cardPayments.edit(payment.id, CardPaymentDraft(1_500, day, opened.bankId, "改"))
+        val cash = first.accounts.create("現金", AccountType.CASH, 1_000)
+        val edited = first.cardPayments.edit(payment.id, CardPaymentDraft(1_500, CalendarDate(2026, 12, 1), cash.id, "改"))
         first.cardPayments.delete(gone.id)
         opened.driver.close()
 
         val second = reopen()
 
         assertEquals(listOf(payment.id), second.cardPayments.list(opened.cardId).map { it.id })
-        assertEquals(1_500L, second.cardPayments.get(payment.id)!!.amount)
-        assertEquals("改", second.cardPayments.get(payment.id)!!.note)
-        assertEquals(8_500, second.balances.balanceOf(opened.bankId))
+        assertEquals(edited, second.cardPayments.get(payment.id))
+        assertEquals(CalendarDate(2026, 12, 1), second.cardPayments.get(payment.id)!!.date)
+        assertEquals(cash.id, second.cardPayments.get(payment.id)!!.accountId)
+        assertEquals(10_000, second.balances.balanceOf(opened.bankId))
+        assertEquals(-500, second.balances.balanceOf(cash.id))
     }
 
     // ---- the upgrade of an installed database ----
@@ -472,19 +453,3 @@ class CardRecordStorageTest {
         assertEquals(4_700, reopened.balances.balanceOf(bound.id))
     }
 }
-
-/**
- * Writes the file as the app of schema version `STAGE3_SCHEMA_VERSION + versionsAboveStage3` left it: the stage-3 file,
- * migrated by that many versions, with `user_version` set, and [block] writes what that app stored.
- */
-private fun TempDatabaseFile.createFileOfStage4Version(versionsAboveStage3: Int, block: (SqlDriver) -> Unit = {}) {
-    createStage3Database()
-    val driver = openDriver()
-    AccountingDatabase.Schema.migrate(driver, STAGE3_SCHEMA_VERSION.toLong(), STAGE3_SCHEMA_VERSION + versionsAboveStage3.toLong())
-    driver.execute(null, "PRAGMA user_version = ${STAGE3_SCHEMA_VERSION + versionsAboveStage3}", 0)
-    block(driver)
-    driver.close()
-}
-
-private const val POINTS_ACCOUNT_ROW =
-    "INSERT INTO account VALUES ('account-4', '航空哩程', 'POINTS', 0, NULL, NULL, 0, 'TWD', NULL, NULL, '哩', 1200)"

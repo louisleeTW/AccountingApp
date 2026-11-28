@@ -3,6 +3,7 @@ package com.accountingapp.domain
 import com.accountingapp.domain.card.CardRecordWorld
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -75,6 +76,53 @@ class CardRecordTest {
         assertEquals(ExchangeRate.parse("32.5"), world.transactions.get(usd.id)!!.rate)
         assertEquals(1_350, world.unpaidOf(cardA))
         assertEquals(10_000, balanceOfBank())
+    }
+
+    @Test
+    fun aRecordWithoutACardIsInTheCurrencyOfItsAccountAndACardRecordIsInItsConsumptionCurrency() {
+        val plain = Transaction(
+            id = "t", type = TransactionType.EXPENSE, date = CalendarDate(2026, 11, 10), amount = 100, accountId = "a", createdOrder = 1,
+        )
+
+        assertEquals(Currency.USD, plain.recordCurrency(Currency.USD))
+        assertEquals(Currency.TWD, plain.recordCurrency(Currency.TWD))
+        assertEquals(Currency.TWD, plain.copy(cardId = "c").recordCurrency(Currency.USD))
+        assertEquals(Currency.JPY, plain.copy(cardId = "c", consumptionCurrency = Currency.JPY).recordCurrency(Currency.TWD))
+    }
+
+    // ---- 從過去品項帶入: a card record is listed for its consumption currency, not for the currency of its account ----
+
+    private fun withItems(draft: TransactionDraft, storeId: String, vararg items: Pair<String, Long>) =
+        draft.copy(storeId = storeId, lineItems = items.map { (name, price) -> LineItem(name, price, 1, 0) })
+
+    @Test
+    fun aUsdCardRecordOnATwdAccountIsInThePastItemsOfUsdAndNeverInThoseOfTwd() {
+        val shop = Store("store-1", "全聯")
+        world.storeRepository.save(shop)
+        val usdAccount = world.usd()
+        world.transactions.add(
+            withItems(
+                world.cardExpense(cardA, bank, 2_000, CalendarDate(2026, 11, 20), Currency.USD, "32.15", 643),
+                shop.id, "牛奶" to 2_000,
+            ),
+        )
+        world.transactions.add(withItems(world.cardExpense(cardA, bank, 85, CalendarDate(2026, 11, 18)), shop.id, "雞蛋" to 85))
+        world.transactions.add(withItems(world.accountExpense(bank, 60, CalendarDate(2026, 11, 16)), shop.id, "麵包" to 60))
+        world.transactions.add(
+            withItems(
+                world.accountExpense(usdAccount, 300, CalendarDate(2026, 11, 14)).copy(rate = ExchangeRate.parse("31.5")),
+                shop.id, "起司" to 300,
+            ),
+        )
+
+        val twd = world.transactions.pastItems(shop.id, Currency.TWD)
+        val usd = world.transactions.pastItems(shop.id, Currency.USD)
+
+        assertEquals(listOf("雞蛋", "麵包"), twd.map { it.name })
+        assertEquals(listOf(85L, 60L), twd.map { it.unitPrice })
+        assertEquals(listOf("牛奶", "起司"), usd.map { it.name })
+        assertEquals(listOf(2_000L, 300L), usd.map { it.unitPrice })
+        assertTrue(world.transactions.pastItems(shop.id, Currency.JPY).isEmpty())
     }
 
     // ---- 紀錄類型 and 付款方式與信用卡 ----
