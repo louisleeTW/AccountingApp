@@ -61,6 +61,49 @@ sealed class DomainError {
 
     /** A TWD amount is too large to convert to a foreign amount or to a rate in a 64-bit integer. */
     data object ConversionOutOfRange : DomainError()
+    /** The reward rate of a card is 0 or below, above 100, or no number. */
+    data object RewardRateOutOfRange : DomainError()
+
+    /** The reward rate of a card has more than 2 decimals. */
+    data object RewardRateTooManyDecimals : DomainError()
+
+    /** The closing day of a card is not a whole number from 1 to 31. */
+    data object ClosingDayOutOfRange : DomainError()
+
+    /** The due day of a card (which has a closing day) is not a whole number from 1 to 31. */
+    data object DueDayOutOfRange : DomainError()
+
+    /** The initial unpaid amount of a card is below 0 or above 999,999,999. */
+    data object InitialUnpaidOutOfRange : DomainError()
+
+    data object CardNotFound : DomainError()
+
+    /** An edit or an archive of a card that is already archived. */
+    data object CardArchived : DomainError()
+
+    /** A restore of a card that is active. */
+    data object CardNotArchived : DomainError()
+
+    /** A card has no bound account. */
+    data object CardBoundAccountRequired : DomainError()
+
+    /** The bound account of a card is missing, or it is not an active-type TWD current account. */
+    data object CardBoundAccountInvalid : DomainError()
+
+    /** A save or a restore of a card whose bound account is archived. */
+    data object CardBoundAccountArchived : DomainError()
+
+    /** A card with a reward rate has no reward account. */
+    data object CardRewardAccountRequired : DomainError()
+
+    /** The reward account of a card is missing, a foreign account, or an account of no allowed kind. */
+    data object CardRewardAccountInvalid : DomainError()
+
+    /** A save or a restore of a card whose reward account is archived. */
+    data object CardRewardAccountArchived : DomainError()
+
+    /** An archive of an account that is the bound account or the reward account of a card that is not archived. */
+    data object AccountUsedByCard : DomainError()
     data object AccountNotFound : DomainError()
     data object AccountArchived : DomainError()
     data object AccountNotArchived : DomainError()

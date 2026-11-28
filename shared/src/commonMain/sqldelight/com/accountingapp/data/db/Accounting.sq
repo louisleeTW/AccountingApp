@@ -85,6 +85,20 @@ CREATE TABLE points_record (
     created_order INTEGER NOT NULL
 );
 
+-- A credit card. reward_rate is in hundredths of a percent (150 is 1.5 %); closing_day, due_day, reward_rate and
+-- reward_account_id are NULL when the card has none.
+CREATE TABLE card (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    bound_account_id TEXT NOT NULL,
+    closing_day INTEGER,
+    due_day INTEGER,
+    reward_rate INTEGER,
+    reward_account_id TEXT,
+    initial_unpaid INTEGER NOT NULL,
+    archived INTEGER NOT NULL
+);
+
 CREATE TABLE recurring_rule (
     id TEXT NOT NULL PRIMARY KEY,
     type TEXT NOT NULL,
@@ -211,6 +225,21 @@ WHERE id = :id;
 
 deletePointsRecord:
 DELETE FROM points_record WHERE id = ?;
+
+selectCard:
+SELECT * FROM card WHERE id = ?;
+
+selectAllCards:
+SELECT * FROM card ORDER BY rowid;
+
+insertCardIfMissing:
+INSERT OR IGNORE INTO card (id, name, bound_account_id, closing_day, due_day, reward_rate, reward_account_id, initial_unpaid, archived)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateCard:
+UPDATE card SET name = :name, bound_account_id = :bound_account_id, closing_day = :closing_day, due_day = :due_day,
+    reward_rate = :reward_rate, reward_account_id = :reward_account_id, initial_unpaid = :initial_unpaid, archived = :archived
+WHERE id = :id;
 
 selectRecurringRule:
 SELECT * FROM recurring_rule WHERE id = ?;

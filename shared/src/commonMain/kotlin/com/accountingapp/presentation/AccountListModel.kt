@@ -164,8 +164,27 @@ class AccountListModel(private val accounts: AccountService, private val balance
         )
     }
 
-    fun archive(id: String): ActionOutcome = run(id, "封存", "封存成功，此帳戶(%s)已封存。", "封存失敗，此帳戶(%s)已封存。") {
-        accounts.archive(id)
+    /**
+     * The confirm of the archive dialog. The scenarios run from the top: the account is archived already, an active card
+     * uses it ([CARD_BLOCK_MESSAGE]), a failed write (the dialog stays open), then the archive. Both state failures close
+     * the dialog.
+     */
+    fun archive(id: String): ActionOutcome =
+        run(id, "封存", "封存成功，此帳戶(%s)已封存。", "封存失敗，此帳戶(%s)已封存。", CARD_BLOCK_MESSAGE) {
+            accounts.archive(id)
+        }
+
+    /**
+     * The tap on the archive icon. [ActionOutcome.Success] means the archive dialog opens; a failure is the message to
+     * show on the list (which reloads): the account is archived already, or an active card uses it. Nothing is written.
+     */
+    fun checkArchivable(id: String): ActionOutcome {
+        val account = accounts.get(id) ?: return ActionOutcome.Failure("封存失敗，此帳戶已不存在。")
+        return when {
+            account.archived -> ActionOutcome.Failure("封存失敗，此帳戶(${account.name})已封存。")
+            accounts.isUsedByActiveCard(id) -> ActionOutcome.Failure(CARD_BLOCK_MESSAGE.replace("%s", account.name))
+            else -> ActionOutcome.Success("")
+        }
     }
 
     fun unarchive(id: String): ActionOutcome =
@@ -177,7 +196,14 @@ class AccountListModel(private val accounts: AccountService, private val balance
         else ActionOutcome.Success("")
     }
 
-    private fun run(id: String, verb: String, ok: String, stateError: String, action: () -> Unit): ActionOutcome {
+    private fun run(
+        id: String,
+        verb: String,
+        ok: String,
+        stateError: String,
+        blockedError: String? = null,
+        action: () -> Unit,
+    ): ActionOutcome {
         val name = accounts.get(id)?.name ?: return ActionOutcome.Failure("${verb}失敗，此帳戶已不存在。")
         return try {
             action()
@@ -186,8 +212,18 @@ class AccountListModel(private val accounts: AccountService, private val balance
             rethrowCancellation(e)
             val stateFailure = e is DomainException &&
                 (e.error == DomainError.AccountArchived || e.error == DomainError.AccountNotArchived)
-            if (stateFailure) ActionOutcome.Failure(stateError.replace("%s", name))
-            else ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
+            val blockedMessage = blockedError.takeIf { e is DomainException && e.error == DomainError.AccountUsedByCard }
+            when {
+                stateFailure -> ActionOutcome.Failure(stateError.replace("%s", name))
+                blockedMessage != null -> ActionOutcome.Failure(blockedMessage.replace("%s", name))
+                else -> ActionOutcome.Failure("${verb}失敗，請重新操作。", retryable = true)
+            }
         }
+    }
+
+    companion object {
+        /** The archive of an account that a card which is not archived uses (帳戶管理-帳戶列表.md, 情境). */
+        const val CARD_BLOCK_MESSAGE =
+            "封存失敗，此帳戶(%s)是未封存信用卡的綁定帳戶或回饋帳戶，請先封存該信用卡，或把該信用卡的帳戶改為其他帳戶。"
     }
 }

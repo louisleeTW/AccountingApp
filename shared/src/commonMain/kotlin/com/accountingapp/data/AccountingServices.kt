@@ -5,6 +5,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.budget.BudgetService
+import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.PointsService
@@ -25,6 +26,7 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     private val recurringRepository = SqlDelightRecurringRuleRepository(database)
     private val storeRepository = SqlDelightStoreRepository(database)
     private val pointsRecordRepository = SqlDelightPointsRecordRepository(database)
+    private val cardRepository = SqlDelightCardRepository(database)
 
     val transactions = TransactionService(transactionRepository, accountRepository, categoryRepository, stores = storeRepository)
     val recurring = RecurringService(recurringRepository, transactions, accountRepository, categoryRepository)
@@ -32,7 +34,9 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
         accountRepository,
         beforeUnarchive = { recurring.onAccountRestored(it, today()) },
         pointsRecords = pointsRecordRepository,
+        cards = cardRepository,
     )
+    val cards = CardService(cardRepository, accountRepository)
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
     val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository)
     val points = PointsService(pointsRecordRepository, accountRepository)

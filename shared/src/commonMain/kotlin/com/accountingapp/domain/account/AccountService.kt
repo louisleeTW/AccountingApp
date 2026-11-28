@@ -5,6 +5,8 @@ import com.accountingapp.domain.Amounts
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.Names
 import com.accountingapp.domain.SequentialIds
+import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.fail
 import com.accountingapp.domain.money.AmountLimits
 import com.accountingapp.domain.money.Currency
@@ -19,6 +21,8 @@ class AccountService(
     private val newId: () -> String = SequentialIds("account") { repository.getAll().map { it.id } },
     /** Called with the account id after a restore is checked and before it is saved. A failure stops the restore. */
     private val beforeUnarchive: (accountId: String) -> Unit = {},
+    /** The cards: an account that a card which is not archived uses cannot be archived. */
+    private val cards: CardRepository = InMemoryCardRepository(),
 ) {
     fun get(id: String): Account? = repository.get(id)
 
@@ -118,11 +122,17 @@ class AccountService(
         return updated
     }
 
+    /** The checks run in this order: the account exists, it is not archived, no card that is not archived uses it. */
     fun archive(id: String): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)
         if (current.archived) fail(DomainError.AccountArchived)
+        if (isUsedByActiveCard(id)) fail(DomainError.AccountUsedByCard)
         return current.copy(archived = true).also(repository::save)
     }
+
+    /** True when the account is the bound account or the reward account of a card that is not archived. */
+    fun isUsedByActiveCard(id: String): Boolean =
+        cards.getAll().any { !it.archived && (it.boundAccountId == id || it.rewardAccountId == id) }
 
     fun unarchive(id: String): Account {
         val current = repository.get(id) ?: fail(DomainError.AccountNotFound)

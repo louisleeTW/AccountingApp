@@ -14,6 +14,9 @@ import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
@@ -34,6 +37,7 @@ import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
+import com.accountingapp.data.db.Card as CardRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Line_item as LineItemRow
 import com.accountingapp.data.db.Points_record as PointsRecordRow
@@ -321,6 +325,53 @@ class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRec
         origin = PointsRecordOrigin.valueOf(origin),
         savedAt = saved_at,
         createdOrder = created_order,
+    )
+}
+
+class SqlDelightCardRepository(database: AccountingDatabase) : CardRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): Card? = queries.selectCard(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<Card> = queries.selectAllCards().executeAsList().map { it.toDomain() }
+
+    override fun save(card: Card) {
+        queries.transaction {
+            queries.insertCardIfMissing(
+                id = card.id,
+                name = card.name,
+                bound_account_id = card.boundAccountId,
+                closing_day = card.closingDay?.toLong(),
+                due_day = card.dueDay?.toLong(),
+                reward_rate = card.rewardRate?.hundredths?.toLong(),
+                reward_account_id = card.rewardAccountId,
+                initial_unpaid = card.initialUnpaid,
+                archived = card.archived.toLong(),
+            )
+            queries.updateCard(
+                id = card.id,
+                name = card.name,
+                bound_account_id = card.boundAccountId,
+                closing_day = card.closingDay?.toLong(),
+                due_day = card.dueDay?.toLong(),
+                reward_rate = card.rewardRate?.hundredths?.toLong(),
+                reward_account_id = card.rewardAccountId,
+                initial_unpaid = card.initialUnpaid,
+                archived = card.archived.toLong(),
+            )
+        }
+    }
+
+    private fun CardRow.toDomain() = Card(
+        id = id,
+        name = name,
+        boundAccountId = bound_account_id,
+        closingDay = closing_day?.toInt(),
+        dueDay = due_day?.toInt(),
+        rewardRate = reward_rate?.let { RewardRate.ofHundredths(it.toInt()) },
+        rewardAccountId = reward_account_id,
+        initialUnpaid = initial_unpaid,
+        archived = archived != 0L,
     )
 }
 
