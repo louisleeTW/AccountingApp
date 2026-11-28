@@ -36,6 +36,9 @@ class TransactionService(
 ) {
     fun get(id: String): Transaction? = repository.get(id)
 
+    /** The records that are paid with the card (card expenses and card refunds) of every date, without their line items, in the order of adding. */
+    fun listOfCard(cardId: String): List<Transaction> = repository.getAll().filter { it.cardId == cardId }
+
     /**
      * The past items of a store (收支紀錄-新增編輯.md 從過去品項帶入 Dialog): one entry for each item name in the saved records
      * of the store whose record currency is [currency] (the consumption currency of a card record, else the currency of

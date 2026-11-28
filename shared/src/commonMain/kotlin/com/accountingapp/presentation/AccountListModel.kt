@@ -1,14 +1,18 @@
 package com.accountingapp.presentation
 
+import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
+import com.accountingapp.domain.card.CardService
+import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
 import com.accountingapp.domain.points.PointsFormat
+import com.accountingapp.domain.systemToday
 
 /** Amount text of the app: `NT$ 1,200`, and `-NT$ 1,200` for a negative amount. */
 object TwdFormat {
@@ -46,12 +50,59 @@ data class AccountRow(
     val twdValueText: String? = null,
     /** A points account: it shows in the group 點數, with a points balance and no second line, warning, date or rate. */
     val isPoints: Boolean = false,
+    /** The cards bound to the account, active ones first, each group by name. Empty for a points account and for an account without a card. */
+    val cards: List<AccountCardRow> = emptyList(),
 ) {
     /** Hint text of the warning mark; null when the mark is not shown. */
     val warningHint: String? get() = if (belowMinimum) BELOW_MINIMUM_HINT else null
 
     companion object {
         const val BELOW_MINIMUM_HINT = "餘額低於存款下限"
+    }
+}
+
+/**
+ * One card under its account (帳戶管理-帳戶列表.md 信用卡列). A tap on it opens the card page of [id]. [archivedTag] is set only for
+ * an archived card. [amounts] has the same values as the card page.
+ */
+data class AccountCardRow(
+    val id: String,
+    val name: String,
+    val archived: Boolean,
+    val archivedTag: String?,
+    val amounts: CardAmountLines,
+) {
+    /** The key of the row in a lazy list: unique among the keys of the rows and of the entries of the table. */
+    val key: String get() = "credit-card-$id"
+}
+
+/**
+ * The card rows of the account list: the cards of each account with their amounts on the date of [today]. An archived card is
+ * listed only when the archived items show.
+ */
+class AccountCardRows(
+    private val cards: CardService,
+    private val unpaid: CardUnpaidService,
+    private val today: () -> CalendarDate = ::systemToday,
+) {
+    /** The card rows by the id of the bound account; active cards first, then archived ones, each group by name ignoring case. */
+    fun byAccount(showArchived: Boolean): Map<String, List<AccountCardRow>> {
+        val shown = cards.list(includeArchived = showArchived)
+        if (shown.isEmpty()) return emptyMap()
+        val amountsOf = unpaid.all(today()).associateBy { it.card.id }
+        return shown.groupBy({ it.boundAccountId }) { card ->
+            AccountCardRow(
+                id = card.id,
+                name = card.name,
+                archived = card.archived,
+                archivedTag = ARCHIVED_TAG.takeIf { card.archived },
+                amounts = cardAmountLines(requireNotNull(amountsOf[card.id]) { "every stored card has amounts" }),
+            )
+        }
+    }
+
+    companion object {
+        const val ARCHIVED_TAG = CardPageTexts.ARCHIVED_TAG
     }
 }
 
@@ -95,7 +146,8 @@ sealed class AccountListEntry {
 
 /**
  * The entries of the table: one card for each row, and [pointsGroupTitle] before the first points row. No points row, no
- * title, even when a title is given.
+ * title, even when a title is given. The credit cards of an account are in [AccountRow.cards]; the screen draws them under
+ * the card of the account.
  */
 fun accountListEntries(rows: List<AccountRow>, pointsGroupTitle: String?): List<AccountListEntry> {
     val firstPoints = rows.indexOfFirst { it.isPoints }
@@ -120,10 +172,18 @@ fun accountListTable(state: AccountListState?, loading: Boolean, loadFailed: Boo
     else -> AccountListTable.Loading
 }
 
-/** Screen logic of the account list: rows with balances, archive, restore, and the edit check. */
-class AccountListModel(private val accounts: AccountService, private val balances: BalanceService) {
+/**
+ * Screen logic of the account list: rows with balances, archive, restore, and the edit check. With [cardRows] each account
+ * that is not a points account lists the cards bound to it; without it no account lists a card.
+ */
+class AccountListModel(
+    private val accounts: AccountService,
+    private val balances: BalanceService,
+    private val cardRows: AccountCardRows? = null,
+) {
     fun load(showArchived: Boolean): AccountListState {
         val (pointsAccounts, otherAccounts) = accounts.list(includeArchived = showArchived).partition { it.isPoints }
+        val cardsByAccount = cardRows?.byAccount(showArchived).orEmpty()
         val rows = (otherAccounts + pointsAccounts).map {
             if (it.isPoints) return@map pointsRow(it)
             val dateAndRate = listOfNotNull(
@@ -143,6 +203,7 @@ class AccountListModel(private val accounts: AccountService, private val balance
                 summaryText = listOfNotNull(typeLabel, dateAndRate.ifEmpty { null }).joinToString(" · "),
                 belowMinimum = isBelowMinimumBalance(balance, it.minimumBalance),
                 twdValueText = if (it.currency.isForeign) TwdFormat.approximately(shown.twdValue) else null,
+                cards = cardsByAccount[it.id].orEmpty(),
             )
         }
         val title = AccountListState.POINTS_GROUP_TITLE.takeIf { pointsAccounts.isNotEmpty() }
@@ -222,6 +283,9 @@ class AccountListModel(private val accounts: AccountService, private val balance
     }
 
     companion object {
+        /** The button that leads to the new card page (頁面操作 新增信用卡). */
+        const val ADD_CARD_LABEL = "新增信用卡"
+
         /** The archive of an account that a card which is not archived uses (帳戶管理-帳戶列表.md, 情境). */
         const val CARD_BLOCK_MESSAGE =
             "封存失敗，此帳戶(%s)是未封存信用卡的綁定帳戶或回饋帳戶，請先封存該信用卡，或把該信用卡的帳戶改為其他帳戶。"
