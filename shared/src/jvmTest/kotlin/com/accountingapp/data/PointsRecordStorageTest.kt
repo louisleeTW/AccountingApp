@@ -258,10 +258,27 @@ class PointsRecordStorageTest {
         assertTrue(expenseNames.containsAll(listOf("手續費", "對帳調整")))
         assertTrue(incomeNames.contains("信用卡回饋"))
         assertEquals(listOf(true, true), services.categories.list(CategoryType.EXPENSE).filter { it.name in listOf("手續費", "對帳調整") }.map { it.fixed })
-        assertEquals(3, services.accounts.list(includeArchived = true).count { it.type != AccountType.POINTS })
+        assertEquals(
+            listOf(true, true),
+            services.categories.list(CategoryType.INCOME).filter { it.name in listOf("信用卡回饋", "對帳調整") }.map { it.fixed },
+        )
+        val stage3Accounts = services.accounts.list(includeArchived = true).filter { it.type != AccountType.POINTS }.sortedBy { it.id }
+        assertEquals(listOf("錢包", "美元", "定存"), stage3Accounts.map { it.name })
+        assertEquals(listOf(500L, 5_000L, 10_000L), stage3Accounts.map { it.initialBalance })
+        assertEquals(listOf(AccountType.CASH, AccountType.CURRENT, AccountType.FIXED_DEPOSIT), stage3Accounts.map { it.type })
         assertEquals(5, SqlDelightTransactionRepository(database).getAll().size)
         assertEquals(listOf("record-1", "record-2", "record-3", "record-4", "record-5"), SqlDelightTransactionRepository(database).getAll().map { it.id })
+        assertEquals(listOf(300L, 30L, 3_000L, 400L, 1_000L), SqlDelightTransactionRepository(database).getAll().map { it.amount })
+        assertEquals(listOf("便當", "飲料"), services.transactions.get("record-1")!!.lineItems.map { it.name })
         assertEquals("全聯", services.stores.get("store-1")!!.name)
+        assertEquals(
+            mapOf(YearMonth(2026, 11) to BudgetSetting.Amount(3_000)),
+            SqlDelightBudgetRepository(database).settingsOf(BudgetTarget.account("account-1")),
+        )
+        assertEquals(
+            mapOf(YearMonth(2026, 11) to BudgetSetting.Amount(500)),
+            SqlDelightBudgetRepository(database).settingsOf(BudgetTarget.category("category-3")),
+        )
         assertEquals(listOf("rule-2", "rule-1"), services.recurring.list().map { it.id })
         assertTrue(SqlDelightPointsRecordRepository(database).getAll().isEmpty())
         assertTrue(services.points.list("account-4").isEmpty())
