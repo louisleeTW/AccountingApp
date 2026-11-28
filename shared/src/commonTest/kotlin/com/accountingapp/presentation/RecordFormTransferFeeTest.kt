@@ -291,6 +291,28 @@ class RecordFormTransferFeeTest {
     }
 
     @Test
+    fun anInvalidAmountAndAnInvalidFeeShowTheirOwnMessagesTogetherAndTheAmountMessageStaysWhenTheFeeIsFixed() {
+        val m = f.transferForm(f.twd("活存", 10_000), f.twd("現金", 2_000))
+
+        m.setAmount("1.5")
+        m.setFee("1.5")
+
+        val both = m.view()
+        assertEquals("金額須為大於 0 的整數。", both.amountError)
+        assertEquals("手續費須為 0 或大於 0 的整數。", both.feeError)
+        assertFalse(both.canSave)
+        assertNull(m.beginSave())
+
+        m.setFee("15")
+
+        val feeFixed = m.view()
+        assertEquals("金額須為大於 0 的整數。", feeFixed.amountError)
+        assertNull(feeFixed.feeError)
+        assertFalse(feeFixed.canSave)
+        assertNull(m.beginSave())
+    }
+
+    @Test
     fun anEmptyFeeAndZeroNeedNoMessageAndAreNoFee() {
         val bank = f.twd("活存", 10_000)
         val m = f.transferForm(bank, f.twd("現金"))
