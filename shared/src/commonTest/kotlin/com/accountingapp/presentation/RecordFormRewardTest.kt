@@ -1049,6 +1049,115 @@ class RecordFormRewardTest {
         assertEquals("60", m.view().rewardText)
     }
 
+    // ---- an input between the read of the record and the read of the options ----
+
+    /** An edit form of [editId] where [input] runs after the record is read and before the options are read. */
+    private fun openedWithInputBeforeTheOptions(editId: String, input: (RecordFormModel) -> Unit): RecordFormModel {
+        val m = f.newModel(editId)
+        m.open()
+        assertNull(m.finishRecordRead(m.readRecord()))
+        input(m)
+        m.finishOptionsRead(m.readOptions())
+        m.finishStoreOptionsRead(m.readStoreOptions())
+        return m
+    }
+
+    private fun savedForeignExpense(): Transaction = f.transactions.add(
+        TransactionDraft(
+            TransactionType.EXPENSE, f.today, 2_000, f.bank.id, categoryId = f.food.id, cardId = cardA.id,
+            consumptionCurrency = Currency.USD, rate = ExchangeRate.parse("31.50"), twdAmount = 630,
+        ),
+    )
+
+    @Test
+    fun anAmountTypedBeforeTheOptionsAreReadCalculatesTheRewardWhenTheyAreRead() {
+        val saved = f.savedExpense(cardA, 1_000)
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setAmount("5000") }
+
+        assertEquals("50", m.view().rewardText)
+        assertFalse(m.state.form.rewardManual)
+    }
+
+    @Test
+    fun anAmountTypedBeforeTheOptionsAreReadIsSavedWithTheCalculatedReward() {
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setAmount("5000") }
+
+        f.savedOk(m)
+
+        val purchase = f.stored(saved.id)
+        assertEquals(5_000L, purchase.amount)
+        assertEquals(50L, purchase.reward)
+        assertFalse(purchase.rewardManual)
+        assertEquals(50L, f.postedCash(saved.id).single().amount)
+    }
+
+    @Test
+    fun anAmountTypedBeforeTheOptionsAreReadOfARecordWithTheManualMarkKeepsTheValue() {
+        val saved = f.savedExpense(cardA, 1_000, reward = 12, manual = true)
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setAmount("5000") }
+
+        assertEquals("12", m.view().rewardText)
+        assertTrue(m.state.form.rewardManual)
+    }
+
+    @Test
+    fun aRewardThatTheOptionsAloneLoadIsNoChangeAfterAnInputBeforeThem() {
+        val saved = f.savedExpense(cardA, 1_000)
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setAmount("5000"); it.setAmount("1000") }
+
+        assertEquals("10", m.view().rewardText)
+        assertEquals(FormCancelResult.Leave, m.tapCancel())
+    }
+
+    @Test
+    fun aCardChosenBeforeTheOptionsAreReadIsNotTakenSoTheSavedRewardStays() {
+        val cardC = f.card("卡C", "3")
+        val saved = f.savedExpense(cardA, 1_000)
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.selectPaymentMethod(cardC.id) }
+
+        assertEquals(cardA.id, m.state.form.cardId)
+        assertEquals("10", m.view().rewardText)
+    }
+
+    @Test
+    fun aCreditedAmountTypedBeforeTheOptionsAreReadCalculatesTheRewardWhenTheyAreRead() {
+        val saved = savedForeignExpense()
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setCredited("650") }
+
+        assertEquals("7", m.view().rewardText)
+    }
+
+    @Test
+    fun aRateTypedBeforeTheOptionsAreReadCalculatesTheRewardWhenTheyAreRead() {
+        val saved = savedForeignExpense()
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setRate("50") }
+
+        assertEquals("1000", m.view().form.creditedText)
+        assertEquals("10", m.view().rewardText)
+    }
+
+    @Test
+    fun aLineItemEditedBeforeTheOptionsAreReadCalculatesTheRewardWhenTheyAreRead() {
+        val saved = f.transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, f.today, 500, f.bank.id, categoryId = f.food.id, cardId = cardA.id,
+                lineItems = listOf(com.accountingapp.domain.transaction.LineItem("牛奶", 500, 1, 0)),
+            ),
+        )
+
+        val m = openedWithInputBeforeTheOptions(saved.id) { it.setItemUnitPrice(it.state.form.items.single().key, "1000") }
+
+        assertEquals("1000", m.view().amountFieldText)
+        assertEquals("10", m.view().rewardText)
+    }
+
     @Test
     fun aChangeOfTheCardOfASavedRecordCalculatesTheRewardWithTheCurrentRateOfTheNewCard() {
         val cardC = f.card("卡C", "3")

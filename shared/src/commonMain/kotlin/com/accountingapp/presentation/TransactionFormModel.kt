@@ -1673,12 +1673,15 @@ class RecordFormModel(
     /**
      * The form of a saved record shows its saved reward once both the record and the cards are read: the field shows or is hidden
      * by [RewardFormRules.load], and the form that the discard check compares with gets the same, so that the read alone is no change.
+     * A change that the user made after the record read and before the options read was not settled then (the cards were unknown):
+     * it is settled now against the loaded form of the record, as if it was made after both reads. With no such change, the form
+     * is the loaded form.
      */
     private fun alignReward() {
         val context = rewardContext ?: return
         if (editId == null || original == null) return
         initialForm = RewardFormRules.load(initialForm, context)
-        state = state.copy(form = RewardFormRules.load(state.form, context))
+        state = state.copy(form = RewardFormRules.settle(initialForm, RewardFormRules.load(state.form, context), context, currencyOf))
     }
 
     // Entry
