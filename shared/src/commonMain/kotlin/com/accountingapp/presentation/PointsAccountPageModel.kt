@@ -16,6 +16,9 @@ import kotlin.concurrent.Volatile
 /** The fixed texts of the points account page and its dialogs (帳戶管理-點數帳戶.md). */
 object PointsPageTexts {
     const val BACK = "返回"
+
+    /** The label of the balance card (frames 214:103, 214:236). */
+    const val BALANCE_LABEL = "目前餘額"
     const val ADD = "增加"
     const val REDUCE = "減少"
 
@@ -96,7 +99,10 @@ data class PointsRecordRow(
     val noteTooltip: String,
     /** `edit` and `delete` of a manual record of an active account; none for a card reward or an archived account. */
     val actions: List<PointsRecordAction>,
-)
+) {
+    /** The first line of the card: the date and the type with a dot between them, `2026/11/18 · 減少` (frame 214:103). */
+    val titleText: String get() = "$dateText · $typeText"
+}
 
 /** What the user typed in the record dialog. */
 data class PointsRecordInput(val pointsText: String, val date: CalendarDate, val note: String)

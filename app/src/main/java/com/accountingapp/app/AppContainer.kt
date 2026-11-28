@@ -8,6 +8,7 @@ import com.accountingapp.domain.rate.RateFetcher
 import com.accountingapp.domain.recurring.CatchUpResult
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.CatchUpCoordinator
+import com.accountingapp.presentation.PointsPageMemory
 import com.accountingapp.presentation.RecurringListMemory
 import com.accountingapp.presentation.StoreListMemory
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +31,9 @@ class AppContainer(private val context: Context) {
 
     /** The last store list that a query read, for the whole run of the app (the page shows it when a later query fails). */
     val storeListMemory = StoreListMemory()
+
+    /** The last successful read of each points account page, for the whole run of the app (a failed read on a later visit shows its rows). */
+    val pointsPageMemory = PointsPageMemory()
 
     /** Keeps the month list model while the edit of a record is open, so the return reads the month that was selected. */
     internal val monthlyPageKeeper = MonthlyPageKeeper()

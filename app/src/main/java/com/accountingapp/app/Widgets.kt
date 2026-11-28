@@ -1690,6 +1690,8 @@ fun PageTopBar(
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     endContent: (@Composable () -> Unit)? = null,
+    /** True cuts a title that is too long for the bar with an ellipsis (the name of a points account, 帳戶管理-點數帳戶 標題). */
+    ellipsizeTitle: Boolean = false,
 ) {
     FlowRow(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
@@ -1700,7 +1702,11 @@ fun PageTopBar(
         // The back button and the title stay together on the first line, which is as high as the bar of the frames.
         Row(Modifier.heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             if (onBack != null) PageBackButton(onBack)
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            if (ellipsizeTitle) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+            }
         }
         trailing?.invoke()
         endContent?.invoke()

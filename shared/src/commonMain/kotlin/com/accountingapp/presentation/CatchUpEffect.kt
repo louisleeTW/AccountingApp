@@ -11,6 +11,7 @@ enum class PageKind(val reloadsAfterCatchUp: Boolean) {
     MonthList(true),
     Budget(true),
     RecurringList(true),
+    PointsAccount(true),
     AccountForm(false),
     RecordForm(false),
     RecurringForm(false),

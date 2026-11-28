@@ -2,6 +2,7 @@ package com.accountingapp.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
@@ -118,6 +119,7 @@ fun AccountListScreen(
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
     onDialogChange: (Boolean) -> Unit = {},
+    onOpenPoints: (String) -> Unit = {},
 ) {
     var showArchived by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<AccountListState?>(null) }
@@ -223,6 +225,7 @@ fun AccountListScreen(
                                                 }
                                             }
                                         },
+                                        onOpen = { onOpenPoints(row.id) },
                                         onArchive = { archiving = row },
                                         onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
                                     )
@@ -291,6 +294,9 @@ internal fun accountCardContent(row: AccountRow): AccountCardContent = AccountCa
     muted = row.archived,
 )
 
+/** A tap on the card of a points account opens the points account page, whether the account is active or archived (資料表格, column 名稱). */
+internal fun accountCardOpensPointsPage(row: AccountRow): Boolean = row.isPoints
+
 /** The title 點數 above the points cards: 16 Medium in the text colour, a 24 high line (frame node 212:113). */
 @Composable
 private fun PointsGroupTitle(text: String) {
@@ -309,12 +315,14 @@ private fun PointsGroupTitle(text: String) {
  * lines as a TWD card (frame 212:114). The action buttons are 40 x 40, ending 9 from the card edge (24:21).
  */
 @Composable
-private fun AccountCard(row: AccountRow, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
+private fun AccountCard(row: AccountRow, onOpen: () -> Unit, onEdit: () -> Unit, onArchive: () -> Unit, onUnarchive: () -> Unit) {
     val content = accountCardContent(row)
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     val primary = if (content.muted) secondary else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.cardModifier().heightIn(min = tealFinanceAccountCardHeight()).padding(
+        Modifier.cardModifier()
+            .then(if (accountCardOpensPointsPage(row)) Modifier.clickable(onClick = onOpen) else Modifier)
+            .heightIn(min = tealFinanceAccountCardHeight()).padding(
             start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
             end = TEAL_FINANCE_ACCOUNT_CARD_PADDING_END,
             top = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,

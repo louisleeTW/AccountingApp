@@ -81,6 +81,8 @@ private sealed class Page {
     /** The store list, opened from the home page; it keeps the bottom bar with 首頁 selected (frame 90:2). */
     data object StoreList : Page()
     data class RecurringForm(val editId: String?) : Page()
+    /** The points account page, opened from a points row of the account list; it has no bottom bar (frames 214:103 and the others). */
+    data class PointsAccount(val accountId: String) : Page()
 }
 
 /** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
@@ -98,6 +100,7 @@ private fun Page.kind(): PageKind = when (this) {
     // A page that opens from the home page, with the bottom bar: the snackbar and the catch-up treat it as the home page.
     Page.StoreList -> PageKind.Home
     is Page.RecurringForm -> PageKind.RecurringForm
+    is Page.PointsAccount -> PageKind.PointsAccount
 }
 
 /**
@@ -168,6 +171,8 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.StoreList) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    // The system back key of the points account page returns to the account list, as `arrow_back` does.
+    if (current is Page.PointsAccount) BackHandler { back(null, false) }
 
     CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
         // A form page moves above the keyboard (`takesKeyboardInset` of `:shared`). `imePadding` sits outside the Scaffold, so the
@@ -216,6 +221,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
                                 onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
                                 onDialogChange = ::dialogChanged,
+                                onOpenPoints = { returnTab = Tab.Accounts; page = Page.PointsAccount(it) },
                             )
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
@@ -226,6 +232,12 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                         is Page.StoreList -> StoreListScreen(
                             app, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },
+                        )
+                        is Page.PointsAccount -> PointsAccountScreen(
+                            app, current.accountId, reload, ::say, ::dialogChanged,
+                            onBack = { back(null, false) },
+                            // The account is gone or is not a points account: the list shows the message of the page.
+                            onLeave = { text -> back(text, true) },
                         )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                         is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)

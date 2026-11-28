@@ -1,0 +1,151 @@
+package com.accountingapp.app
+
+import com.accountingapp.data.AccountingServices
+import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.points.PointsRecordType
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.performClick
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The points account page as a phone draws it (frames 214:103 to 215:1786 of `PointsAccountScreens.kt`): the bar with the account
+ * name, the balance card, the record cards with their icons, the buttons 增加 and 減少 at the bottom, and the dialogs 增加點數,
+ * 編輯減少紀錄, 捨棄變更 and 刪除. The page is opened with a tap on the card of the points account in the account list.
+ */
+class PointsAccountPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
+    private val tight = setOf("返回", "目前餘額", "增加", "減少", "編輯", "刪除") + BOTTOM_BAR
+
+    private fun seedFrameAccount(s: AccountingServices, name: String = "信用卡點數", note: String = "兌換機票折抵", initial: Long = 0): String {
+        val id = s.accounts.create(name, AccountType.POINTS, 0, pointsUnit = "點", initialPoints = initial).id
+        s.points.add(id, PointsRecordType.INCREASE, 2_000, CalendarDate(2026, 10, 30), "生日禮")
+        s.points.add(id, PointsRecordType.INCREASE, 500, CalendarDate(2026, 11, 10), "活動贈點")
+        s.points.add(id, PointsRecordType.DECREASE, 300, CalendarDate(2026, 11, 18), note)
+        return id
+    }
+
+    private fun openPage(name: String) {
+        open()
+        tab("帳戶")
+        waitFor("新增帳戶")
+        settle()
+        tap(name)
+        waitFor("目前餘額")
+        settle()
+    }
+
+    @Test
+    fun withTheDataOfTheDesignNoTextWrapsOrIsCutAndNoPartsOverlap() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+
+        val page = check("typical", tight = tight + "信用卡點數")
+
+        assertOneRow("page buttons", page.control("增加").rect, page.control("減少").rect)
+        assertOneRow("card actions", page.controlsOf("編輯").first().rect, page.controlsOf("刪除").first().rect)
+        assertTrue(page.text("兌換機票折抵").laidOut.right <= page.controlsOf("編輯").first().rect.left, "the note ends before the icons")
+        if (designFont) {
+            // Frames 214:103 and 214:153: the buttons are 40 high; a card is 100 high and the cards are 12 apart.
+            assertEquals(40f, page.control("增加").rect.height)
+            assertEquals(40f, page.control("減少").rect.height)
+        }
+    }
+
+    @Test
+    fun withTheLongestNameNoteAndLargestPointsTheNameAndTheNoteEndWithAnEllipsisAndTheBalanceShowsWhole() {
+        seed { s ->
+            val id = seedFrameAccount(s, name = Longest.ACCOUNT_A, note = Longest.NOTE, initial = 999_999_999)
+            s.points.add(id, PointsRecordType.INCREASE, 999_999_999, CalendarDate(2026, 11, 20), Longest.NOTE)
+        }
+        openPage(Longest.ACCOUNT_A)
+
+        val page = check("longest", Allowed(ellipsis = setOf(Longest.ACCOUNT_A, Longest.NOTE)), tight + Longest.ACCOUNT_A)
+
+        // 999,999,999 initial points, 999,999,999 and 2,200 of the records: the balance has ten digits and shows whole.
+        if (!largestFont) assertEquals(1, page.text("2,000,002,198 點").lines)
+        assertOneRow("card actions", page.controlsOf("編輯").first().rect, page.controlsOf("刪除").first().rect)
+    }
+
+    @Test
+    fun theAddDialogShowsItsFieldsAndButtonsWhole() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("增加")
+        waitFor("請輸入點數")
+
+        val page = check("add dialog", tight = setOf("增加點數", "點數 *", "日期 *", "備註", "取消", "儲存"), top = true)
+
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+    }
+
+    @Test
+    fun theEditDialogWithTheLongestNoteShowsItsFieldsAndButtonsWhole() {
+        seed { seedFrameAccount(it, note = Longest.NOTE) }
+        openPage("信用卡點數")
+        tap("編輯")
+        waitFor("編輯減少紀錄")
+
+        val page = check("edit dialog", Allowed(wraps = setOf(Longest.NOTE)), setOf("編輯減少紀錄", "點數 *", "日期 *", "備註", "取消", "儲存"), top = true)
+
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("儲存").rect)
+    }
+
+    @Test
+    fun theDiscardDialogShowsItsTextAndButtonsWhole() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("編輯")
+        waitFor("編輯減少紀錄")
+        type("點數 *", "301")
+        tapTop("取消")
+        waitFor("捨棄變更")
+
+        val page = check("discard dialog", Allowed(wraps = setOf("尚有未儲存的變更*")), setOf("捨棄變更", "取消", "確認"), top = true)
+
+        // 取消 is also a button of the record dialog below: the discard dialog is the last window.
+        if (!largestFont) assertOneRow("dialog buttons", page.controlsOf("取消").last().rect, page.control("確認").rect)
+    }
+
+    @Test
+    fun theDeleteDialogShowsItsTextAndButtonsWhole() {
+        seed { seedFrameAccount(it) }
+        openPage("信用卡點數")
+        tap("刪除")
+        waitFor("是否確認刪除此筆點數紀錄？刪除後無法復原，點數餘額將重新計算。")
+
+        val page = check("delete dialog", Allowed(wraps = setOf("是否確認刪除此筆點數紀錄*")), setOf("刪除", "取消", "確認"), top = true)
+
+        if (!largestFont) assertOneRow("dialog buttons", page.control("取消").rect, page.control("確認").rect)
+    }
+
+    @Test
+    fun anAccountWithoutRecordsShowsTheEmptyCardWhole() {
+        seed { it.accounts.create("信用卡點數", AccountType.POINTS, 0, pointsUnit = "點", initialPoints = 0) }
+        openPage("信用卡點數")
+
+        check("empty", Allowed(wraps = setOf("尚無點數紀錄*")), tight + "信用卡點數")
+    }
+
+    @Test
+    fun anArchivedAccountShowsNeitherTheButtonsNorTheIcons() {
+        seed { s ->
+            val id = seedFrameAccount(s)
+            s.accounts.archive(id)
+        }
+        open()
+        tab("帳戶")
+        waitFor("新增帳戶")
+        settle()
+        compose.onNode(isToggleable()).performClick()
+        settle()
+        tap("信用卡點數")
+        waitFor("目前餘額")
+        settle()
+
+        val page = check("archived", tight = tight + "信用卡點數")
+
+        assertEquals(emptyList(), page.controlsOf("增加") + page.controlsOf("減少") + page.controlsOf("編輯") + page.controlsOf("刪除"))
+    }
+}
