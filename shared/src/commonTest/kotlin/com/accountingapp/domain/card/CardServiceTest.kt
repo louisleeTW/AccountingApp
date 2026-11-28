@@ -591,6 +591,25 @@ class CardServiceTest {
         assertEquals(listOf(card.id), calls)
     }
 
+    @Test
+    fun theBeforeUnarchiveHookDoesNotRunWhenTheBoundOrTheRewardAccountIsArchived() {
+        val calls = mutableListOf<String>()
+        val hooked = CardService(world.cardRepository, world.accountRepository, beforeUnarchive = { calls += it })
+        val card = cards.create(world.fullDraft(bound, reward))
+        cards.archive(card.id)
+        world.archiveAccount(reward)
+
+        assertEquals(DomainError.CardRewardAccountArchived, errorOf { hooked.unarchive(card.id) })
+        assertEquals(emptyList(), calls)
+        world.archiveAccount(bound)
+        assertEquals(DomainError.CardBoundAccountArchived, errorOf { hooked.unarchive(card.id) })
+        assertEquals(emptyList(), calls)
+        world.restoreAccount(bound)
+        world.restoreAccount(reward)
+        hooked.unarchive(card.id)
+        assertEquals(listOf(card.id), calls)
+    }
+
     // ---- list ----
 
     @Test
