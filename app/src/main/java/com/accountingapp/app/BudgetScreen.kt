@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +67,8 @@ import com.accountingapp.presentation.BudgetPageModel
 import com.accountingapp.presentation.BudgetPageState
 import com.accountingapp.presentation.BudgetRowItem
 import com.accountingapp.presentation.BudgetSaveResult
+import com.accountingapp.presentation.BudgetTexts
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.BudgetTapResult
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -79,11 +80,11 @@ import androidx.compose.runtime.getValue
 import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE
 import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_BAR_HEIGHT
 import com.accountingapp.app.theme.tealFinanceBudgetCardHeight
+import com.accountingapp.app.theme.tealFinanceBudgetSummaryAutoSize
 import com.accountingapp.app.theme.tealFinanceBudgetDialogHeight
 import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.presentation.DialogButtonLook
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.unit.sp
 
 private fun today(): CalendarDate = LocalDate.now().let { CalendarDate(it.year, it.monthValue, it.dayOfMonth) }
 
@@ -220,47 +221,78 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
         }
     }
 
+    BudgetPageContent(
+        state = state,
+        dialogState = dialogState,
+        onPreviousMonth = { switchMonth(false) },
+        onNextMonth = { switchMonth(true) },
+        onTapAccount = { tap(true, it) },
+        onTapCategory = { tap(false, it) },
+        onEdit = { text -> dialogState = model?.editAmount(text) ?: dialogState },
+        onCancel = {
+            // A catch-up that generated records ended behind the dialog: the page loads again now that it closes.
+            val loading = model?.cancelDialog()
+            dialogState = null
+            val m = model
+            if (loading != null && m != null) {
+                state = loading
+                scope.launch {
+                    try {
+                        load(m)
+                    } catch (e: Exception) {
+                        rethrowCancellation(e)
+                        failed()
+                    }
+                }
+            }
+        },
+        onSave = { dialog, text -> save(dialog, text, unlimited = false) },
+        onUnlimited = { dialog -> save(dialog, "", unlimited = true) },
+    )
+}
+
+/**
+ * What the page draws for [state] and [dialogState], and nothing else: the bar, the month switcher, the two tables, and the open
+ * set-budget dialog. The state is read from the two values, so a change of either one draws again.
+ */
+@Composable
+internal fun BudgetPageContent(
+    state: BudgetPageState,
+    dialogState: BudgetDialogState?,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onTapAccount: (String) -> Unit,
+    onTapCategory: (String) -> Unit,
+    onEdit: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSave: (BudgetDialog, String) -> Unit,
+    onUnlimited: (BudgetDialog) -> Unit,
+) {
     Column(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxWidth().height(56.dp).background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Text("預算", style = MaterialTheme.typography.titleLarge)
+            Text(BudgetTexts.TITLE, style = MaterialTheme.typography.titleLarge)
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { MonthSwitcher(state.monthText, onPrevious = { switchMonth(false) }, onNext = { switchMonth(true) }) }
-            section("帳戶預算", state.loading, state.accounts, state.accountsEmptyText) { tap(true, it) }
-            section("分類預算", state.loading, state.categories, state.categoriesEmptyText) { tap(false, it) }
+            item { MonthSwitcher(state.monthText, onPrevious = onPreviousMonth, onNext = onNextMonth) }
+            section(BudgetTexts.ACCOUNTS, state.loading, state.accounts, state.accountsEmptyText, onTapAccount)
+            section(BudgetTexts.CATEGORIES, state.loading, state.categories, state.categoriesEmptyText, onTapCategory)
         }
     }
 
     dialogState?.let { shown ->
         BudgetDialogView(
             dialogState = shown,
-            onEdit = { text -> dialogState = model?.editAmount(text) ?: shown },
-            onCancel = {
-                // A catch-up that generated records ended behind the dialog: the page loads again now that it closes.
-                val loading = model?.cancelDialog()
-                dialogState = null
-                val m = model
-                if (loading != null && m != null) {
-                    state = loading
-                    scope.launch {
-                        try {
-                            load(m)
-                        } catch (e: Exception) {
-                            rethrowCancellation(e)
-                            failed()
-                        }
-                    }
-                }
-            },
-            onSave = { save(shown.dialog, shown.text, unlimited = false) },
-            onUnlimited = { save(shown.dialog, "", unlimited = true) },
+            onEdit = onEdit,
+            onCancel = onCancel,
+            onSave = { onSave(shown.dialog, shown.text) },
+            onUnlimited = { onUnlimited(shown.dialog) },
         )
     }
 }
@@ -273,10 +305,11 @@ private fun LazyListScope.section(
     onTap: (String) -> Unit,
 ) {
     item { Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-    when {
-        loading -> item { LoadingCard(LoadingSite.Budget, margin = 0.dp) }
-        emptyText != null -> item { TableMessageCard { SecondaryText(emptyText) } }
-        else -> items(rows, key = { "$title/${it.id}" }) { BudgetCard(it) { onTap(it.id) } }
+    when (budgetAreaOf(loading, rows, emptyText)) {
+        BudgetArea.Loading -> item { LoadingCard(LoadingSite.Budget, margin = 0.dp) }
+        BudgetArea.Empty -> item { TableMessageCard { SecondaryText(emptyText.orEmpty()) } }
+        BudgetArea.Rows -> items(rows, key = { "$title/${it.id}" }) { BudgetCard(it) { onTap(it.id) } }
+        BudgetArea.Blank -> Unit
     }
 }
 
@@ -284,19 +317,66 @@ private fun LazyListScope.section(
 private fun MonthSwitcher(monthText: String, onPrevious: () -> Unit, onNext: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(40.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
         IconButton(onClick = onPrevious, Modifier.size(TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)) {
-            Icon(TealFinanceIcons.ChevronLeft, contentDescription = "上個月", Modifier.size(24.dp))
+            Icon(TealFinanceIcons.ChevronLeft, contentDescription = BudgetTexts.PREVIOUS_MONTH, Modifier.size(24.dp))
         }
         Text(monthText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
         IconButton(onClick = onNext, Modifier.size(TEAL_FINANCE_BUDGET_MONTH_BUTTON_SIZE)) {
-            Icon(TealFinanceIcons.ChevronRight, contentDescription = "下個月", Modifier.size(24.dp))
+            Icon(TealFinanceIcons.ChevronRight, contentDescription = BudgetTexts.NEXT_MONTH, Modifier.size(24.dp))
         }
     }
+}
+
+/** The area of a table: its loading card, its message, its rows, or nothing. */
+internal enum class BudgetArea { Loading, Rows, Empty, Blank }
+
+/**
+ * What a table draws (預算管理-預算.md 情境 載入與切換月份). Loading wins; then the message 查無資料 of a load that found no row; then the rows.
+ * A first load that failed has no rows and no message, so the table draws nothing.
+ */
+internal fun budgetAreaOf(loading: Boolean, rows: List<BudgetRowItem>, emptyText: String?): BudgetArea = when {
+    loading -> BudgetArea.Loading
+    emptyText != null -> BudgetArea.Empty
+    rows.isNotEmpty() -> BudgetArea.Rows
+    else -> BudgetArea.Blank
+}
+
+/** The colour role of a text of a budget card. */
+internal enum class BudgetTextRole { Normal, Muted, Warning }
+
+/** The colour role of the progress bar of a budget card. */
+internal enum class BudgetBarRole { Primary, Warning }
+
+/**
+ * How a card draws its row (frames `stage-4 預算 手續費、刷卡與對帳調整計入`, `stage-4 預算 固定分類未設預算 不設限`): a row without a budget
+ * (不設限) has a muted budget and remaining text and no bar; an overspent row has a warning remaining text and a warning bar.
+ */
+internal data class BudgetCardLook(val budget: BudgetTextRole, val remaining: BudgetTextRole, val bar: BudgetBarRole?)
+
+internal fun budgetCardLook(row: BudgetRowItem): BudgetCardLook = BudgetCardLook(
+    budget = if (row.progress == null) BudgetTextRole.Muted else BudgetTextRole.Normal,
+    remaining = when {
+        row.overspent -> BudgetTextRole.Warning
+        row.progress == null -> BudgetTextRole.Muted
+        else -> BudgetTextRole.Normal
+    },
+    bar = when {
+        row.progress == null -> null
+        row.overspent -> BudgetBarRole.Warning
+        else -> BudgetBarRole.Primary
+    },
+)
+
+@Composable
+private fun BudgetTextRole.color(): Color = when (this) {
+    BudgetTextRole.Normal -> MaterialTheme.colorScheme.onSurface
+    BudgetTextRole.Muted -> tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    BudgetTextRole.Warning -> MaterialTheme.extraColors.warning
 }
 
 /** One account or category: the name as title, the budget, used and remaining amounts as summary, and the progress bar. */
 @Composable
 private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
-    val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val look = budgetCardLook(row)
     Surface(
         onClick = onClick,
         // 137 high with the progress bar and 117 without it (frames 19:43, 19:57).
@@ -309,28 +389,18 @@ private fun BudgetCard(row: BudgetRowItem, onClick: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_BUDGET_CARD_GAP)) {
             Text(row.name, Modifier.lineBox(TEAL_FINANCE_BUDGET_TITLE_LINE), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                SummaryColumn("預算", row.budgetText, if (row.progress == null) muted else MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                SummaryColumn("已用金額", row.usedText, MaterialTheme.colorScheme.onSurface, Modifier.weight(1f))
-                SummaryColumn(
-                    "剩餘金額",
-                    row.remainingText,
-                    when {
-                        row.overspent -> MaterialTheme.extraColors.warning
-                        row.progress == null -> muted
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                    Modifier.weight(1f),
-                    large = true,
-                )
+                SummaryColumn(BudgetTexts.BUDGET, row.budgetText, look.budget.color(), Modifier.weight(1f))
+                SummaryColumn(BudgetTexts.USED, row.usedText, BudgetTextRole.Normal.color(), Modifier.weight(1f))
+                SummaryColumn(BudgetTexts.REMAINING, row.remainingText, look.remaining.color(), Modifier.weight(1f), large = true)
             }
-            row.progress?.let { ProgressBar(it, if (row.overspent) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.primary) }
+            val bar = look.bar
+            val progress = row.progress
+            if (bar != null && progress != null) {
+                ProgressBar(progress, if (bar == BudgetBarRole.Warning) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
-
-/** The smallest size of a label or an amount of a budget card that does not fit in its column, and the step between two sizes. */
-private val BUDGET_SUMMARY_MIN_TEXT_SIZE = 8.sp
-private val BUDGET_SUMMARY_TEXT_STEP = 0.5.sp
 
 @Composable
 private fun SummaryColumn(label: String, value: String, valueColor: Color, modifier: Modifier, large: Boolean = false) {
@@ -346,7 +416,7 @@ private fun SummaryColumn(label: String, value: String, valueColor: Color, modif
             style = labelStyle,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
             maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = BUDGET_SUMMARY_MIN_TEXT_SIZE, maxFontSize = labelStyle.fontSize, stepSize = BUDGET_SUMMARY_TEXT_STEP),
+            autoSize = tealFinanceBudgetSummaryAutoSize(labelStyle),
         )
         Text(
             value,
@@ -356,7 +426,7 @@ private fun SummaryColumn(label: String, value: String, valueColor: Color, modif
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(minFontSize = BUDGET_SUMMARY_MIN_TEXT_SIZE, maxFontSize = valueStyle.fontSize, stepSize = BUDGET_SUMMARY_TEXT_STEP),
+            autoSize = tealFinanceBudgetSummaryAutoSize(valueStyle),
         )
     }
 }
@@ -370,6 +440,15 @@ private fun ProgressBar(progress: Float, color: Color) {
     }
 }
 
+/**
+ * What the controls of the set-budget dialog do. While a save runs ([BudgetDialogState.saving]) the dialog shows the saving mask, 不設限 and
+ * 取消 are off, and 儲存 keeps its normal colours and takes no tap ([BudgetDialogState.saveButton]).
+ */
+internal data class BudgetDialogControls(val showsSavingMask: Boolean, val unlimitedEnabled: Boolean, val cancelEnabled: Boolean, val saveButton: SaveButtonLook)
+
+internal fun budgetDialogControls(state: BudgetDialogState): BudgetDialogControls =
+    BudgetDialogControls(state.saving, unlimitedEnabled = !state.saving, cancelEnabled = !state.saving, saveButton = state.saveButton)
+
 /** The set budget dialog. Everything it shows (field text, error, saving, Save on or off) comes from [BudgetDialogState]. */
 @Composable
 private fun BudgetDialogView(
@@ -379,11 +458,11 @@ private fun BudgetDialogView(
     onSave: () -> Unit,
     onUnlimited: () -> Unit,
 ) {
-    val saving = dialogState.saving
+    val controls = budgetDialogControls(dialogState)
     DialogFrame(
         title = dialogState.dialog.title,
-        saving = saving,
-        savingLabel = "儲存中",
+        saving = controls.showsSavingMask,
+        savingLabel = BudgetTexts.SAVING,
         savingLayer = LayerKind.BudgetDialog,
         onDismiss = onCancel,
         // 286 high, 22 more with the message line under the field (frames 19:470, 19:578).
@@ -393,7 +472,7 @@ private fun BudgetDialogView(
             // the spacer between 不設限 and 取消 takes what is left (44) so the gap is 60.
             val dialogButtons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
             OutlinedButton(
-                enabled = !saving,
+                enabled = controls.unlimitedEnabled,
                 onClick = onUnlimited,
                 modifier = Modifier.widthIn(min = TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = tealFinanceOutlinedButtonLabelColor(MaterialTheme.colorScheme)),
@@ -402,11 +481,11 @@ private fun BudgetDialogView(
                     horizontal = TEAL_FINANCE_UNLIMITED_BUTTON_PADDING,
                     vertical = ButtonDefaults.ContentPadding.calculateTopPadding(),
                 ),
-            ) { Text("不設限") }
+            ) { Text(BudgetTexts.UNLIMITED) }
             Spacer(Modifier.weight(1f))
-            DialogCancelButton("取消", DialogButtonLook.READY, DialogKind.InputDialog, onCancel, dialogButtons, enabled = !saving)
+            DialogCancelButton(BudgetTexts.CANCEL, DialogButtonLook.READY, DialogKind.InputDialog, onCancel, dialogButtons, enabled = controls.cancelEnabled)
             SaveButton(
-                dialogState.saveButton,
+                controls.saveButton,
                 onSave,
                 Modifier.widthIn(min = dialogButtons.confirmMinWidth),
                 contentPadding = dialogButtons.confirmContentPadding,
@@ -419,14 +498,16 @@ private fun BudgetDialogView(
             style = MaterialTheme.typography.bodyLarge,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
+        // The field draws the amount with thousands separators (frame 255:554 draws 1,000); the text of the model stays digits.
         FormTextField(
             value = dialogState.text,
             onValueChange = onEdit,
-            label = "預算金額",
+            label = BudgetTexts.AMOUNT,
             placeholder = dialogState.placeholder,
             error = dialogState.error,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             emptyDisplay = dialogState.emptyDisplay,
+            valueTransformation = ThousandsSeparatorTransformation,
             accentLabelWhenFocused = true,
             layout = TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT,
         )
