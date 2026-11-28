@@ -41,13 +41,12 @@ class FixedCategoryUpgradeTest {
         val firstDriver = databaseFile.openDriver()
         AccountingDatabase.Schema.create(firstDriver)
         val first = AccountingServices(AccountingDatabase(firstDriver))
-        first.categories.seedDefaultsIfEmpty()
-        first.categories.ensureFixedCategories()
+        first.prepareOnFirstOpen()
         val before = first.categories.list(CategoryType.EXPENSE)
         firstDriver.close()
 
         val second = AccountingServices(AccountingDatabase(databaseFile.openDriver()))
-        second.categories.ensureFixedCategories()
+        second.prepareOnFirstOpen()
 
         assertEquals(before, second.categories.list(CategoryType.EXPENSE))
         assertEquals(listOf(true, true), second.categories.list(CategoryType.EXPENSE).take(2).map { it.fixed })
@@ -60,8 +59,7 @@ class FixedCategoryUpgradeTest {
         AccountingDatabase.Schema.create(driver)
         val services = AccountingServices(AccountingDatabase(driver))
 
-        services.categories.seedDefaultsIfEmpty()
-        services.categories.ensureFixedCategories()
+        services.prepareOnFirstOpen()
 
         assertEquals(
             listOf("手續費", "對帳調整", "餐飲", "交通", "購物", "居家", "娛樂", "醫療", "其他"),
@@ -86,7 +84,7 @@ class FixedCategoryUpgradeTest {
     fun aDisabledCategoryWithSpacesAroundTheNameOpensAsOneEnabledFixedCategoryAndKeepsItsRecordBudgetAndRule() {
         val (database, services) = openUpgraded()
 
-        services.categories.ensureFixedCategories()
+        services.prepareOnFirstOpen()
 
         val fee = services.categories.list(CategoryType.EXPENSE).filter { it.name == "手續費" }
         assertEquals(1, fee.size)

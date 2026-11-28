@@ -27,7 +27,7 @@ class CategoryListModel(private val categories: CategoryService) {
         if (trimmed.length > 20) return "名稱最多 20 字。"
         val clash = categories.list(type).any {
             it.id != exceptId && it.name.trim().lowercase() == trimmed.lowercase()
-        } || FixedCategories.ALL.any { it.type == type && it.name.lowercase() == trimmed.lowercase() }
+        } || FixedCategories.isFixedName(type, trimmed)
         return if (clash) "此名稱已存在。" else null
     }
 

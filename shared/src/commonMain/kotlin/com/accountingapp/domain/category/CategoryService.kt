@@ -104,7 +104,7 @@ class CategoryService(
     private fun uniqueName(type: CategoryType, raw: String, exceptId: String?): String {
         val name = Names.normalize(raw)
         val taken = repository.getAll().any { it.type == type && it.id != exceptId && Names.sameName(it.name, name) } ||
-            FixedCategories.ALL.any { it.type == type && Names.sameName(it.name, name) }
+            FixedCategories.isFixedName(type, name)
         if (taken) fail(DomainError.DuplicateName)
         return name
     }

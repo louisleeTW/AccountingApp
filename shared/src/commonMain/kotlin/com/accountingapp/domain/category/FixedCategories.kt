@@ -1,5 +1,7 @@
 package com.accountingapp.domain.category
 
+import com.accountingapp.domain.Names
+
 /** A category that the app provides: its name and its type never change. */
 data class FixedCategory(val type: CategoryType, val name: String)
 
@@ -11,6 +13,10 @@ object FixedCategories {
         FixedCategory(CategoryType.EXPENSE, "對帳調整"),
         FixedCategory(CategoryType.INCOME, "對帳調整"),
     )
+
+    /** True when [name] (trimmed, ignoring letter case) is a fixed name of [type]. */
+    fun isFixedName(type: CategoryType, name: String): Boolean =
+        ALL.any { it.type == type && Names.sameName(it.name, name) }
 
     /** The place of a category in the fixed order, or null for an ordinary category. */
     internal fun rankOf(category: Category): Int? =

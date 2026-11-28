@@ -57,8 +57,7 @@ class AppContainer(private val context: Context) {
     suspend fun <T> db(block: (AccountingServices) -> T): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             val s = services ?: AccountingServices(openAccountingDatabase(context)).also {
-                it.categories.seedDefaultsIfEmpty()
-                it.categories.ensureFixedCategories()
+                it.prepareOnFirstOpen()
                 services = it
             }
             block(s)

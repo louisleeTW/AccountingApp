@@ -189,6 +189,25 @@ class FixedCategoryTest {
     }
 
     @Test
+    fun theFixedCheckComesBeforeTheStateCheckEvenForAFixedRowThatIsDisabled() {
+        repository.save(Category("category-1", CategoryType.EXPENSE, "手續費", enabled = false, createdOrder = 1, fixed = true))
+
+        assertEquals(DomainError.CategoryFixed, assertFailsWith<DomainException> { service.disable("category-1") }.error)
+        assertEquals(DomainError.CategoryFixed, assertFailsWith<DomainException> { service.enable("category-1") }.error)
+        assertEquals(emptyList(), enabledIds)
+    }
+
+    @Test
+    fun aFixedNameIsRecognisedForItsOwnTypeOnlyIgnoringSpacesAndLetterCase() {
+        assertTrue(FixedCategories.isFixedName(CategoryType.EXPENSE, "手續費"))
+        assertTrue(FixedCategories.isFixedName(CategoryType.EXPENSE, " 對帳調整 "))
+        assertTrue(FixedCategories.isFixedName(CategoryType.INCOME, "信用卡回饋"))
+        assertFalse(FixedCategories.isFixedName(CategoryType.INCOME, "手續費"))
+        assertFalse(FixedCategories.isFixedName(CategoryType.EXPENSE, "信用卡回饋"))
+        assertFalse(FixedCategories.isFixedName(CategoryType.EXPENSE, "餐飲"))
+    }
+
+    @Test
     fun addingAnExpenseCategoryNamedLikeAFixedExpenseCategoryIsADuplicateEvenWithSpaces() {
         service.ensureFixedCategories()
 

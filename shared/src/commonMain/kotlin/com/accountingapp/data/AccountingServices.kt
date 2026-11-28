@@ -32,4 +32,10 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val monthly = MonthlyService(transactionRepository, categoryRepository, accountRepository, storeRepository)
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
     val stores = StoreService(storeRepository, transactionRepository)
+
+    /** The work of the first open of the process: the initial categories, then the fixed categories. */
+    fun prepareOnFirstOpen() {
+        categories.seedDefaultsIfEmpty()
+        categories.ensureFixedCategories()
+    }
 }
