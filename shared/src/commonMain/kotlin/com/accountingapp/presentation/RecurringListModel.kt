@@ -12,6 +12,9 @@ import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringService
 import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.recurring.RecurringStats
+import com.accountingapp.domain.recurring.RecurringStatsEntry
+import com.accountingapp.domain.recurring.RecurringStatsKind
 import com.accountingapp.domain.recurring.RuleBlocker
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.concurrent.Volatile
@@ -76,7 +79,9 @@ data class RecurringDeleteDialog(val ruleId: String, val saving: Boolean, val er
 /**
  * What the list page shows. While [loading], the table area shows a loading indicator. [busy] is the mask over the
  * list during pause, resume, and the reload after an action. [emptyText] is set only after a successful load that
- * found no rule. [message] is shown once, as a success or an error.
+ * found no rule. [message] is shown once, as a success or an error. [stats] holds the totals and the chart figures of the page
+ * (no counted rule gives [RecurringStats.Empty]); it is null while the page loads and after a failed first read, where the totals
+ * and the charts stay blank.
  */
 data class RecurringListState(
     val loading: Boolean,
@@ -85,6 +90,7 @@ data class RecurringListState(
     val emptyText: String?,
     val message: ActionOutcome?,
     val deleteDialog: RecurringDeleteDialog?,
+    val stats: RecurringStats? = null,
 ) {
     /** The page with every mask off and the content unchanged, for an error that the model did not catch. */
     fun stopLoading(): RecurringListState = copy(loading = false, busy = false)
@@ -170,7 +176,8 @@ class RecurringListModel(
         val message = pendingMessage
         pendingMessage = null
         state = try {
-            val rows = rules.list().map(::item)
+            val list = rules.list()
+            val rows = list.map(::item)
             RecurringListState(
                 loading = false,
                 busy = false,
@@ -178,6 +185,7 @@ class RecurringListModel(
                 emptyText = EMPTY.takeIf { rows.isEmpty() },
                 message = message,
                 deleteDialog = null,
+                stats = RecurringStats.of(list.mapNotNull(::statsEntry)),
             ).also { memory.content = it.copy(message = null) }
         } catch (e: Exception) {
             rethrowCancellation(e)
@@ -399,6 +407,32 @@ class RecurringListModel(
         )
     }
 
+    /**
+     * The rule as a figure of the totals, or null when it does not count: a paused rule, a rule that cannot generate, and a transfer
+     * rule without a fee. A transfer counts only with its fee, as an expense, in the currency of the source account.
+     */
+    private fun statsEntry(rule: RecurringRule): RecurringStatsEntry? {
+        if (rule.state != RecurringState.ACTIVE || rules.blockers(rule).isNotEmpty()) return null
+        val note = rule.note.takeIf { it.isNotBlank() }?.let { "（${it.replace(LINE_BREAK, " ")}）" } ?: ""
+        val (kind, amount, currency, name) = when (rule.type) {
+            TransactionType.INCOME -> StatsFigure(
+                RecurringStatsKind.INCOME, rule.amount, currencyOf(rule.accountId), rule.categoryId?.let(::categoryName) ?: "-",
+            )
+            TransactionType.EXPENSE -> StatsFigure(
+                RecurringStatsKind.EXPENSE, rule.amount,
+                if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId),
+                rule.categoryId?.let(::categoryName) ?: "-",
+            )
+            TransactionType.TRANSFER -> {
+                if (rule.fee <= 0) return null
+                StatsFigure(RecurringStatsKind.EXPENSE, rule.fee, currencyOf(rule.accountId), FEE_NAME)
+            }
+        }
+        return RecurringStatsEntry(kind, amount, currency, rule.rate, rule.period, rule.intervalDays, name + note)
+    }
+
+    private data class StatsFigure(val kind: RecurringStatsKind, val amount: Long, val currency: Currency, val name: String)
+
     private fun accountName(id: String): String = accounts.get(id)?.name ?: "-"
 
     /** An account that cannot be read counts as TWD, the currency of every rule before stage 3. */
@@ -423,6 +457,7 @@ class RecurringListModel(
         private const val DELETE_FAILURE = "刪除失敗，請重新操作。"
         private const val EMPTY = "尚無週期紀錄"
         private const val NO_NOTE = "-"
+        private const val FEE_NAME = "手續費"
         private val LINE_BREAK = Regex("\\r\\n|\\r|\\n")
     }
 }
