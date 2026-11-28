@@ -3,7 +3,11 @@ package com.accountingapp.app
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onLast
@@ -143,7 +147,7 @@ class CardFormScreenTest {
         val view: CardFormView get() = assertNotNull(screen.view)
     }
 
-    private fun harness(editId: String? = null, runner: BlockingRunner = InlineRunner(), enter: Boolean = true): Harness {
+    private fun harness(editId: String? = null, runner: BlockingRunner = InlineRunner(), enter: Boolean = true, formWorld: FormWorld = world): Harness {
         val messages = mutableListOf<Pair<String, Boolean>>()
         val leaves = mutableListOf<CardFormLeave>()
         val links = mutableListOf<FormLink>()
@@ -155,9 +159,12 @@ class CardFormScreenTest {
             onLink = { links += it },
         )
         val harness = Harness(actions, screen, messages, leaves, links)
-        if (enter) runBlocking { actions.enter { world.model(editId) } }
+        if (enter) runBlocking { actions.enter { formWorld.model(editId) } }
         return harness
     }
+
+    /** The world of frame 202:320: both accounts that can be bound are archived. */
+    private fun worldWithoutBindableAccount() = FormWorld().also { it.accountStore.archive(it.esun); it.accountStore.archive(it.post) }
 
     private fun Harness.fillTheCardOfFrame200_67() {
         actions.setName("卡A")
@@ -383,28 +390,12 @@ class CardFormScreenTest {
 
     @Test
     fun withoutABindableAccountTheHintAndTheLinkDrawUnderTheDisabledBoundAccountField() {
-        val none = FormWorld().also { it.accountStore.archive(it.esun); it.accountStore.archive(it.post) }
-        val harness = harnessIn(none)
+        val harness = harness(formWorld = worldWithoutBindableAccount())
 
         assertEquals("尚無可綁定的帳戶，請先新增新台幣活存帳戶。", harness.view.noBindableHint)
         assertEquals("前往新增帳戶", harness.view.addAccountLinkLabel)
         assertFalse(harness.view.boundFieldEnabled)
         assertFalse(harness.view.canSave)
-    }
-
-    private fun harnessIn(other: FormWorld): Harness {
-        val messages = mutableListOf<Pair<String, Boolean>>()
-        val leaves = mutableListOf<CardFormLeave>()
-        val links = mutableListOf<FormLink>()
-        val screen = CardFormScreenState()
-        val actions = CardFormScreenActions(
-            screen, CoroutineScope(Job() + Dispatchers.Unconfined), InlineRunner(),
-            onMessage = { text, isError -> messages += text to isError },
-            onLeave = { leaves += it },
-            onLink = { links += it },
-        )
-        runBlocking { actions.enter { other.model() } }
-        return Harness(actions, screen, messages, leaves, links)
     }
 
     @Test
@@ -413,7 +404,7 @@ class CardFormScreenTest {
         bindable.actions.addAccountLink()
         assertTrue(bindable.links.isEmpty())
 
-        val none = harnessIn(FormWorld().also { it.accountStore.archive(it.esun); it.accountStore.archive(it.post) })
+        val none = harness(formWorld = worldWithoutBindableAccount())
         none.actions.addAccountLink()
         assertEquals(listOf<FormLink>(FormLink.ToAddAccount), none.links)
     }
@@ -567,7 +558,8 @@ class CardFormScreenTest {
 
         assertEquals(listOf(CardFormLeave("編輯失敗，此信用卡已不存在。", true, CardFormTarget.Accounts)), harness.leaves)
         assertEquals(CardFormDestination.AccountList, cardFormDestination("no-such-card", harness.leaves.single().target))
-        assertNotNull(card)
+        assertNull(world.cards.get("no-such-card"))
+        assertNotNull(world.cards.get(card.id), "another card exists: the id decides, not an empty store")
     }
 
     @Test
@@ -1087,7 +1079,7 @@ class CardFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check("no bindable", Allowed(wraps = messages), tight + "尚無可綁定的帳戶，請先新增新台幣活存帳戶。")
 
-        assertTrue(page.textsOf("尚無可綁定的帳戶，請先新增新台幣活存帳戶。").isNotEmpty() || page.textsOf("尚無可綁定的帳戶*").isNotEmpty())
+        assertTrue(page.textsOf("尚無可綁定的帳戶，請先新增新台幣活存帳戶。").isNotEmpty())
         assertTrue(page.controlsOf("前往新增帳戶").isNotEmpty())
     }
 
@@ -1391,6 +1383,120 @@ class CardFormContentTest {
 
         assertTrue(leaves.isEmpty())
         assertEquals(1, compose.onAllNodes(hasText("捨棄變更")).fetchSemanticsNodes().size)
+    }
+
+    /** Draws the content while the first read of [enter] waits at [gated]: the card of an edit, or the options of an add. */
+    private fun showWhileHeld(editId: String? = null) {
+        gated.gate = CompletableDeferred()
+        CoroutineScope(Job() + Dispatchers.Unconfined).launch { actions.enter { world.model(editId) } }
+        compose.setContent { AccountingAppTheme { CardFormContent(editId, screen, actions) } }
+        compose.waitForIdle()
+    }
+
+    private fun rings() = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true).fetchSemanticsNodes()
+
+    private fun count(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().size
+
+    @Test
+    fun theErrorBoxOfAFailedOptionsReadDrawsTheMessageAndTheTapOnRetryReadsTheOptionsAgain() {
+        world.accountStore.failReads = true
+        show()
+
+        assertEquals(1, count("查詢失敗，請重新操作。"), "the error box shows the message")
+        assertEquals(1, compose.onAllNodes(hasClickAction() and hasText("重試")).fetchSemanticsNodes().size, "and the button 重試")
+        assertEquals(0, rings().size, "no ring: the read ended")
+
+        world.accountStore.failReads = false
+        compose.onNode(hasClickAction() and hasText("重試")).performClick()
+        compose.waitForIdle()
+
+        assertEquals(0, count("查詢失敗，請重新操作。"), "the error box is gone after the read works")
+        assertEquals(0, compose.onAllNodes(hasText("重試")).fetchSemanticsNodes().size)
+        assertTrue(screen.view!!.boundFieldEnabled, "the options are loaded again")
+    }
+
+    @Test
+    fun aTapOnRetryWhileTheReadStillFailsKeepsTheErrorBox() {
+        world.accountStore.failReads = true
+        show()
+
+        compose.onNode(hasClickAction() and hasText("重試")).performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, count("查詢失敗，請重新操作。"))
+        assertEquals(1, compose.onAllNodes(hasClickAction() and hasText("重試")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun anEditDrawsOnlyTheLoadingCircleAndNoButtonRowWhileTheCardIsReadAndTheFormAfterwards() {
+        val card = world.cardOfTheFrame()
+        showWhileHeld(card.id)
+
+        assertEquals(1, rings().size, "the ring of the loading area (frame 202:148)")
+        assertEquals(0, count("儲存"), "no button row while the card is read")
+        assertEquals(0, count("名稱 *"), "and no form")
+        assertEquals(1, count("編輯信用卡"), "the bar shows")
+
+        gated.gate!!.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals(0, rings().size, "no ring after the reads")
+        assertEquals(1, count("儲存"), "the button row shows after the read")
+        assertEquals(1, count("名稱 *"))
+    }
+
+    @Test
+    fun whileTheOptionsLoadTheTwoPickFieldsDrawTheRingInTheContainerOf24AndTakeNoTap() {
+        showWhileHeld()
+        actions.setRewardRate("1")
+        compose.waitForIdle()
+
+        val rings = rings()
+        assertEquals(2, rings.size, "the bound account field and the reward account field each draw a ring")
+        val fields = compose.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes().filter { it.boundsInRoot.width > 200f }
+        rings.forEach { ring ->
+            val box = ring.boundsInRoot
+            assertEquals(13.7143f, box.width, 0.5f, "the ring is 13.7 wide")
+            val field = fields.single { it.boundsInRoot.top <= box.top && it.boundsInRoot.bottom >= box.bottom }.boundsInRoot
+            // The field has 16 at its end and the container is 24 wide with the ring in the middle: the centre of the ring is 28 from the end.
+            assertEquals(28f, field.right - (box.left + box.width / 2f), 1f, "the ring sits in the container of 24")
+        }
+
+        compose.onNode(hasClickAction() and hasText("綁定帳戶 *")).performClick()
+        compose.onNode(hasClickAction() and hasText("回饋帳戶 *")).performClick()
+        compose.waitForIdle()
+        assertEquals(0, count("選擇綁定帳戶"), "the bound account field opens no sheet while it loads")
+        assertEquals(0, count("選擇回饋帳戶"), "the reward account field opens no sheet while it loads")
+
+        gated.gate!!.complete(Unit)
+        compose.waitForIdle()
+        assertEquals(0, rings().size, "the rings are gone after the read")
+        compose.onNode(hasClickAction() and hasText("綁定帳戶 *")).performClick()
+        compose.waitForIdle()
+        assertEquals(1, count("選擇綁定帳戶"), "the field opens its sheet after the read")
+    }
+
+    @Test
+    fun theBackIconDoesWhatTheButtonCancelDoes() {
+        show()
+
+        compose.onNode(hasContentDescription(PAGE_BACK_DESCRIPTION)).performClick()
+        compose.waitForIdle()
+
+        assertEquals(listOf(CardFormLeave(null, false, null)), leaves)
+    }
+
+    @Test
+    fun theBackIconOfAChangedFormAsksFirst() {
+        show()
+        actions.setName("卡A")
+        compose.waitForIdle()
+
+        compose.onNode(hasContentDescription(PAGE_BACK_DESCRIPTION)).performClick()
+        compose.waitForIdle()
+
+        assertTrue(leaves.isEmpty())
+        assertEquals(1, count("捨棄變更"))
     }
 
     @Test
