@@ -68,7 +68,7 @@ import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.CoroutineScope
 
 /** The table area under the balance card: what it draws for a state of the page. */
-internal enum class PointsTable { Loading, Empty, Rows, Nothing }
+internal enum class PointsTable { Loading, Empty, Rows, Blank }
 
 /**
  * What the points account page draws for a state of the page (frames 214:103, 214:339, 214:440, 214:514, 214:591): the
@@ -92,7 +92,7 @@ internal fun pointsPageParts(state: PointsPageState): PointsPageParts = PointsPa
         state.loading -> PointsTable.Loading
         state.emptyText != null -> PointsTable.Empty
         state.rows.isNotEmpty() -> PointsTable.Rows
-        else -> PointsTable.Nothing
+        else -> PointsTable.Blank
     },
     emptyText = state.emptyText,
     showsButtons = state.showsAddAndReduce,
@@ -328,7 +328,7 @@ fun PointsAccountScreen(
                     PointsTable.Rows -> LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_LIST_GAP)) {
                         items(state.rows, key = { it.id }) { row -> PointsRecordCard(row, actions::onRowAction) }
                     }
-                    PointsTable.Nothing -> Unit
+                    PointsTable.Blank -> Unit
                 }
             }
             if (parts.showsButtons) {

@@ -101,8 +101,8 @@ class PointsAccountScreenTest {
         val leaves: MutableList<String>,
         val job: Job,
     ) {
-        val page get() = screen.page
-        val dialog get() = assertNotNull(page.recordDialog)
+        val pageState get() = screen.page
+        val dialog get() = assertNotNull(pageState.recordDialog)
     }
 
     private fun pointsAccount(name: String = "信用卡點數", unit: String = "點", initial: Long = 0): Account =
@@ -132,7 +132,7 @@ class PointsAccountScreenTest {
         return account
     }
 
-    private fun page(
+    private fun harness(
         account: Account,
         runner: BlockingRunner = InlineRunner(),
         memory: PointsPageMemory = PointsPageMemory(),
@@ -173,9 +173,9 @@ class PointsAccountScreenTest {
 
     @Test
     fun aLoadedPageDrawsTheBalanceCardTheRecordCardsAndBothButtons() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
 
-        val parts = pointsPageParts(page.page)
+        val parts = pointsPageParts(harness.pageState)
 
         assertEquals("信用卡點數", parts.title)
         assertEquals("2,434 點", parts.balanceText)
@@ -184,15 +184,15 @@ class PointsAccountScreenTest {
         assertEquals("目前餘額", parts.balanceLabel)
         assertEquals(
             listOf("2026/11/20 · 增加", "2026/11/18 · 減少", "2026/11/10 · 增加", "2026/10/30 · 增加"),
-            page.page.rows.map { pointsCardContent(it).title },
+            harness.pageState.rows.map { pointsCardContent(it).title },
         )
     }
 
     @Test
     fun aRecordCardDrawsTheTitleThePointsInItsColourAndTheNote() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
 
-        val cards = page.page.rows.map { pointsCardContent(it) }
+        val cards = harness.pageState.rows.map { pointsCardContent(it) }
 
         assertEquals(
             listOf("+234 點", "-300 點", "+500 點", "+2,000 點"),
@@ -205,9 +205,9 @@ class PointsAccountScreenTest {
 
     @Test
     fun theCardOfACardRewardShowsNoIconAndTheOtherCardsShowEditAndDelete() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
 
-        val actions = page.page.rows.map { pointsCardContent(it).actions }
+        val actions = harness.pageState.rows.map { pointsCardContent(it).actions }
 
         assertEquals(
             listOf(emptyList(), listOf(PointsRecordAction.EDIT, PointsRecordAction.DELETE), listOf(PointsRecordAction.EDIT, PointsRecordAction.DELETE), listOf(PointsRecordAction.EDIT, PointsRecordAction.DELETE)),
@@ -232,9 +232,9 @@ class PointsAccountScreenTest {
         seed(account, PointsRecordType.INCREASE, 95, CalendarDate(2026, 11, 20), "信用卡回饋", PointsRecordOrigin.CARD_REWARD)
         seed(account, PointsRecordType.DECREASE, 100, CalendarDate(2026, 11, 12), "兌換折抵")
 
-        val page = page(account)
+        val harness = harness(account)
 
-        assertEquals("-5 點", pointsPageParts(page.page).balanceText)
+        assertEquals("-5 點", pointsPageParts(harness.pageState).balanceText)
     }
 
     @Test
@@ -242,18 +242,18 @@ class PointsAccountScreenTest {
         val account = frameAccount()
         accounts.archive(account.id)
 
-        val page = page(account)
+        val harness = harness(account)
 
-        assertFalse(pointsPageParts(page.page).showsButtons)
-        assertEquals(PointsTable.Rows, pointsPageParts(page.page).table)
-        assertTrue(page.page.rows.all { pointsCardContent(it).actions.isEmpty() })
+        assertFalse(pointsPageParts(harness.pageState).showsButtons)
+        assertEquals(PointsTable.Rows, pointsPageParts(harness.pageState).table)
+        assertTrue(harness.pageState.rows.all { pointsCardContent(it).actions.isEmpty() })
     }
 
     @Test
     fun anAccountWithoutRecordsDrawsTheEmptyCardAndKeepsTheButtons() {
         val account = pointsAccount()
 
-        val parts = pointsPageParts(page(account).page)
+        val parts = pointsPageParts(harness(account).pageState)
 
         assertEquals(PointsTable.Empty, parts.table)
         assertEquals("尚無點數紀錄。", parts.emptyText)
@@ -265,7 +265,7 @@ class PointsAccountScreenTest {
     fun theEntryDrawsTheLoadingCardUntilTheReadEndsAndKeepsTheBalanceOfTheLastRead() {
         val account = frameAccount()
         val memory = PointsPageMemory()
-        page(account, memory = memory)
+        harness(account, memory = memory)
         val entry = gatedEntry(account, memory)
 
         val whileLoading = pointsPageParts(entry.screen.page)
@@ -296,14 +296,14 @@ class PointsAccountScreenTest {
     fun aFailedReadOnALaterEntryKeepsTheRowsAndShowsTheQueryFailureOnce() {
         val account = frameAccount()
         val memory = PointsPageMemory()
-        page(account, memory = memory)
+        harness(account, memory = memory)
         recordStore.failReads = true
 
-        val page = page(account, memory = memory)
+        val harness = harness(account, memory = memory)
 
-        assertEquals(4, page.page.rows.size)
-        assertEquals("2,434 點", pointsPageParts(page.page).balanceText)
-        assertEquals(listOf("查詢失敗，請重新操作。" to true), page.shown)
+        assertEquals(4, harness.pageState.rows.size)
+        assertEquals("2,434 點", pointsPageParts(harness.pageState).balanceText)
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), harness.shown)
     }
 
     @Test
@@ -311,13 +311,13 @@ class PointsAccountScreenTest {
         val account = frameAccount()
         recordStore.failReads = true
 
-        val page = page(account)
-        val parts = pointsPageParts(page.page)
+        val harness = harness(account)
+        val parts = pointsPageParts(harness.pageState)
 
-        assertEquals(PointsTable.Nothing, parts.table)
+        assertEquals(PointsTable.Blank, parts.table)
         assertNull(parts.balanceText)
         assertFalse(parts.showsButtons)
-        assertEquals(listOf("查詢失敗，請重新操作。" to true), page.shown)
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), harness.shown)
     }
 
     @Test
@@ -329,19 +329,19 @@ class PointsAccountScreenTest {
         runBlocking { actions.enter { error("no database") } }
 
         assertFalse(screen.page.loading)
-        assertEquals(PointsTable.Nothing, pointsPageParts(screen.page).table)
+        assertEquals(PointsTable.Blank, pointsPageParts(screen.page).table)
         assertEquals(listOf("查詢失敗，請重新操作。" to true), shown)
     }
 
     @Test
     fun aSecondEntryOfTheSameScreenReadsAgainWithTheModelItHas() {
         val account = pointsAccount()
-        val page = page(account)
+        val harness = harness(account)
         points.add(account.id, PointsRecordType.INCREASE, 50, today, "新紀錄")
 
-        runBlocking { page.actions.enter { error("the model exists already") } }
+        runBlocking { harness.actions.enter { error("the model exists already") } }
 
-        assertEquals(listOf("新紀錄"), page.page.rows.map { it.noteText })
+        assertEquals(listOf("新紀錄"), harness.pageState.rows.map { it.noteText })
     }
 
     // --- the page opened by a link (frames 212:301, 212:396) ---
@@ -351,31 +351,31 @@ class PointsAccountScreenTest {
         val account = pointsAccount()
         accountStore.hidden = true
 
-        val page = page(account)
+        val harness = harness(account)
 
-        assertEquals(listOf("查看失敗，此帳戶已不存在。"), page.leaves)
+        assertEquals(listOf("查看失敗，此帳戶已不存在。"), harness.leaves)
     }
 
     @Test
     fun anAccountThatIsNotAPointsAccountLeavesTheScreenWithTheMessageForTheList() {
         val account = accounts.create("玉山活存", AccountType.CURRENT, 100)
 
-        val page = page(account)
+        val harness = harness(account)
 
-        assertEquals(listOf("查看失敗，此帳戶不是點數帳戶。"), page.leaves)
+        assertEquals(listOf("查看失敗，此帳戶不是點數帳戶。"), harness.leaves)
     }
 
     @Test
     fun aPageThatLeftIsLeftOnlyOnce() {
         val account = pointsAccount()
-        val page = page(account)
+        val harness = harness(account)
         accountStore.hidden = true
 
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.screen.showPage(page.page)
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.screen.showPage(harness.pageState)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        assertEquals(listOf("查看失敗，此帳戶已不存在。"), page.leaves)
+        assertEquals(listOf("查看失敗，此帳戶已不存在。"), harness.leaves)
     }
 
     @Test
@@ -383,110 +383,110 @@ class PointsAccountScreenTest {
         val active = pointsAccount("A")
         val archived = pointsAccount("B").also { accounts.archive(it.id) }
 
-        assertEquals(emptyList(), page(active).leaves)
-        assertEquals(emptyList(), page(archived).leaves)
+        assertEquals(emptyList(), harness(active).leaves)
+        assertEquals(emptyList(), harness(archived).leaves)
     }
 
     // --- the button 增加 and 減少, and the dialog (frames 215:2, 215:93) ---
 
     @Test
     fun theButtonAddOpensTheDialogOfAnIncreaseWithEmptyPointsAndTodayAndAnEmptyNote() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
 
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        assertEquals("增加點數", page.dialog.title)
-        assertEquals("", page.dialog.input.pointsText)
-        assertEquals(today, page.dialog.input.date)
-        assertEquals("", page.dialog.input.note)
-        assertEquals(SaveButtonLook.DISABLED, page.dialog.saveLook)
+        assertEquals("增加點數", harness.dialog.title)
+        assertEquals("", harness.dialog.input.pointsText)
+        assertEquals(today, harness.dialog.input.date)
+        assertEquals("", harness.dialog.input.note)
+        assertEquals(SaveButtonLook.DISABLED, harness.dialog.saveLook)
     }
 
     @Test
     fun theButtonReduceOpensTheDialogOfADecrease() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
 
-        page.actions.openAdd(PointsRecordType.DECREASE)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
 
-        assertEquals("減少點數", page.dialog.title)
+        assertEquals("減少點數", harness.dialog.title)
     }
 
     @Test
     fun theEditIconOfADecreaseOpensTheDialogFilledWithTheRecord() {
         val account = frameAccount()
         val record = recordOf(account, "兌換機票折抵")
-        val page = page(account)
+        val harness = harness(account)
 
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
 
-        assertEquals("編輯減少紀錄", page.dialog.title)
-        assertEquals("300", page.dialog.input.pointsText)
-        assertEquals(CalendarDate(2026, 11, 18), page.dialog.input.date)
-        assertEquals("兌換機票折抵", page.dialog.input.note)
-        assertEquals(SaveButtonLook.ENABLED, page.dialog.saveLook)
+        assertEquals("編輯減少紀錄", harness.dialog.title)
+        assertEquals("300", harness.dialog.input.pointsText)
+        assertEquals(CalendarDate(2026, 11, 18), harness.dialog.input.date)
+        assertEquals("兌換機票折抵", harness.dialog.input.note)
+        assertEquals(SaveButtonLook.ENABLED, harness.dialog.saveLook)
     }
 
     @Test
     fun theEditIconOfAnIncreaseOpensTheDialogWithTheTitleOfAnIncrease() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
 
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
 
-        assertEquals("編輯增加紀錄", page.dialog.title)
+        assertEquals("編輯增加紀錄", harness.dialog.title)
     }
 
     @Test
     fun theDeleteIconOpensTheDeleteDialog() {
         val account = frameAccount()
         val record = recordOf(account, "生日禮")
-        val page = page(account)
+        val harness = harness(account)
 
-        page.actions.onRowAction(PointsRecordAction.DELETE, record.id)
+        harness.actions.onRowAction(PointsRecordAction.DELETE, record.id)
 
-        val dialog = assertNotNull(page.page.deleteDialog)
+        val dialog = assertNotNull(harness.pageState.deleteDialog)
         assertEquals("刪除", dialog.title)
         assertEquals("是否確認刪除此筆點數紀錄？刪除後無法復原，點數餘額將重新計算。", dialog.body)
-        assertNull(page.page.recordDialog)
+        assertNull(harness.pageState.recordDialog)
     }
 
     @Test
     fun aTapOnAddWhileADialogIsOpenStartsNothing() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("12")
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("12")
 
-        page.actions.openAdd(PointsRecordType.DECREASE)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
 
-        assertEquals("增加點數", page.dialog.title)
-        assertEquals("12", page.dialog.input.pointsText)
+        assertEquals("增加點數", harness.dialog.title)
+        assertEquals("12", harness.dialog.input.pointsText)
     }
 
     @Test
     fun aSecondTapOnAddWhileTheFirstTapReadsStartsNoSecondRead() {
         val runner = GatedRunner()
-        val page = page(frameAccount(), runner)
+        val harness = harness(frameAccount(), runner)
         val readsAfterEntry = runner.calls
         runner.gate = CompletableDeferred()
 
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.actions.openAdd(PointsRecordType.DECREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
         runner.gate!!.complete(Unit)
 
         assertEquals(1, runner.calls - readsAfterEntry)
-        assertEquals("增加點數", page.dialog.title)
+        assertEquals("增加點數", harness.dialog.title)
     }
 
     @Test
     fun aTapOnAddAfterTheTapBeforeItEndedOpensTheDialogAgain() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.actions.cancelRecordDialog()
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.cancelRecordDialog()
 
-        page.actions.openAdd(PointsRecordType.DECREASE)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
 
-        assertEquals("減少點數", page.dialog.title)
+        assertEquals("減少點數", harness.dialog.title)
     }
 
     // --- an error or a cancel in a handler ---
@@ -504,48 +504,48 @@ class PointsAccountScreenTest {
     @Test
     fun aCancelledTapShowsNoMessage() {
         val runner = GatedRunner()
-        val page = page(frameAccount(), runner)
+        val harness = harness(frameAccount(), runner)
         runner.gate = CompletableDeferred()
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        page.job.cancel()
-        runBlocking { page.job.children.forEach { it.join() } }
+        harness.job.cancel()
+        runBlocking { harness.job.children.forEach { it.join() } }
 
-        assertEquals(emptyList(), page.shown)
-        assertNull(page.page.recordDialog)
+        assertEquals(emptyList(), harness.shown)
+        assertNull(harness.pageState.recordDialog)
     }
 
     @Test
     fun aCancelledSaveShowsNoMessage() {
         val runner = GatedRunner()
-        val page = page(frameAccount(), runner)
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("50")
+        val harness = harness(frameAccount(), runner)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("50")
         runner.gate = CompletableDeferred()
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        page.job.cancel()
-        runBlocking { page.job.children.forEach { it.join() } }
+        harness.job.cancel()
+        runBlocking { harness.job.children.forEach { it.join() } }
 
-        assertEquals(emptyList(), page.shown)
+        assertEquals(emptyList(), harness.shown)
     }
 
     @Test
     fun aTapWhoseCallThrowsShowsTheQueryFailureOnceKeepsThePageAndALaterTapWorks() {
         var fail = false
-        val page = page(frameAccount(), object : InlineRunner() {
+        val harness = harness(frameAccount(), object : InlineRunner() {
             override suspend fun <T> run(block: () -> T): T = if (fail) error("the database failed") else block()
         })
-        val rowsBefore = page.page.rows
+        val rowsBefore = harness.pageState.rows
 
         fail = true
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
         fail = false
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        assertEquals(listOf("查詢失敗，請重新操作。" to true), page.shown)
-        assertEquals("增加點數", page.dialog.title)
-        assertEquals(rowsBefore, page.page.rows)
+        assertEquals(listOf("查詢失敗，請重新操作。" to true), harness.shown)
+        assertEquals("增加點數", harness.dialog.title)
+        assertEquals(rowsBefore, harness.pageState.rows)
     }
 
     // --- the taps that find a changed page (frames 214:726, 214:859, 214:992, 214:1112, 214:1245) ---
@@ -553,127 +553,127 @@ class PointsAccountScreenTest {
     @Test
     fun aTapOnAddOfAnAccountThatWasArchivedMeanwhileReloadsAndShowsTheArchivedError() {
         val account = frameAccount()
-        val page = page(account)
+        val harness = harness(account)
         accounts.archive(account.id)
 
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        assertNull(page.page.recordDialog)
-        assertEquals(listOf("新增失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
-        assertFalse(pointsPageParts(page.page).showsButtons)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals(listOf("新增失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
+        assertFalse(pointsPageParts(harness.pageState).showsButtons)
     }
 
     @Test
     fun aTapOnEditOfAnArchivedAccountReloadsAndShowsTheArchivedError() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
         accounts.archive(account.id)
 
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
 
-        assertEquals(listOf("編輯失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
-        assertTrue(page.page.rows.all { it.actions.isEmpty() })
+        assertEquals(listOf("編輯失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
+        assertTrue(harness.pageState.rows.all { it.actions.isEmpty() })
     }
 
     @Test
     fun aTapOnEditOfARecordThatIsGoneReloadsTheRowsAndShowsTheMissingError() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
         recordStore.delete(record.id)
 
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
 
-        assertEquals(listOf("編輯失敗，此點數紀錄已不存在。" to true), page.shown)
-        assertEquals(3, page.page.rows.size)
+        assertEquals(listOf("編輯失敗，此點數紀錄已不存在。" to true), harness.shown)
+        assertEquals(3, harness.pageState.rows.size)
     }
 
     @Test
     fun aTapOnDeleteOfAnArchivedAccountReloadsAndShowsTheArchivedError() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
         accounts.archive(account.id)
 
-        page.actions.onRowAction(PointsRecordAction.DELETE, record.id)
+        harness.actions.onRowAction(PointsRecordAction.DELETE, record.id)
 
-        assertNull(page.page.deleteDialog)
-        assertEquals(listOf("刪除失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
+        assertNull(harness.pageState.deleteDialog)
+        assertEquals(listOf("刪除失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
     }
 
     @Test
     fun aTapOnDeleteOfARecordThatIsGoneReloadsTheRowsAndShowsTheMissingError() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
         recordStore.delete(record.id)
 
-        page.actions.onRowAction(PointsRecordAction.DELETE, record.id)
+        harness.actions.onRowAction(PointsRecordAction.DELETE, record.id)
 
-        assertNull(page.page.deleteDialog)
-        assertEquals(listOf("刪除失敗，此點數紀錄已不存在。" to true), page.shown)
-        assertEquals(3, page.page.rows.size)
+        assertNull(harness.pageState.deleteDialog)
+        assertEquals(listOf("刪除失敗，此點數紀錄已不存在。" to true), harness.shown)
+        assertEquals(3, harness.pageState.rows.size)
     }
 
     @Test
     fun anArchivedAccountAndAMissingRecordShowTheArchivedMessage() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
+        val harness = harness(account)
         accounts.archive(account.id)
         recordStore.delete(record.id)
 
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
 
-        assertEquals(listOf("編輯失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
+        assertEquals(listOf("編輯失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
     }
 
     // --- the fields and their messages (frames 215:360, 215:455) ---
 
     @Test
     fun pointsOverTheLimitAndANoteOver100CharactersShowBothMessagesAndSwitchSaveOff() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        page.typePoints("1000000000")
-        page.actions.setNote("備".repeat(101))
+        harness.typePoints("1000000000")
+        harness.actions.setNote("備".repeat(101))
 
-        assertEquals("點數需介於 1 與 999,999,999 之間。", page.dialog.pointsError)
-        assertEquals("備註不可超過 100 字。", page.dialog.noteError)
-        assertEquals(SaveButtonLook.DISABLED, page.dialog.saveLook)
+        assertEquals("點數需介於 1 與 999,999,999 之間。", harness.dialog.pointsError)
+        assertEquals("備註不可超過 100 字。", harness.dialog.noteError)
+        assertEquals(SaveButtonLook.DISABLED, harness.dialog.saveLook)
     }
 
     @Test
     fun pointsWithADecimalShowTheIntegerMessageAndSwitchSaveOff() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        page.typePoints("12.5")
+        harness.typePoints("12.5")
 
-        assertEquals("點數需為整數。", page.dialog.pointsError)
-        assertNull(page.dialog.noteError)
-        assertEquals(SaveButtonLook.DISABLED, page.dialog.saveLook)
+        assertEquals("點數需為整數。", harness.dialog.pointsError)
+        assertNull(harness.dialog.noteError)
+        assertEquals(SaveButtonLook.DISABLED, harness.dialog.saveLook)
     }
 
     @Test
     fun theDateOfTheDialogTakesTheDateThatTheUserPicks() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        page.actions.setDate(CalendarDate(2026, 12, 31))
+        harness.actions.setDate(CalendarDate(2026, 12, 31))
 
-        assertEquals(CalendarDate(2026, 12, 31), page.dialog.input.date)
+        assertEquals(CalendarDate(2026, 12, 31), harness.dialog.input.date)
     }
 
     @Test
     fun aFilledDialogEnablesSave() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.DECREASE)
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.DECREASE)
 
-        page.typePoints("300")
+        harness.typePoints("300")
 
-        assertEquals(SaveButtonLook.ENABLED, page.dialog.saveLook)
+        assertEquals(SaveButtonLook.ENABLED, harness.dialog.saveLook)
     }
 
     // --- the save (frames 215:548, 215:641, 215:732, 215:921, 215:1054, 215:1174, 215:1309) ---
@@ -681,124 +681,124 @@ class PointsAccountScreenTest {
     @Test
     fun savingANewIncreaseClosesTheDialogReloadsTheRowsAndShowsTheSuccessMessage() {
         val account = frameAccount()
-        val page = page(account)
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("300")
-        page.actions.setNote("活動贈點")
+        val harness = harness(account)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("300")
+        harness.actions.setNote("活動贈點")
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertNull(page.page.recordDialog)
-        assertEquals("2,734 點", pointsPageParts(page.page).balanceText)
-        assertEquals("2026/11/28 · 增加", pointsCardContent(page.page.rows.first()).title)
-        assertEquals(listOf("新增成功，點數紀錄已建立。" to false), page.shown)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals("2,734 點", pointsPageParts(harness.pageState).balanceText)
+        assertEquals("2026/11/28 · 增加", pointsCardContent(harness.pageState.rows.first()).title)
+        assertEquals(listOf("新增成功，點數紀錄已建立。" to false), harness.shown)
     }
 
     @Test
     fun savingAnEditClosesTheDialogReloadsTheRowsAndShowsTheUpdateMessage() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
-        page.typePoints("600")
+        val harness = harness(account)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.typePoints("600")
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertNull(page.page.recordDialog)
-        assertEquals("2,534 點", pointsPageParts(page.page).balanceText)
-        assertEquals(listOf("儲存成功，點數紀錄已更新。" to false), page.shown)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals("2,534 點", pointsPageParts(harness.pageState).balanceText)
+        assertEquals(listOf("儲存成功，點數紀錄已更新。" to false), harness.shown)
     }
 
     @Test
     fun aDecreaseThatTakesTheBalanceBelowZeroKeepsTheDialogWithItsInputAndShowsTheMessage() {
         val account = frameAccount()
-        val page = page(account)
-        page.actions.openAdd(PointsRecordType.DECREASE)
-        page.typePoints("3000")
-        page.actions.setNote("兌換機票折抵")
+        val harness = harness(account)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
+        harness.typePoints("3000")
+        harness.actions.setNote("兌換機票折抵")
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertEquals("3000", page.dialog.input.pointsText)
-        assertEquals("兌換機票折抵", page.dialog.input.note)
-        assertFalse(page.dialog.saving)
-        assertEquals(listOf("儲存失敗，點數餘額不可低於 0。" to true), page.shown)
-        assertEquals("2,434 點", pointsPageParts(page.page).balanceText)
+        assertEquals("3000", harness.dialog.input.pointsText)
+        assertEquals("兌換機票折抵", harness.dialog.input.note)
+        assertFalse(harness.dialog.saving)
+        assertEquals(listOf("儲存失敗，點數餘額不可低於 0。" to true), harness.shown)
+        assertEquals("2,434 點", pointsPageParts(harness.pageState).balanceText)
     }
 
     @Test
     fun aFailedWriteKeepsTheDialogWithItsInputAndALaterTapSavesAgain() {
         val account = frameAccount()
-        val page = page(account)
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("50")
+        val harness = harness(account)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("50")
         recordStore.failWrites = true
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
         recordStore.failWrites = false
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertEquals(listOf("儲存失敗，請重新操作。" to true, "新增成功，點數紀錄已建立。" to false), page.shown)
-        assertNull(page.page.recordDialog)
+        assertEquals(listOf("儲存失敗，請重新操作。" to true, "新增成功，點數紀錄已建立。" to false), harness.shown)
+        assertNull(harness.pageState.recordDialog)
     }
 
     @Test
     fun twoFailedSavesShowTheSameMessageTwice() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("50")
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("50")
         recordStore.failWrites = true
 
-        page.actions.saveRecord()
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertEquals(listOf("儲存失敗，請重新操作。" to true, "儲存失敗，請重新操作。" to true), page.shown)
+        assertEquals(listOf("儲存失敗，請重新操作。" to true, "儲存失敗，請重新操作。" to true), harness.shown)
     }
 
     @Test
     fun aSaveOnAnAccountThatWasArchivedMeanwhileClosesTheDialogAndShowsTheArchivedError() {
         val account = frameAccount()
-        val page = page(account)
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("50")
+        val harness = harness(account)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("50")
         accounts.archive(account.id)
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertNull(page.page.recordDialog)
-        assertEquals(listOf("儲存失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
-        assertFalse(pointsPageParts(page.page).showsButtons)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals(listOf("儲存失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
+        assertFalse(pointsPageParts(harness.pageState).showsButtons)
     }
 
     @Test
     fun anEditSaveOfARecordThatIsGoneClosesTheDialogAndShowsTheMissingError() {
         val account = frameAccount()
         val record = recordOf(account, "活動贈點")
-        val page = page(account)
-        page.actions.onRowAction(PointsRecordAction.EDIT, record.id)
-        page.typePoints("600")
+        val harness = harness(account)
+        harness.actions.onRowAction(PointsRecordAction.EDIT, record.id)
+        harness.typePoints("600")
         recordStore.delete(record.id)
 
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
 
-        assertNull(page.page.recordDialog)
-        assertEquals(listOf("儲存失敗，此點數紀錄已不存在。" to true), page.shown)
-        assertEquals(3, page.page.rows.size)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals(listOf("儲存失敗，此點數紀錄已不存在。" to true), harness.shown)
+        assertEquals(3, harness.pageState.rows.size)
     }
 
     @Test
     fun theTapOnSaveDrawsTheMaskBeforeTheWriteRunsAndASecondTapStartsNothing() {
         val account = frameAccount()
         val runner = GatedRunner()
-        val page = page(account, runner)
-        page.actions.openAdd(PointsRecordType.INCREASE)
-        page.typePoints("50")
+        val harness = harness(account, runner)
+        harness.actions.openAdd(PointsRecordType.INCREASE)
+        harness.typePoints("50")
         runner.gate = CompletableDeferred()
 
         val callsBefore = runner.calls
-        page.actions.saveRecord()
-        val whileSaving = page.dialog
-        page.actions.saveRecord()
+        harness.actions.saveRecord()
+        val whileSaving = harness.dialog
+        harness.actions.saveRecord()
         val writesStarted = runner.calls - callsBefore
         runner.gate!!.complete(Unit)
 
@@ -806,7 +806,7 @@ class PointsAccountScreenTest {
         assertTrue(whileSaving.saving)
         assertEquals(SaveButtonLook.SAVING, whileSaving.saveLook)
         assertFalse(whileSaving.canCancel)
-        assertEquals(listOf("新增成功，點數紀錄已建立。" to false), page.shown)
+        assertEquals(listOf("新增成功，點數紀錄已建立。" to false), harness.shown)
         assertEquals(1, recordStore.getOf(account.id).count { it.note == "" && it.points == 50L })
     }
 
@@ -814,51 +814,51 @@ class PointsAccountScreenTest {
 
     @Test
     fun cancelOfADialogWithoutAChangeClosesIt() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.INCREASE)
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.INCREASE)
 
-        page.actions.cancelRecordDialog()
+        harness.actions.cancelRecordDialog()
 
-        assertNull(page.page.recordDialog)
+        assertNull(harness.pageState.recordDialog)
     }
 
     @Test
     fun cancelOfAChangedDialogOpensTheDiscardDialogAboveIt() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.DECREASE)
-        page.typePoints("300")
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.DECREASE)
+        harness.typePoints("300")
 
-        page.actions.cancelRecordDialog()
+        harness.actions.cancelRecordDialog()
 
-        assertTrue(page.dialog.discardOpen)
-        assertEquals("300", page.dialog.input.pointsText)
+        assertTrue(harness.dialog.discardOpen)
+        assertEquals("300", harness.dialog.input.pointsText)
     }
 
     @Test
     fun cancelOfTheDiscardDialogStaysInTheRecordDialogWithItsInput() {
-        val page = page(frameAccount())
-        page.actions.openAdd(PointsRecordType.DECREASE)
-        page.typePoints("300")
-        page.actions.cancelRecordDialog()
+        val harness = harness(frameAccount())
+        harness.actions.openAdd(PointsRecordType.DECREASE)
+        harness.typePoints("300")
+        harness.actions.cancelRecordDialog()
 
-        page.actions.cancelDiscard()
+        harness.actions.cancelDiscard()
 
-        assertFalse(page.dialog.discardOpen)
-        assertEquals("300", page.dialog.input.pointsText)
+        assertFalse(harness.dialog.discardOpen)
+        assertEquals("300", harness.dialog.input.pointsText)
     }
 
     @Test
     fun confirmOfTheDiscardDialogClosesBothDialogsWithoutSavingAndWithoutAMessage() {
         val account = frameAccount()
-        val page = page(account)
-        page.actions.openAdd(PointsRecordType.DECREASE)
-        page.typePoints("300")
-        page.actions.cancelRecordDialog()
+        val harness = harness(account)
+        harness.actions.openAdd(PointsRecordType.DECREASE)
+        harness.typePoints("300")
+        harness.actions.cancelRecordDialog()
 
-        page.actions.confirmDiscard()
+        harness.actions.confirmDiscard()
 
-        assertNull(page.page.recordDialog)
-        assertEquals(emptyList(), page.shown)
+        assertNull(harness.pageState.recordDialog)
+        assertEquals(emptyList(), harness.shown)
         assertEquals(4, recordStore.getOf(account.id).size)
     }
 
@@ -866,31 +866,31 @@ class PointsAccountScreenTest {
 
     private fun deleting(account: Account, note: String, runner: BlockingRunner = InlineRunner()): Harness {
         val record = recordOf(account, note)
-        return page(account, runner).also { it.actions.onRowAction(PointsRecordAction.DELETE, record.id) }
+        return harness(account, runner).also { it.actions.onRowAction(PointsRecordAction.DELETE, record.id) }
     }
 
     @Test
     fun cancelOfTheDeleteDialogClosesItAndKeepsTheRecord() {
         val account = frameAccount()
-        val page = deleting(account, "生日禮")
+        val harness = deleting(account, "生日禮")
 
-        page.actions.cancelDelete()
+        harness.actions.cancelDelete()
 
-        assertNull(page.page.deleteDialog)
+        assertNull(harness.pageState.deleteDialog)
         assertEquals(4, recordStore.getOf(account.id).size)
     }
 
     @Test
     fun confirmOfTheDeleteDialogDeletesTheRecordReloadsAndShowsTheSuccessMessage() {
         val account = frameAccount()
-        val page = deleting(account, "生日禮")
+        val harness = deleting(account, "生日禮")
 
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
 
-        assertNull(page.page.deleteDialog)
-        assertEquals("434 點", pointsPageParts(page.page).balanceText)
-        assertEquals(3, page.page.rows.size)
-        assertEquals(listOf("刪除成功，點數紀錄已被刪除。" to false), page.shown)
+        assertNull(harness.pageState.deleteDialog)
+        assertEquals("434 點", pointsPageParts(harness.pageState).balanceText)
+        assertEquals(3, harness.pageState.rows.size)
+        assertEquals(listOf("刪除成功，點數紀錄已被刪除。" to false), harness.shown)
     }
 
     @Test
@@ -898,74 +898,74 @@ class PointsAccountScreenTest {
         val account = pointsAccount()
         seed(account, PointsRecordType.INCREASE, 100, CalendarDate(2026, 11, 1), "增加一百")
         seed(account, PointsRecordType.DECREASE, 60, CalendarDate(2026, 11, 2), "減少六十")
-        val page = deleting(account, "增加一百")
+        val harness = deleting(account, "增加一百")
 
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
 
-        val dialog = assertNotNull(page.page.deleteDialog)
+        val dialog = assertNotNull(harness.pageState.deleteDialog)
         assertFalse(dialog.saving)
-        assertEquals(listOf("刪除失敗，點數餘額不可低於 0。" to true), page.shown)
+        assertEquals(listOf("刪除失敗，點數餘額不可低於 0。" to true), harness.shown)
         assertEquals(2, recordStore.getOf(account.id).size)
     }
 
     @Test
     fun aFailedDeleteKeepsTheDialogOpenAndALaterTapDeletesAgain() {
         val account = frameAccount()
-        val page = deleting(account, "生日禮")
+        val harness = deleting(account, "生日禮")
         recordStore.failWrites = true
 
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
         recordStore.failWrites = false
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
 
-        assertEquals(listOf("刪除失敗，請重新操作。" to true, "刪除成功，點數紀錄已被刪除。" to false), page.shown)
-        assertNull(page.page.deleteDialog)
+        assertEquals(listOf("刪除失敗，請重新操作。" to true, "刪除成功，點數紀錄已被刪除。" to false), harness.shown)
+        assertNull(harness.pageState.deleteDialog)
     }
 
     @Test
     fun aDeleteOnAnAccountThatWasArchivedMeanwhileClosesTheDialogAndShowsTheArchivedError() {
         val account = frameAccount()
-        val page = deleting(account, "生日禮")
+        val harness = deleting(account, "生日禮")
         accounts.archive(account.id)
 
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
 
-        assertNull(page.page.deleteDialog)
-        assertEquals(listOf("刪除失敗，此帳戶(信用卡點數)已封存。" to true), page.shown)
+        assertNull(harness.pageState.deleteDialog)
+        assertEquals(listOf("刪除失敗，此帳戶(信用卡點數)已封存。" to true), harness.shown)
     }
 
     @Test
     fun aDeleteOfARecordThatIsGoneClosesTheDialogAndShowsTheMissingError() {
         val account = frameAccount()
         val record = recordOf(account, "生日禮")
-        val page = deleting(account, "生日禮")
+        val harness = deleting(account, "生日禮")
         recordStore.delete(record.id)
 
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
 
-        assertNull(page.page.deleteDialog)
-        assertEquals(listOf("刪除失敗，此點數紀錄已不存在。" to true), page.shown)
+        assertNull(harness.pageState.deleteDialog)
+        assertEquals(listOf("刪除失敗，此點數紀錄已不存在。" to true), harness.shown)
     }
 
     @Test
     fun theTapOnConfirmDrawsTheMaskAndTheBusyButtonsBeforeTheWriteRunsAndASecondTapStartsNothing() {
         val account = frameAccount()
         val runner = GatedRunner()
-        val page = deleting(account, "生日禮", runner)
+        val harness = deleting(account, "生日禮", runner)
         runner.gate = CompletableDeferred()
 
         val callsBefore = runner.calls
-        page.actions.confirmDelete()
-        val whileDeleting = assertNotNull(page.page.deleteDialog)
-        page.actions.confirmDelete()
+        harness.actions.confirmDelete()
+        val whileDeleting = assertNotNull(harness.pageState.deleteDialog)
+        harness.actions.confirmDelete()
         val writesStarted = runner.calls - callsBefore
-        page.actions.cancelDelete()
+        harness.actions.cancelDelete()
         runner.gate!!.complete(Unit)
 
         assertEquals(1, writesStarted)
         assertTrue(whileDeleting.saving)
         assertEquals(DialogButtonLook.BUSY, whileDeleting.buttonLook)
-        assertEquals(listOf("刪除成功，點數紀錄已被刪除。" to false), page.shown)
+        assertEquals(listOf("刪除成功，點數紀錄已被刪除。" to false), harness.shown)
         assertEquals(3, recordStore.getOf(account.id).size)
     }
 
@@ -974,20 +974,20 @@ class PointsAccountScreenTest {
     @Test
     fun theDialogDrawsAgainAfterEachEditOfAFieldAndThePageDrawsTheNewRowsAfterASave() {
         val account = frameAccount()
-        val page = page(account)
+        val harness = harness(account)
         val drawn = mutableListOf<Triple<String?, String?, Int>>()
 
         withComposition(draw = {
-            val state = page.screen.page
+            val state = harness.screen.page
             drawn += Triple(state.recordDialog?.input?.pointsText, state.balanceText, state.rows.size)
         }) { nextFrame ->
-            page.actions.openAdd(PointsRecordType.INCREASE)
+            harness.actions.openAdd(PointsRecordType.INCREASE)
             nextFrame()
-            page.typePoints("5")
+            harness.typePoints("5")
             nextFrame()
-            page.typePoints("50")
+            harness.typePoints("50")
             nextFrame()
-            page.actions.saveRecord()
+            harness.actions.saveRecord()
             nextFrame()
 
             assertEquals(
@@ -1005,13 +1005,13 @@ class PointsAccountScreenTest {
 
     @Test
     fun aReloadThatLeavesTheStateEqualDrawsNothingNew() {
-        val page = page(frameAccount())
+        val harness = harness(frameAccount())
         var draws = 0
 
-        withComposition(draw = { page.screen.page; draws++ }) { nextFrame ->
+        withComposition(draw = { harness.screen.page; draws++ }) { nextFrame ->
             val before = draws
 
-            page.screen.showPage(page.screen.page.copy())
+            harness.screen.showPage(harness.screen.page.copy())
             nextFrame()
 
             assertEquals(before, draws)
