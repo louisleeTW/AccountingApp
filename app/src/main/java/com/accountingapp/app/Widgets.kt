@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ModalBottomSheet
@@ -1034,33 +1035,47 @@ fun OptionSheet(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
+    OptionSheetFrame(title, onDismiss) {
+        items(options, key = { it.first }) { (id, text) -> OptionSheetRow(text, id == selectedId) { onPick(id) } }
+    }
+}
+
+/**
+ * The bottom sheet of [OptionSheet] with [rows] as its list: the title under the handle, then the rows 8 apart. A sheet whose list holds more
+ * than option rows (the group titles of the reward account sheet of the card form) draws its rows here and calls [OptionSheetRow] for each option.
+ */
+@Composable
+fun OptionSheetFrame(title: String, onDismiss: () -> Unit, rows: LazyListScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
     TealFinanceBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
             Text(
                 title,
-                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = 8.dp),
+                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = TEAL_FINANCE_SHEET_OPTION_GAP),
                 style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
                 color = scheme.onSurface,
             )
-            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP)) {
-                items(options, key = { it.first }) { (id, text) ->
-                    val selected = id == selectedId
-                    Row(
-                        Modifier.fillMaxWidth().height(TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
-                        Arrangement.SpaceBetween,
-                        Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text,
-                            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
-                            color = if (selected) scheme.primary else scheme.onSurface,
-                        )
-                        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
-                    }
-                }
-            }
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP), content = rows)
         }
+    }
+}
+
+/** One option of a bottom sheet: 56 high (taller when the text wraps), the chosen one in the accent colour with a check mark. */
+@Composable
+fun OptionSheetRow(text: String, selected: Boolean, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = onPick),
+        Arrangement.SpaceBetween,
+        Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
+            color = if (selected) scheme.primary else scheme.onSurface,
+        )
+        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
     }
 }
 
@@ -1097,19 +1112,7 @@ fun FormOutlinedButton(
  */
 @Composable
 fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
-    val danger = MaterialTheme.colorScheme.error
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, danger, MaterialTheme.shapes.small)
-            .padding(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+    MessageBannerBox(text, PaddingValues(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp), minHeight = 48.dp) {
         if (actionLabel != null) {
             TextButton(
                 onClick = onAction,
@@ -1117,6 +1120,30 @@ fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Uni
                 contentPadding = PaddingValues(horizontal = TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING),
             ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
         }
+    }
+}
+
+/**
+ * The box of [MessageBanner]: the rounded surface with a 1dp danger outline and the message in danger text, [contentPadding] around its
+ * content, and [action] after the message. A form whose frame draws its own paddings or its own retry control (the card form, frame 202:277)
+ * calls this with those values.
+ */
+@Composable
+fun MessageBannerBox(text: String, contentPadding: PaddingValues, minHeight: Dp = Dp.Unspecified, action: @Composable RowScope.() -> Unit) {
+    val danger = MaterialTheme.colorScheme.error
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, danger, MaterialTheme.shapes.small)
+            .padding(contentPadding),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+        action()
     }
 }
 

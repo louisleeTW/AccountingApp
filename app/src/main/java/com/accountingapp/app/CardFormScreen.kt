@@ -1,23 +1,17 @@
 package com.accountingapp.app
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -32,9 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,16 +40,10 @@ import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PICK_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_RETRY_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_SHEET_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_HEIGHT
-import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceFieldIconColor
-import com.accountingapp.app.theme.tealFinanceOverlayTitleStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.app.theme.tealFinanceSheetGroupTitleStyle
-import com.accountingapp.app.theme.tealFinanceSheetOptionTextStyle
 import com.accountingapp.presentation.CardField
 import com.accountingapp.presentation.CardFormModel
 import com.accountingapp.presentation.CardFormTarget
@@ -528,71 +514,40 @@ private fun CardPickField(
 }
 
 /**
- * The reward account sheet (frame 200:263): the title, then each group with its title above its accounts. A row is 56 high; the chosen
- * account is in the accent colour with a check mark, as in [OptionSheet].
+ * The reward account sheet (frame 200:263): the title, then each group with its title above its accounts. The sheet and its option rows
+ * are those of [OptionSheet]; only the group title row is its own.
  */
 @Composable
 private fun GroupedOptionSheet(title: String, rows: List<CardSheetRow>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    TealFinanceBottomSheet(onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = TEAL_FINANCE_CARD_FORM_SHEET_PADDING)) {
-            Text(
-                title,
-                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = TEAL_FINANCE_SHEET_OPTION_GAP),
-                style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
-                color = scheme.onSurface,
-            )
-            LazyColumn(Modifier.fillMaxWidth().padding(bottom = TEAL_FINANCE_CARD_FORM_SHEET_PADDING), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP)) {
-                items(rows, key = { row -> if (row is CardSheetRow.Option) row.id else (row as CardSheetRow.GroupTitle).text }) { row ->
-                    when (row) {
-                        is CardSheetRow.GroupTitle -> Text(
-                            row.text,
-                            style = tealFinanceSheetGroupTitleStyle(MaterialTheme.typography),
-                            color = tealFinanceSecondaryTextColor(scheme),
-                        )
-                        is CardSheetRow.Option -> Row(
-                            Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = row.selected, role = Role.RadioButton, onClick = { onPick(row.id) }),
-                            Arrangement.SpaceBetween,
-                            Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                row.label,
-                                Modifier.weight(1f),
-                                style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, row.selected),
-                                color = if (row.selected) scheme.primary else scheme.onSurface,
-                            )
-                            if (row.selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
-                        }
-                    }
-                }
+    OptionSheetFrame(title, onDismiss) {
+        items(rows, key = { row -> if (row is CardSheetRow.Option) row.id else (row as CardSheetRow.GroupTitle).text }) { row ->
+            when (row) {
+                is CardSheetRow.GroupTitle -> Text(
+                    row.text,
+                    style = tealFinanceSheetGroupTitleStyle(MaterialTheme.typography),
+                    color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                )
+                is CardSheetRow.Option -> OptionSheetRow(row.label, row.selected) { onPick(row.id) }
             }
         }
     }
 }
 
 /**
- * The error box above the form after a failed read of the options (frame 202:277): the surface colour with a 1dp danger outline, the
- * message in danger text, and 重試 in the accent colour at the end.
+ * The error box above the form after a failed read of the options (frame 202:277): the box of [MessageBanner] with the paddings of node
+ * 202:283, and 重試 in the accent colour at the end as a text with 12 at each side (node 202:285, no button of 40).
  */
 @Composable
 private fun CardOptionsError(text: String, retryLabel: String, onRetry: () -> Unit) {
-    val danger = MaterialTheme.colorScheme.error
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(BorderStroke(1.dp, danger), MaterialTheme.shapes.small)
-            .padding(
-                start = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START,
-                end = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END,
-                top = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
-                bottom = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
-            ),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
+    MessageBannerBox(
+        text,
+        PaddingValues(
+            start = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START,
+            end = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END,
+            top = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+            bottom = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+        ),
     ) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
         Text(
             retryLabel,
             Modifier.clickable(role = Role.Button, onClick = onRetry).padding(horizontal = TEAL_FINANCE_CARD_FORM_RETRY_PADDING),

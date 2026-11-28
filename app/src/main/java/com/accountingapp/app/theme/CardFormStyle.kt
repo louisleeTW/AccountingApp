@@ -25,9 +25,6 @@ val TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL: Dp = 8.dp
 /** The text 重試 in the error box has 12 at each side (node 202:285). */
 val TEAL_FINANCE_CARD_FORM_RETRY_PADDING: Dp = 12.dp
 
-/** The side space of the sheet rows and of the group titles of the reward account sheet (node 200:315: 24 at each side). */
-val TEAL_FINANCE_CARD_FORM_SHEET_PADDING: Dp = 24.dp
-
 /** The title of a group in the reward account sheet: 14 Medium (node 200:319). */
 fun tealFinanceSheetGroupTitleStyle(typography: Typography): TextStyle = typography.labelLarge
 
