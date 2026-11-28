@@ -21,6 +21,7 @@ const val SNACKBAR_SIDE_MARGIN_DP = 16
  * - a tab page: 16 above the bottom navigation bar (frames 24:386 and the others; the 預算 frames give 15, the app takes 16);
  * - the record form: 96 above the screen bottom, above the button row (52:274);
  * - the points account page: 96 above the screen bottom, above the button row 增加 and 減少 (frames 214:591, 215:641, 215:1712);
+ * - the card page: 16 above the screen bottom (frames 199:125, 199:186 and the others: the card page has no bottom bar and no button row at the bottom);
  * - the recurring rule form: 72 above the screen bottom, above the button row (40:1722; frames 49:1908 and 49:1976 give 16,
  *   which would cover the buttons);
  * - the recurring rule list: 16 above the screen bottom (40:40 and the others);
@@ -29,7 +30,7 @@ const val SNACKBAR_SIDE_MARGIN_DP = 16
 fun snackbarPlacement(page: PageKind): SnackbarPlacement = when (page) {
     PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget ->
         SnackbarPlacement(SnackbarStyle.STANDARD, bottomOffsetDp = 16)
-    PageKind.AccountForm -> SnackbarPlacement(SnackbarStyle.STANDARD, bottomOffsetDp = 16)
+    PageKind.AccountForm, PageKind.CardPage -> SnackbarPlacement(SnackbarStyle.STANDARD, bottomOffsetDp = 16)
     PageKind.RecordForm, PageKind.PointsAccount -> SnackbarPlacement(SnackbarStyle.STANDARD, bottomOffsetDp = 96)
     PageKind.RecurringList -> SnackbarPlacement(SnackbarStyle.RECURRING, bottomOffsetDp = 16)
     PageKind.RecurringForm -> SnackbarPlacement(SnackbarStyle.RECURRING, bottomOffsetDp = 72)

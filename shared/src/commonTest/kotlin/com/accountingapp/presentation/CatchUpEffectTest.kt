@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class CatchUpEffectTest {
     private val listAndOverviewPages = listOf(
         PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget, PageKind.RecurringList,
-        PageKind.PointsAccount,
+        PageKind.PointsAccount, PageKind.CardPage,
     )
     private val formPages = listOf(PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm)
 
@@ -23,7 +23,7 @@ class CatchUpEffectTest {
 
     @Test
     fun everyPageOfTheAppHasAKind() {
-        assertEquals(10, PageKind.entries.size)
+        assertEquals(11, PageKind.entries.size)
         assertEquals(listAndOverviewPages.toSet() + formPages.toSet(), PageKind.entries.toSet())
     }
 

@@ -1692,9 +1692,11 @@ fun PageTopBar(
     endContent: (@Composable () -> Unit)? = null,
     /** True cuts a title that is too long for the bar with an ellipsis (the name of a points account, 帳戶管理-點數帳戶 標題). */
     ellipsizeTitle: Boolean = false,
+    /** The space after the last part of the bar: 16 on every page, 8 on the card page whose icon buttons have their own 8 (frame 198:30). */
+    endPadding: Dp = 16.dp,
 ) {
     FlowRow(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(start = 16.dp, end = endPadding),
         horizontalArrangement = if (endContent != null) Arrangement.SpaceBetween else Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(PAGE_TOP_BAR_LINE_GAP, Alignment.CenterVertically),
         itemVerticalAlignment = Alignment.CenterVertically,

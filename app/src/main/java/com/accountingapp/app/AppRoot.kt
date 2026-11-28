@@ -29,6 +29,7 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SIDE_MARGIN
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.presentation.CardPageNavigation
 import com.accountingapp.presentation.CatchUpReloadHold
 import com.accountingapp.presentation.FormLink
 import com.accountingapp.presentation.PageKind
@@ -83,6 +84,8 @@ private sealed class Page {
     data class RecurringForm(val editId: String?) : Page()
     /** The points account page, opened from a points row of the account list; it has no bottom bar (frames 214:103 and the others). */
     data class PointsAccount(val accountId: String) : Page()
+    /** The card page, opened from a card row of the account list; it has no bottom bar (frames 198:29 and the others). */
+    data class CardPage(val cardId: String) : Page()
 }
 
 /** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
@@ -101,6 +104,7 @@ private fun Page.kind(): PageKind = when (this) {
     Page.StoreList -> PageKind.Home
     is Page.RecurringForm -> PageKind.RecurringForm
     is Page.PointsAccount -> PageKind.PointsAccount
+    is Page.CardPage -> PageKind.CardPage
 }
 
 /**
@@ -111,6 +115,8 @@ private fun Page.kind(): PageKind = when (this) {
 fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
+    // The card page that the record form was opened from (a tap on a card expense or a card refund): the end of the form returns to it.
+    var recordReturnCard by remember { mutableStateOf<String?>(null) }
     val monthReturn = remember { MonthReturnSignal() }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
@@ -156,15 +162,30 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun openLink(link: FormLink) {
         when (link) {
             // The account form returns to the account list after a save or a cancel.
-            FormLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
-            is FormLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
+            FormLink.ToAddAccount -> { recordReturnCard = null; returnTab = Tab.Accounts; page = Page.AccountForm(null) }
+            is FormLink.ToAddCategory -> { recordReturnCard = null; pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
         }
     }
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
-        monthReturn.onBackFromRecord(returnTab)
-        page = Page.Main(returnTab)
+        val card = recordReturnCard
+        recordReturnCard = null
+        if (card != null) {
+            // The edit of a card record ends: the card page shows again and reads its rows again.
+            monthReturn.onBackFromRecord(Tab.Accounts)
+            page = Page.CardPage(card)
+        } else {
+            monthReturn.onBackFromRecord(returnTab)
+            page = Page.Main(returnTab)
+        }
+    }
+    // A tap on a record of the card page: the existing edit of a record opens (the payment, the edit and the new payment pages are not built yet).
+    fun openFromCardPage(cardId: String, navigation: CardPageNavigation) {
+        when (navigation) {
+            is CardPageNavigation.Record -> { recordReturnCard = cardId; page = Page.RecordForm(navigation.recordId) }
+            is CardPageNavigation.Payment, CardPageNavigation.NewPayment, CardPageNavigation.EditCard -> Unit
+        }
     }
 
     val current = page
@@ -173,6 +194,8 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     if (current is Page.StoreList) BackHandler { page = Page.Main(Tab.Home); reload++ }
     // The system back key of the points account page returns to the account list, as `arrow_back` does.
     if (current is Page.PointsAccount) BackHandler { back(null, false) }
+    // The system back key of the card page returns to the account list, as `arrow_back` does.
+    if (current is Page.CardPage) BackHandler { back(null, false) }
 
     CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
         // A form page moves above the keyboard (`takesKeyboardInset` of `:shared`). `imePadding` sits outside the Scaffold, so the
@@ -222,6 +245,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
                                 onDialogChange = ::dialogChanged,
                                 onOpenPoints = { returnTab = Tab.Accounts; page = Page.PointsAccount(it) },
+                                onOpenCard = { returnTab = Tab.Accounts; page = Page.CardPage(it) },
                             )
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
@@ -238,6 +262,13 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             onBack = { back(null, false) },
                             // The account is gone or is not a points account: the list shows the message of the page.
                             onLeave = { text -> back(text, true) },
+                        )
+                        is Page.CardPage -> CardPageScreen(
+                            app, current.cardId, reload, ::say, ::dialogChanged,
+                            onBack = { back(null, false) },
+                            // The card cannot be read: the account list shows the message of the page.
+                            onLeave = { text -> back(text, true) },
+                            onNavigate = { openFromCardPage(current.cardId, it) },
                         )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
                         is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)

@@ -8,5 +8,5 @@ package com.accountingapp.presentation
  */
 fun PageKind.takesKeyboardInset(): Boolean = when (this) {
     PageKind.AccountForm, PageKind.RecordForm, PageKind.RecurringForm -> true
-    PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget, PageKind.RecurringList, PageKind.PointsAccount -> false
+    PageKind.Home, PageKind.AccountList, PageKind.CategoryList, PageKind.MonthList, PageKind.Budget, PageKind.RecurringList, PageKind.PointsAccount, PageKind.CardPage -> false
 }

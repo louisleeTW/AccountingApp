@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.runtime.key
 import com.accountingapp.presentation.AccountFormItem
 import com.accountingapp.presentation.AccountFormPlaceholders
@@ -73,7 +74,10 @@ import com.accountingapp.presentation.accountListTable
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.presentation.AccountEditLoad
 import com.accountingapp.presentation.AccountFormModel
+import com.accountingapp.presentation.AccountCardRows
 import com.accountingapp.presentation.AccountListModel
+import com.accountingapp.data.AccountingServices
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_ROW_GROUP_GAP
 import com.accountingapp.presentation.AccountListState
 import com.accountingapp.presentation.AccountRow
 import com.accountingapp.presentation.AccountSaveOutcome
@@ -120,6 +124,7 @@ fun AccountListScreen(
     onEdit: (String) -> Unit,
     onDialogChange: (Boolean) -> Unit = {},
     onOpenPoints: (String) -> Unit = {},
+    onOpenCard: (String) -> Unit = {},
 ) {
     var showArchived by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf<AccountListState?>(null) }
@@ -134,7 +139,7 @@ fun AccountListScreen(
     LaunchedEffect(showArchived, key, reloadKey) {
         loading = true
         try {
-            state = app.db { AccountListModel(it.accounts, it.balances).load(showArchived) }
+            state = app.db { accountListModel(it).load(showArchived) }
             loadFailed = false
         } catch (e: Exception) {
             rethrowCancellation(e)
@@ -211,24 +216,45 @@ fun AccountListScreen(
                                 is AccountListEntry.PointsTitle -> PointsGroupTitle(entry.text)
                                 is AccountListEntry.Card -> {
                                     val row = entry.row
-                                    AccountCard(
-                                        row,
-                                        onEdit = {
-                                            scope.launch {
-                                                val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
-                                                when (check) {
-                                                    is ActionOutcome.Success -> onEdit(row.id)
-                                                    is ActionOutcome.Failure -> {
-                                                        onMessage(check.message, true)
-                                                        key++
+                                    // The cards bound to the account stand under its card, 8 apart (frame 218:299).
+                                    Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_GROUP_GAP)) {
+                                        AccountCard(
+                                            row,
+                                            onEdit = {
+                                                scope.launch {
+                                                    val check = app.db { AccountListModel(it.accounts, it.balances).checkEditable(row.id) }
+                                                    when (check) {
+                                                        is ActionOutcome.Success -> onEdit(row.id)
+                                                        is ActionOutcome.Failure -> {
+                                                            onMessage(check.message, true)
+                                                            key++
+                                                        }
                                                     }
                                                 }
-                                            }
-                                        },
-                                        onOpen = { onOpenPoints(row.id) },
-                                        onArchive = { archiving = row },
-                                        onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
-                                    )
+                                            },
+                                            onOpen = { onOpenPoints(row.id) },
+                                            onArchive = {
+                                                scope.launch {
+                                                    // Frame 218:281: an account that an active card uses, or that is archived already, opens no dialog; the list shows the message and reads again.
+                                                    val tap = try {
+                                                        accountArchiveTap(app.db { accountListModel(it).checkArchivable(row.id) })
+                                                    } catch (e: Exception) {
+                                                        rethrowCancellation(e)
+                                                        AccountArchiveTap.Stay(QUERY_FAILED_MESSAGE)
+                                                    }
+                                                    when (tap) {
+                                                        AccountArchiveTap.OpenDialog -> archiving = row
+                                                        is AccountArchiveTap.Stay -> {
+                                                            onMessage(tap.message, true)
+                                                            key++
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onUnarchive = { run({ it.unarchive(row.id) }, false, "還原失敗，請重新操作。") },
+                                        )
+                                        row.cards.forEach { card -> CardSubRow(card) { onOpenCard(card.id) } }
+                                    }
                                 }
                             }
                         }
@@ -252,6 +278,10 @@ fun AccountListScreen(
     }
 }
 
+/** The account list model with the card rows under each account: 信用卡列 shows the cards of an account, and an archived card only while 顯示已封存 is on. */
+internal fun accountListModel(s: AccountingServices): AccountListModel =
+    AccountListModel(s.accounts, s.balances, AccountCardRows(s.cards, s.cardUnpaid))
+
 /** The padding inside a card of an account or of a points record (frames 212:114, 214:174): the same four values. */
 internal fun Modifier.accountCardPadding(): Modifier = padding(
     start = TEAL_FINANCE_ACCOUNT_CARD_PADDING_START,
@@ -260,13 +290,13 @@ internal fun Modifier.accountCardPadding(): Modifier = padding(
     bottom = TEAL_FINANCE_ACCOUNT_CARD_PADDING_VERTICAL,
 )
 
-/** The card shape of the frames: surface, 1dp border, radius 16. */
+/** The card shape of the frames: surface, 1dp border, radius 16 (12 for a card row under an account: [shape]). */
 @Composable
-internal fun Modifier.cardModifier(): Modifier = this
+internal fun Modifier.cardModifier(shape: Shape = MaterialTheme.shapes.medium): Modifier = this
     .fillMaxWidth()
-    .clip(MaterialTheme.shapes.medium)
+    .clip(shape)
     .background(MaterialTheme.colorScheme.surface)
-    .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.medium)
+    .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), shape)
 
 @Composable
 internal fun EmptyCard(message: String) {
@@ -274,6 +304,20 @@ internal fun EmptyCard(message: String) {
     Box(Modifier.cardModifier().heightIn(min = 96.dp).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(message, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
     }
+}
+
+/** What the tap on the archive icon of an account does (帳戶管理-帳戶列表.md 情境 點擊 `archive` icon). */
+internal sealed class AccountArchiveTap {
+    /** The account can be archived: the archive dialog opens. */
+    data object OpenDialog : AccountArchiveTap()
+
+    /** The list stays and reads again, and shows [message] as an error. */
+    data class Stay(val message: String) : AccountArchiveTap()
+}
+
+internal fun accountArchiveTap(check: ActionOutcome): AccountArchiveTap = when (check) {
+    is ActionOutcome.Success -> AccountArchiveTap.OpenDialog
+    is ActionOutcome.Failure -> AccountArchiveTap.Stay(check.message)
 }
 
 /** What an account card draws, decided by its row alone. */
