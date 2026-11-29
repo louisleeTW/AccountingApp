@@ -2,6 +2,8 @@ package com.accountingapp.domain.monthly
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.ListPayments
+import com.accountingapp.domain.ListTransactions
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.balance.BalanceService
@@ -144,7 +146,7 @@ class MonthlyChartsService(
     fun load(month: YearMonth): MonthlyChartData {
         val records = transactions.getAll()
         val paid = payments.getAll()
-        val monthly = MonthlyService(RecordList(records), categories, accounts, InMemoryStoreRepository())
+        val monthly = MonthlyService(ListTransactions(records), categories, accounts, InMemoryStoreRepository())
         val months = windowEndingWith(month)
         val totals = months.associateWith { Totals(monthly.categoryTotals(it, CategoryType.EXPENSE), monthly.categoryTotals(it, CategoryType.INCOME)) }
         val selected = totals.getValue(month)
@@ -176,8 +178,8 @@ class MonthlyChartsService(
 
     private fun netAssetsAtTheEndOf(month: YearMonth, records: List<Transaction>, paid: List<CardPayment>): NetAssetPoint {
         val lastDay = CalendarDate(month.year, month.month, month.lengthInDays())
-        val upTo = RecordList(records.filter { it.date <= lastDay })
-        val paidUpTo = PaymentList(paid.filter { it.date <= lastDay })
+        val upTo = ListTransactions(records.filter { it.date <= lastDay })
+        val paidUpTo = ListPayments(paid.filter { it.date <= lastDay })
         val totalAssets = BalanceService(accounts, upTo, pointsRecords, paidUpTo).totalAssets()
         val cardUnpaid = TwdSum.of(CardUnpaidService(cards, upTo, paidUpTo).all(lastDay).filter { !it.card.archived }.map { it.unpaid })
         return NetAssetPoint(month, totalAssets, cardUnpaid, minus(totalAssets, cardUnpaid))
@@ -192,22 +194,4 @@ class MonthlyChartsService(
     private companion object {
         const val WINDOW = 12
     }
-}
-
-/** The records of a list, read only: the figures of a month are calculated from the records read once. */
-private class RecordList(private val records: List<Transaction>) : TransactionRepository {
-    override fun get(id: String): Transaction? = records.firstOrNull { it.id == id }
-    override fun getAll(): List<Transaction> = records
-    override fun getAllWithItems(): List<Transaction> = records
-    override fun save(transaction: Transaction) = throw UnsupportedOperationException("read only")
-    override fun delete(id: String) = throw UnsupportedOperationException("read only")
-}
-
-/** The payments of a list, read only. */
-private class PaymentList(private val payments: List<CardPayment>) : CardPaymentRepository {
-    override fun get(id: String): CardPayment? = payments.firstOrNull { it.id == id }
-    override fun getAll(): List<CardPayment> = payments
-    override fun getOf(cardId: String): List<CardPayment> = payments.filter { it.cardId == cardId }
-    override fun save(payment: CardPayment) = throw UnsupportedOperationException("read only")
-    override fun delete(id: String) = throw UnsupportedOperationException("read only")
 }

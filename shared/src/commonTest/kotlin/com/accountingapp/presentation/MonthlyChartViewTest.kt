@@ -576,6 +576,353 @@ class MonthlyChartViewTest {
         assertNull(page.state.content)
     }
 
+    // ---- the page model as a state machine (round 1 of layer 2) ----
+    //
+    // State: visit, newestTicket, lastGood (month and charts of the last good load of this visit), type, and the page state (month,
+    // content, message). The transitions, each with its own tests below:
+    //   T1 open(m)            visit + 1, newestTicket 0, lastGood none; the page state is stored: month m, no content, type 支出, no message.
+    //   T2 selectType(t)      only the type changes.
+    //   T3 end, newest, good  lastGood = the loaded month; month, content taken; message null (also after a first failure).
+    //   T4 end, newest, fail  message with the next serial; with lastGood: its month and charts; without: the asked month, no charts.
+    //   T5 end, old ticket    nothing changes, no message.
+    //   T6 end, old visit     nothing changes, no message (also when its ticket is the newest ticket of the new visit).
+    //   T7 failure, then load T3 or T4 again, in the same month, in another month, and after a switch of the view.
+    //   T8 new switch         tickets restart at a number below the old newest ticket; after T1 the first load applies.
+
+    @Test
+    fun t1OpenStoresTheFreshStateWithTheGivenMonthAndTheExpenseType() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        page.selectType(ChartType.INCOME)
+
+        val returned = page.open(november)
+
+        val fresh = MonthlyChartsPageState(november, content = null, type = ChartType.EXPENSE, message = null)
+        assertEquals(fresh, returned)
+        assertEquals(fresh, page.state)
+    }
+
+    @Test
+    fun t1OpenClearsTheMessageOfTheEarlierVisit() {
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 1)
+        assertEquals(failed, page.state.message)
+
+        val returned = page.open(october)
+
+        assertNull(returned.message)
+        assertNull(page.state.message)
+    }
+
+    @Test
+    fun t1OpenWhileTheEarlierVisitHeldChartsAndAMessageClearsBothAndTheNextFailureKeepsTheSerial() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        records.fail = true
+        page.load(november, ticket = 2)
+        assertEquals(1L, page.state.message?.serial)
+
+        page.open(october)
+        val failure = page.load(october, ticket = 3)
+
+        assertNull(failure.content)
+        assertEquals(2L, failure.message?.serial)
+    }
+
+    @Test
+    fun t2SelectTypeChangesOnlyTheType() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        val failedFirst = page.load(november, ticket = 1)
+
+        val state = page.selectType(ChartType.INCOME)
+
+        assertEquals(failedFirst.copy(type = ChartType.INCOME), state)
+        assertEquals(state, page.state)
+    }
+
+    @Test
+    fun t3AGoodLoadAfterAFirstFailureShowsTheChartsOfThatMonthAndClearsTheMessage() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 1)
+        records.fail = false
+
+        val state = page.load(october, ticket = 2)
+
+        assertEquals(october, state.month)
+        assertEquals(viewModel().load(october), state.content)
+        assertNull(state.message)
+        assertEquals(state, page.state)
+    }
+
+    @Test
+    fun t3AGoodLoadOfAnotherMonthAfterAFirstFailureShowsThatMonthAndClearsTheMessage() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 1)
+        records.fail = false
+
+        val state = page.load(november, ticket = 2)
+
+        assertEquals(november, state.month)
+        assertEquals(viewModel().load(november), state.content)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun t3AGoodLoadAfterTwoFirstFailuresStillShowsTheChartsAndClearsTheMessage() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 1)
+        page.load(november, ticket = 2)
+        records.fail = false
+
+        val state = page.load(october, ticket = 3)
+
+        assertEquals(viewModel().load(october), state.content)
+        assertNull(state.message)
+    }
+
+    @Test
+    fun t3AGoodLoadAfterAFirstFailureStoresTheLastGoodChartsSoALaterFailureKeepsThem() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 1)
+        records.fail = false
+        val good = page.load(october, ticket = 2)
+        records.fail = true
+
+        val state = page.load(november, ticket = 3)
+
+        assertEquals(good.content, state.content)
+        assertEquals(october, state.month)
+        assertEquals(2L, state.message?.serial)
+    }
+
+    @Test
+    fun t4AFailureAfterTwoGoodMonthsGoesBackToTheSecondGoodMonthAndKeepsItsCharts() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        val second = page.load(november, ticket = 2)
+        records.fail = true
+
+        val state = page.load(YearMonth(2026, 12), ticket = 3)
+
+        assertEquals(november, state.month)
+        assertEquals("2026/11", state.monthText)
+        assertEquals(second.content, state.content)
+        assertEquals(failed, state.message)
+    }
+
+    @Test
+    fun t4AFailureAfterTwoGoodMonthsReturnsTheSwitcherToTheSecondGoodMonth() {
+        fx.addExampleTwo()
+        val switch = switch()
+        switch.settle(MonthlyView.LIST, october, switch.state.loads.getValue(MonthlyView.LIST))
+        val page = page()
+        switch.select(MonthlyView.CHARTS)
+        switch.runChartLoad(page)
+        switch.nextMonth()
+        switch.runChartLoad(page)
+        switch.nextMonth()
+        records.fail = true
+
+        val result = switch.runChartLoad(page)
+
+        assertEquals(november, result.month)
+        assertEquals(november, switch.state.month)
+        assertFalse(switch.state.isLoading)
+    }
+
+    @Test
+    fun t4AFailureWithoutAGoodLoadInThisVisitIgnoresTheGoodLoadOfTheEarlierVisit() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        page.open(november)
+        records.fail = true
+
+        val state = page.load(YearMonth(2026, 12), ticket = 2)
+
+        assertNull(state.content)
+        assertEquals(YearMonth(2026, 12), state.month)
+    }
+
+    @Test
+    fun t5AnOldTicketThatEndsWithAGoodReadChangesNothingAndLeavesTheMessage() {
+        fx.addExampleTwo()
+        val page = page()
+        records.fail = true
+        page.load(october, ticket = 5)
+        records.fail = false
+        val before = page.state
+
+        val old = page.load(november, ticket = 4)
+
+        assertEquals(before, old)
+        assertEquals(before, page.state)
+        assertEquals(failed, page.state.message)
+    }
+
+    @Test
+    fun t5AnOldTicketThatEndsWithAFailureChangesNothingAndGivesNoMessage() {
+        fx.addExampleTwo()
+        val page = page()
+        val good = page.load(october, ticket = 5)
+        records.fail = true
+
+        val old = page.load(november, ticket = 4)
+
+        assertEquals(good, old)
+        assertEquals(good, page.state)
+        assertNull(page.state.message)
+    }
+
+    @Test
+    fun t5AnOldTicketDoesNotLowerTheNewestTicketSoAnEvenOlderLoadIsStillDropped() {
+        fx.addExampleTwo()
+        val page = page()
+        val newest = page.load(november, ticket = 5)
+        page.load(october, ticket = 4)
+
+        val older = page.load(october, ticket = 3)
+
+        assertEquals(newest, older)
+        assertEquals(november, page.state.month)
+    }
+
+    @Test
+    fun t6ALoadOfTheEarlierVisitWithTheTicketOfTheNewVisitAppliesNothing() {
+        fx.addExampleTwo()
+        val page = page()
+        // The load of the earlier visit (ticket 2, 2026/10) still reads when the page is entered again; the new visit loads 2026/11 with
+        // the same ticket 2 and ends first. The late end of the earlier load must not replace it.
+        records.onRead = {
+            page.open(november)
+            page.load(november, ticket = 2)
+        }
+
+        val late = page.load(october, ticket = 2)
+
+        assertEquals(november, late.month)
+        assertEquals(viewModel().load(november), late.content)
+        assertEquals(late, page.state)
+    }
+
+    @Test
+    fun t6AFailureOfTheEarlierVisitThatEndsAfterTheNextVisitStartedGivesNoMessage() {
+        val page = page()
+        records.onRead = {
+            page.open(november)
+            records.fail = true
+        }
+
+        val late = page.load(october, ticket = 1)
+
+        assertNull(late.message)
+        assertEquals(november, late.month)
+        assertEquals(page.state, late)
+    }
+
+    @Test
+    fun t7AfterAFirstFailureTheSwitchToTheListAndBackToTheChartsLoadsAndShowsTheCharts() {
+        fx.addExampleTwo()
+        val switch = switch()
+        switch.settle(MonthlyView.LIST, october, switch.state.loads.getValue(MonthlyView.LIST))
+        val page = page()
+        switch.select(MonthlyView.CHARTS)
+        records.fail = true
+        switch.runChartLoad(page)
+        assertNull(page.state.content)
+        switch.select(MonthlyView.LIST)
+        switch.settle(MonthlyView.LIST, october, switch.state.loads.getValue(MonthlyView.LIST))
+        switch.select(MonthlyView.CHARTS)
+        records.fail = false
+
+        val result = switch.runChartLoad(page)
+
+        assertEquals(viewModel().load(october), result.content)
+        assertEquals(october, result.month)
+        assertNull(result.message)
+        assertEquals(october, switch.state.month)
+        assertFalse(switch.state.isLoading)
+        assertTrue(chartsBody(page.state, switch.state.isLoading) is ChartsBody.Charts)
+    }
+
+    @Test
+    fun t7AfterAFirstFailureAMonthSwitchOfTheChartsLoadsAndShowsTheChartsOfThatMonth() {
+        fx.addExampleTwo()
+        val switch = switch()
+        switch.settle(MonthlyView.LIST, october, switch.state.loads.getValue(MonthlyView.LIST))
+        val page = page()
+        switch.select(MonthlyView.CHARTS)
+        records.fail = true
+        switch.runChartLoad(page)
+        switch.nextMonth()
+        records.fail = false
+
+        val result = switch.runChartLoad(page)
+
+        assertEquals(november, result.month)
+        assertEquals(viewModel().load(november), result.content)
+        assertNull(result.message)
+        assertEquals(november, switch.state.month)
+    }
+
+    @Test
+    fun t8ANewSwitchAfterOpenGivesTicketsBelowTheOldNewestTicketAndItsFirstLoadStillShowsTheCharts() {
+        fx.addExampleTwo()
+        val page = page()
+        val first = switch()
+        first.select(MonthlyView.CHARTS)
+        first.previousMonth()
+        first.nextMonth()
+        assertEquals(4, first.chartsTicket())
+        first.runChartLoad(page)
+
+        page.open(october)
+        val second = switch()
+        second.select(MonthlyView.CHARTS)
+        assertEquals(2, second.chartsTicket())
+        val result = second.runChartLoad(page)
+
+        assertEquals(october, result.month)
+        assertEquals(viewModel().load(october), result.content)
+        assertNull(result.message)
+        assertFalse(second.state.isLoading)
+        assertTrue(chartsBody(page.state, second.state.isLoading) is ChartsBody.Charts)
+    }
+
+    @Test
+    fun t8ANewSwitchAfterOpenShowsTheMessageOfItsFirstFailure() {
+        val page = page()
+        val first = switch()
+        first.select(MonthlyView.CHARTS)
+        first.nextMonth()
+        first.nextMonth()
+        records.fail = true
+        first.runChartLoad(page)
+        assertEquals(1L, page.state.message?.serial)
+        page.open(october)
+        val second = switch()
+        second.select(MonthlyView.CHARTS)
+
+        val result = second.runChartLoad(page)
+
+        assertEquals(2L, result.message?.serial)
+        assertEquals(ChartsBody.Unavailable, chartsBody(page.state, second.state.isLoading))
+    }
+
     // ---- what the area of the charts shows ----
 
     @Test
@@ -620,6 +967,35 @@ class MonthlyChartViewTest {
 
         assertTrue(body is ChartsBody.Charts)
         assertEquals(state.content, (body as ChartsBody.Charts).state)
+    }
+
+    @Test
+    fun theAreaHoldsTheTypeAndTheRingThatWereSelected() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        val state = page.selectType(ChartType.INCOME)
+
+        val body = chartsBody(state, loading = false)
+
+        assertTrue(body is ChartsBody.Charts)
+        assertEquals(ChartType.INCOME, (body as ChartsBody.Charts).type)
+        assertEquals(listOf("薪資", "其他", "信用卡回饋"), body.ring.blocks.map { it.name })
+        assertEquals(state.ring, body.ring)
+    }
+
+    @Test
+    fun theAreaHoldsTheExpenseRingAgainAfterTheSwitchBack() {
+        fx.addExampleTwo()
+        val page = page()
+        page.load(october, ticket = 1)
+        page.selectType(ChartType.INCOME)
+        val state = page.selectType(ChartType.EXPENSE)
+
+        val body = chartsBody(state, loading = false) as ChartsBody.Charts
+
+        assertEquals(ChartType.EXPENSE, body.type)
+        assertEquals("購物", body.ring.blocks.first().name)
     }
 
     @Test

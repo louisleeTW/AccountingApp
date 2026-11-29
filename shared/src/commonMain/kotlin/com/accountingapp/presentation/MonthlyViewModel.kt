@@ -569,6 +569,14 @@ fun chartsBody(state: MonthlyChartsPageState, loading: Boolean): ChartsBody = wh
  * The screen calls [load] on the IO thread with the ticket of the load that [MonthlyViewSwitchState.loads] gave for the view 圖表, and then
  * [MonthlyViewSwitch.settle] with the month of the returned state. A load whose ticket is not the newest that started, or that started
  * before the last [open], applies nothing and gives no message: the newer load decides.
+ *
+ * State: visit, newestTicket, lastGood (month and charts of the last good load of this visit), and the page state. Transitions:
+ *  - open(m): visit + 1, newestTicket 0, lastGood none; page state = month m, no charts, type 支出, no message.
+ *  - selectType(t): only the type changes.
+ *  - end of the newest load of this visit, good: lastGood = the loaded month; month and charts taken; message null.
+ *  - end of the newest load of this visit, failed: message with the next serial; with lastGood, its month and charts; else the asked
+ *    month and no charts.
+ *  - end of a load with an older ticket, or of an earlier visit: nothing changes and no message, whatever the result.
  */
 class MonthlyChartsPageModel(
     private val charts: MonthlyChartsViewModel,
@@ -590,6 +598,8 @@ class MonthlyChartsPageModel(
     /** Enter the page: no charts of an earlier visit, no message, the type 支出, and [month] on the switcher. */
     fun open(month: YearMonth): MonthlyChartsPageState {
         visit++
+        // A new [MonthlyViewSwitch] counts its tickets from 1 again, so the tickets of the earlier visit must not decide this visit.
+        newestTicket = 0
         lastGood = null
         state = MonthlyChartsPageState(month, content = null, type = ChartType.EXPENSE, message = null)
         return state

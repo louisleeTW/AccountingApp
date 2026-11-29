@@ -2,6 +2,8 @@ package com.accountingapp.domain.reconciliation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
+import com.accountingapp.domain.ListPayments
+import com.accountingapp.domain.ListTransactions
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
@@ -280,20 +282,3 @@ class ReconciliationService(
 /** One object in a reconciled month that a change touches, with the name that the reminder shows. */
 data class ReconciledObject(val key: ReconciliationKey, val name: String)
 
-/** The records of a list, read only: the book amount of a month is calculated from the records up to its comparison date. */
-private class ListTransactions(private val records: List<Transaction>) : TransactionRepository {
-    override fun get(id: String): Transaction? = records.firstOrNull { it.id == id }
-    override fun getAll(): List<Transaction> = records
-    override fun getAllWithItems(): List<Transaction> = records
-    override fun save(transaction: Transaction) = throw UnsupportedOperationException("read only")
-    override fun delete(id: String) = throw UnsupportedOperationException("read only")
-}
-
-/** The payments of a list, read only. */
-private class ListPayments(private val payments: List<CardPayment>) : CardPaymentRepository {
-    override fun get(id: String): CardPayment? = payments.firstOrNull { it.id == id }
-    override fun getAll(): List<CardPayment> = payments
-    override fun getOf(cardId: String): List<CardPayment> = payments.filter { it.cardId == cardId }
-    override fun save(payment: CardPayment) = throw UnsupportedOperationException("read only")
-    override fun delete(id: String) = throw UnsupportedOperationException("read only")
-}

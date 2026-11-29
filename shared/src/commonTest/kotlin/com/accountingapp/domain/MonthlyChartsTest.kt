@@ -197,6 +197,19 @@ class MonthlyChartsTest {
     }
 
     @Test
+    fun theMergedOthersBlockRoundsItsOwnAmountOnceAndNotTheRoundedPercentagesOfItsMembers() {
+        listOf("A" to 5_000L, "B" to 3_000L, "C" to 1_000L, "D" to 500L, "E" to 400L, "F" to 7L, "G" to 7L)
+            .forEachIndexed { index, (name, amount) -> fx.expense(october, index + 1, amount, name) }
+
+        val blocks = fx.load(october).expense.blocks
+
+        // Total 9,914. 7 / 9,914 = 0.07 % is 0.1 % for each member alone (0.2 % added); 14 / 9,914 = 0.14 % is 0.1 % for the merged block.
+        assertEquals(listOf("50.4%", "30.3%", "10.1%", "5.0%", "4.0%", "0.1%"), blocks.map { it.percentText })
+        assertEquals(14L, blocks.last().amount)
+        assertEquals(1, blocks.last().percentTenths)
+    }
+
+    @Test
     fun onlyTheLastBlockOfTheRingExampleIsTheMergedOthersBlockAndItHoldsTheCategoriesAfterTheFifth() {
         fx.addSeptemberRingExample()
 
@@ -376,8 +389,10 @@ class MonthlyChartsTest {
 
     @Test
     fun thePercentageIsRoundedHalfUpToOneDecimal() {
-        // 1 / 16 = 6.25 %, 1 / 8 = 12.5 %, 5 / 10,000 = 0.05 %: each ends on the half of the last place and goes up.
+        // 1 / 16 = 6.25 %, 3 / 16 = 18.75 %, 5 / 10,000 = 0.05 %: each ends on the half of the last place and goes up.
         assertEquals(63, RingShares.percentTenths(1, 16))
+        assertEquals(188, RingShares.percentTenths(3, 16))
+        // 1 / 8 = 12.5 % needs no rounding.
         assertEquals(125, RingShares.percentTenths(1, 8))
         assertEquals(1, RingShares.percentTenths(5, 10_000))
         // A value below the half goes down.
@@ -506,13 +521,25 @@ class MonthlyChartsTest {
 
     @Test
     fun aTransferFeeAndAnAdjustmentCountInTheExpenseBarAndARewardAndARefundInTheIncomeBar() {
-        fx.addExampleTwo()
+        // Each kind of record alone in its own month, so that no other record can give the same value.
+        fx.transfer(YearMonth(2026, 7), 5, 3_000, fx.checking, fx.cash, fee = 15)
+        fx.expense(YearMonth(2026, 8), 5, 40, "對帳調整", fx.cash)
+        fx.cardExpense(YearMonth(2026, 9), 5, 800, "餐飲")
+        fx.refund(october, 12, 300, "其他")
 
-        val last = fx.load(october).bars.last()
+        val bars = fx.load(october).bars.associateBy { it.month }
 
-        // Expense 3,640 = 2,155 + 800 + 630 + 40 (對帳調整) + 15 (the fee of H); income 50,330 = 50,000 + 300 (refund F) + 30 (rewards C, E).
-        assertEquals(3_640L, last.expense)
-        assertEquals(50_330L, last.income)
+        // The transfer counts only by its fee, and the transfer itself counts in no bar.
+        assertEquals(0L, bars.getValue(YearMonth(2026, 7)).income)
+        assertEquals(15L, bars.getValue(YearMonth(2026, 7)).expense)
+        assertEquals(0L, bars.getValue(YearMonth(2026, 8)).income)
+        assertEquals(40L, bars.getValue(YearMonth(2026, 8)).expense)
+        // A card expense is an expense of 800 and its reward of 1 % is an income of 8.
+        assertEquals(8L, bars.getValue(YearMonth(2026, 9)).income)
+        assertEquals(800L, bars.getValue(YearMonth(2026, 9)).expense)
+        // A refund of a card record is an income and no expense.
+        assertEquals(300L, bars.getValue(october).income)
+        assertEquals(0L, bars.getValue(october).expense)
     }
 
     @Test
@@ -716,6 +743,46 @@ class MonthlyChartsTest {
     }
 
     @Test
+    fun anArchivedAccountKeepsItsRecordsInTheRingAndTheBarsButNotInTheLine() {
+        fx.checking
+        fx.expense(october, 5, 300, "餐飲", fx.cash)
+        fx.accountRepo.save(fx.cash.copy(archived = true))
+
+        val data = fx.load(october)
+
+        assertEquals(300L, data.expense.total)
+        assertEquals(listOf("餐飲" to 300L), data.expense.blocks.map { it.name to it.amount })
+        assertEquals(300L, data.bars.last().expense)
+        assertEquals(10_000L, data.netAssets.last().totalAssets)
+    }
+
+    @Test
+    fun anArchivedCardKeepsItsRecordsInTheRingAndTheBarsButNotInTheUnpaidAmountOfTheLine() {
+        fx.cardExpense(october, 5, 500, "餐飲")
+        fx.cardRepo.save(fx.card.copy(archived = true))
+
+        val data = fx.load(october)
+
+        assertEquals(500L, data.expense.total)
+        assertEquals(listOf("餐飲" to 500L), data.expense.blocks.map { it.name to it.amount })
+        assertEquals(500L, data.bars.last().expense)
+        assertEquals(0L, data.netAssets.last().cardUnpaid)
+    }
+
+    @Test
+    fun aDisabledCategoryKeepsItsBlockInTheRingAndItsAmountInTheBars() {
+        fx.expense(october, 3, 120, "餐飲")
+        fx.expense(october, 4, 80, "交通")
+        fx.categories.disable(fx.category(CategoryType.EXPENSE, "餐飲").id)
+
+        val data = fx.load(october)
+
+        assertEquals(listOf("餐飲" to 120L, "交通" to 80L), data.expense.blocks.map { it.name to it.amount })
+        assertEquals(200L, data.expense.total)
+        assertEquals(200L, data.bars.last().expense)
+    }
+
+    @Test
     fun aPointsAccountIsNeverInTheTotalAssets() {
         fx.checking
         fx.points.add(fx.pointsAccount.id, PointsRecordType.INCREASE, 5_000, fx.date(october, 3))
@@ -800,6 +867,26 @@ class MonthlyChartsTest {
             Account(id = "big", name = "大", type = AccountType.CURRENT, initialBalance = 9_000_000_000_000_000_000),
         )
         fx.cardRepo.save(Card(id = "owe", name = "欠", boundAccountId = "big", initialUnpaid = -9_000_000_000_000_000_000))
+
+        val error = errorOf { fx.load(october) }
+
+        assertEquals(DomainError.TwdValueOutOfRange, error)
+    }
+
+    @Test
+    fun aCardWithTheSmallestPossibleUnpaidAmountFailsTheLoadInsteadOfShowingAWrongNetAssets() {
+        fx.accountRepo.save(Account(id = "a", name = "甲", type = AccountType.CURRENT, initialBalance = 5))
+        fx.cardRepo.save(Card(id = "c", name = "乙", boundAccountId = "a", initialUnpaid = Long.MIN_VALUE))
+
+        val error = errorOf { fx.load(october) }
+
+        assertEquals(DomainError.TwdValueOutOfRange, error)
+    }
+
+    @Test
+    fun theUnpaidAmountsOfTwoCardsThatDoNotFitInA64BitIntegerTogetherFailTheLoad() {
+        fx.cardRepo.save(Card(id = "c1", name = "甲", boundAccountId = "a", initialUnpaid = 5_000_000_000_000_000_000))
+        fx.cardRepo.save(Card(id = "c2", name = "乙", boundAccountId = "a", initialUnpaid = 5_000_000_000_000_000_000))
 
         val error = errorOf { fx.load(october) }
 
