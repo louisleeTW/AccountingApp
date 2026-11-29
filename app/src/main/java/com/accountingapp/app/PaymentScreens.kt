@@ -293,7 +293,7 @@ internal class PaymentFormScreenActions(
                     screen.publish(m)
                     onMessage(result.message, true)
                 }
-                is PaymentSaveOutcome.ConfirmMinimum -> screen.publish(m)
+                is PaymentSaveOutcome.ConfirmMinimum, is PaymentSaveOutcome.ConfirmReconciled -> screen.publish(m)
             }
         }
     }
@@ -342,6 +342,8 @@ internal class PaymentFormScreenActions(
                     screen.publish(m)
                     onMessage(result.message, true)
                 }
+                // The reminder of a reconciled month is drawn by subtask 34; the model already holds it, so the page only redraws.
+                is PaymentDeleteOutcome.ConfirmReconciled -> screen.publish(m)
             }
         }
     }
