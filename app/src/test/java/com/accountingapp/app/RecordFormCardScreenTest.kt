@@ -1,5 +1,7 @@
 package com.accountingapp.app
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -16,6 +20,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
@@ -1123,6 +1129,110 @@ class RecordFormCardLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         assertEquals(listOf("10"), page.texts.filter { it.editable && it.text == "10" }.map { it.text })
         page.control("重新計算")
+    }
+
+    /** The window drawn into a bitmap (the capture of the compose test waits for a frame that this test environment never draws). */
+    private fun drawWindow(): Bitmap {
+        val view = (compose as AndroidComposeTestRule<*, *>).activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap
+    }
+
+    /** Scrolls the form (a click target or a text field with [label]) into the window, then reads the screen again. */
+    private fun scrolledTo(label: String): LayoutAudit {
+        runCatching { compose.onAllNodes(hasClickAction() and hasText(label))[0].performScrollTo() }
+        compose.waitForIdle()
+        return audit()
+    }
+
+    /**
+     * The add form of a card expense drawn under one scheme, with the values of `style.json` of the record feature (frame 228-2): the pixel left of the
+     * fields is the page, the pixel in the top bar left of its back arrow is the surface, the left edge of the field 付款方式 is its 1dp border (the
+     * `border` colour), the inside of that field is not filled (the page shows through, as the frame draws it), and the filled 儲存 is the accent colour.
+     */
+    private fun assertColoursOfTheCardForm(dark: Boolean, background: Color, surface: Color, border: Color, accent: Color) {
+        seedWithCard()
+        open(dark)
+        tap("新增紀錄")
+        waitFor("新增收支紀錄")
+        waitFor("金額 *")
+        settleOptions()
+        pick("帳戶 *", "薪資帳戶")
+        waitFor("付款方式 *")
+        pick("付款方式 *", "信用卡 A")
+        waitFor("消費幣別 *")
+        pick("分類 *", "餐飲")
+        type("金額 *", "1000")
+        waitFor("回饋 *")
+        settle()
+
+        val density = compose.density.density
+        fun pixel(bitmap: Bitmap, xDp: Float, yDp: Float) = bitmap.getPixel((xDp * density).toInt(), (yDp * density).toInt())
+
+        val top = audit()
+        val bar = top.text("新增收支紀錄").box
+        val barBitmap = drawWindow()
+        assertEquals(background.toArgb(), pixel(barBitmap, 4f, phone.heightDp / 2f), "the page background")
+        assertEquals(surface.toArgb(), pixel(barBitmap, 4f, (bar.top + bar.bottom) / 2), "the fill of the top bar")
+
+        val fieldPage = scrolledTo("付款方式 *")
+        val label = fieldPage.text("付款方式 *").box
+        val fieldBitmap = drawWindow()
+        val middle = (label.top + label.bottom) / 2
+        // The field box starts 16dp left of its label (the page padding); its border is the 1dp line at that edge.
+        assertEquals(border.toArgb(), pixel(fieldBitmap, label.left - 15.5f, middle), "the border of the field 付款方式")
+        assertEquals(background.toArgb(), pixel(fieldBitmap, phone.widthDp * 0.6f, middle), "the inside of the field 付款方式 (not filled)")
+
+        val savePage = scrolledTo("儲存")
+        val saveRect = savePage.control("儲存").rect
+        assertEquals(accent.toArgb(), pixel(drawWindow(), saveRect.left + 8, (saveRect.top + saveRect.bottom) / 2), "the fill of 儲存")
+    }
+
+    /**
+     * The add form of an expense of the foreign-currency account drawn under one scheme: the read-only field 新台幣價值 (frame node 75:220 of the form,
+     * the only filled field of the form) is filled with the surface colour of `style.json`, while the page beside it is the background colour.
+     */
+    private fun assertColoursOfTheFilledField(dark: Boolean, background: Color, surface: Color) {
+        seedWithCard()
+        open(dark)
+        tap("新增紀錄")
+        waitFor("新增收支紀錄")
+        waitFor("金額 *")
+        settleOptions()
+        pick("帳戶 *", "美元帳戶")
+        waitFor("新台幣價值")
+        settle()
+
+        val density = compose.density.density
+        runCatching { compose.onAllNodes(hasText("新台幣價值"))[0].performScrollTo() }
+        compose.waitForIdle()
+        val page = audit()
+        val label = page.text("新台幣價值").box
+        val bitmap = drawWindow()
+        val middle = (label.top + label.bottom) / 2
+        assertEquals(surface.toArgb(), bitmap.getPixel((phone.widthDp * 0.7f * density).toInt(), (middle * density).toInt()), "the fill of the field 新台幣價值")
+        assertEquals(background.toArgb(), bitmap.getPixel((4 * density).toInt(), (middle * density).toInt()), "the page beside the field 新台幣價值")
+    }
+
+    @Test
+    fun theCardFormUnderTheLightSchemeDrawsTheBackgroundTheBarTheFieldBorderAndTheSaveButtonOfStyleJson() {
+        assertColoursOfTheCardForm(dark = false, background = Color(0xFFF4FAF8), surface = Color(0xFFFFFFFF), border = Color(0xFFD5E3DF), accent = Color(0xFF00796B))
+    }
+
+    @Test
+    fun theCardFormUnderTheDarkSchemeDrawsTheBackgroundTheBarTheFieldBorderAndTheSaveButtonOfStyleJson() {
+        assertColoursOfTheCardForm(dark = true, background = Color(0xFF0F1514), surface = Color(0xFF18211F), border = Color(0xFF2C3A37), accent = Color(0xFF4FD8C4))
+    }
+
+    @Test
+    fun theFilledFieldOfTheFormUnderTheLightSchemeIsFilledWithTheSurfaceOfStyleJson() {
+        assertColoursOfTheFilledField(dark = false, background = Color(0xFFF4FAF8), surface = Color(0xFFFFFFFF))
+    }
+
+    @Test
+    fun theFilledFieldOfTheFormUnderTheDarkSchemeIsFilledWithTheSurfaceOfStyleJson() {
+        assertColoursOfTheFilledField(dark = true, background = Color(0xFF0F1514), surface = Color(0xFF18211F))
     }
 
     @Test
