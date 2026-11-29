@@ -10,6 +10,7 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardDraft
+import com.accountingapp.domain.card.CardPayment
 import com.accountingapp.domain.card.CardPaymentDraft
 import com.accountingapp.domain.card.CardPaymentService
 import com.accountingapp.domain.card.CardRepository
@@ -30,6 +31,7 @@ import com.accountingapp.domain.points.PointsRecordType
 import com.accountingapp.domain.points.PointsService
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
@@ -134,18 +136,31 @@ class MonthlyStage4Test {
     private fun pay(month: YearMonth, day: Int, amount: Long, note: String = "", on: Card = card, from: Account = checking) =
         payments.add(on.id, CardPaymentDraft(amount, date(month, day), from.id, note))
 
+    /** The records of 計算範例二 that a test taps or looks up by id; the records C, E (the cash rewards) and K (points) are posted by the services. */
+    private class ExampleTwo(
+        val a: Transaction,
+        val b: Transaction,
+        val d: Transaction,
+        val f: Transaction,
+        val g: Transaction,
+        val h: Transaction,
+        val i: CardPayment,
+        val j: Transaction,
+    )
+
     /** The records A to L of 計算範例二, in an order that is not the order of the dates. */
-    private fun addExampleTwo() {
-        accountRecord(TransactionType.INCOME, october, 25, 50_000, checking, salary) // A
-        cardExpense(october, 5, 800, dinner) // B, with its reward C of 8
-        cardExpense(october, 10, 10_000, shopping, Currency.JPY, "0.2155", twdAmount = 2_155) // D, with its reward E of 22
-        refund(october, 12, 300, other) // F
-        accountRecord(TransactionType.EXPENSE, october, 12, 2_000, usd, traffic, "31.50") // G
-        transfer(october, 20, 3_000, checking, cash, fee = 15) // H
-        pay(october, 20, 2_000) // I
-        accountRecord(TransactionType.EXPENSE, october, 31, 40, cash, adjustmentExpense) // J
+    private fun addExampleTwo(): ExampleTwo {
+        val a = accountRecord(TransactionType.INCOME, october, 25, 50_000, checking, salary) // A
+        val b = cardExpense(october, 5, 800, dinner) // B, with its reward C of 8
+        val d = cardExpense(october, 10, 10_000, shopping, Currency.JPY, "0.2155", twdAmount = 2_155) // D, with its reward E of 22
+        val f = refund(october, 12, 300, other) // F
+        val g = accountRecord(TransactionType.EXPENSE, october, 12, 2_000, usd, traffic, "31.50") // G
+        val h = transfer(october, 20, 3_000, checking, cash, fee = 15) // H
+        val i = pay(october, 20, 2_000) // I
+        val j = accountRecord(TransactionType.EXPENSE, october, 31, 40, cash, adjustmentExpense) // J
         points.add(pointsAccount.id, PointsRecordType.INCREASE, 500, date(october, 15)) // K
         accountRecord(TransactionType.EXPENSE, november, 3, 1_000, usd, traffic, "32.00") // L
+        return ExampleTwo(a, b, d, f, g, h, i, j)
     }
 
     /** The service over the same data, but with a category repository that lacks the fixed category 手續費. */
@@ -1290,5 +1305,253 @@ class MonthlyStage4Test {
             val after = call()
             assertTrue(after != before, "call $index")
         }
+    }
+
+    // ---- QA round 1: rules that no test asserted ----
+
+    /** The lines of the amount column of a row, in the order of the frame: the amount lines, then the fee line. */
+    private fun RecordItem.lines(): List<String> = listOfNotNull(amountText, secondAmountText, feeText)
+
+    private fun transferToTwd(month: YearMonth, day: Int, amount: Long, amountIn: Long, rateText: String, fee: Long): Transaction = transactions.add(
+        TransactionDraft(
+            TransactionType.TRANSFER, date(month, day), amount, usd.id, toAccountId = checking.id,
+            rate = rate(rateText), amountIn = amountIn, fee = fee,
+        ),
+    )
+
+    private fun cardRecordOn(account: Account, amount: Long, category: Category, currency: Currency, rateText: String? = null, twdAmount: Long? = null) =
+        transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, date(october, 10), amount, account.id, categoryId = category.id, cardId = card.id,
+                consumptionCurrency = currency, rate = rateText?.let(::rate), twdAmount = twdAmount,
+            ),
+        )
+
+    @Test
+    fun theRowsOfTheLastDayAndOfTheFirstDayOfTheNextMonthStayInTheirOwnMonth() {
+        cardExpense(october, 31, 800, dinner) // reward 8 on 2026/10/31
+        transfer(october, 31, 3_000, checking, cash, fee = 15)
+        pay(october, 31, 2_000)
+        accountRecord(TransactionType.EXPENSE, october, 31, 40, cash, adjustmentExpense)
+        cardExpense(november, 1, 70, dinner) // reward 1 on 2026/11/01
+        transfer(november, 1, 1_000, checking, cash, fee = 10)
+        pay(november, 1, 500)
+
+        val octoberState = monthly.load(october)
+        val novemberState = monthly.load(november)
+
+        assertEquals(listOf("餐飲" to "800", "對帳調整" to "40", "手續費" to "15", "合計" to "855"), octoberState.expenseRows())
+        assertEquals(listOf("信用卡回饋" to "8", "合計" to "8"), octoberState.incomeRows())
+        assertEquals(listOf("餐飲" to "70", "手續費" to "10", "合計" to "80"), novemberState.expenseRows())
+        assertEquals(listOf("信用卡回饋" to "1", "合計" to "1"), novemberState.incomeRows())
+        assertEquals(5, octoberState.records.size)
+        assertEquals(setOf("2026/10/31"), octoberState.records.map { it.dateText }.toSet())
+        assertEquals(setOf("NT$ 2,000"), octoberState.records.filter { it.rowKind == MonthRowKind.PAYMENT }.map { it.amountText }.toSet())
+        assertEquals(4, novemberState.records.size)
+        assertEquals(setOf("2026/11/01"), novemberState.records.map { it.dateText }.toSet())
+        assertEquals(setOf("NT$ 500"), novemberState.records.filter { it.rowKind == MonthRowKind.PAYMENT }.map { it.amountText }.toSet())
+    }
+
+    @Test
+    fun theRowsOfTheLastDayOfTheYearAndOfTheFirstDayOfTheNextYearStayInTheirOwnMonth() {
+        val december = YearMonth(2026, 12)
+        val january = YearMonth(2027, 1)
+        cardExpense(december, 31, 300, dinner) // reward 3
+        transfer(december, 31, 3_000, checking, cash, fee = 15)
+        pay(december, 31, 2_000)
+        cardExpense(january, 1, 100, dinner) // reward 1
+        transfer(january, 1, 1_000, checking, cash, fee = 10)
+        pay(january, 1, 500)
+
+        val decemberState = monthly.load(december)
+        val januaryState = monthly.load(january)
+
+        assertEquals(listOf("餐飲" to "300", "手續費" to "15", "合計" to "315"), decemberState.expenseRows())
+        assertEquals(listOf("信用卡回饋" to "3", "合計" to "3"), decemberState.incomeRows())
+        assertEquals(listOf("餐飲" to "100", "手續費" to "10", "合計" to "110"), januaryState.expenseRows())
+        assertEquals(listOf("信用卡回饋" to "1", "合計" to "1"), januaryState.incomeRows())
+        assertEquals(4, decemberState.records.size)
+        assertEquals(setOf("2026/12/31"), decemberState.records.map { it.dateText }.toSet())
+        assertEquals(4, januaryState.records.size)
+        assertEquals(setOf("2027/01/01"), januaryState.records.map { it.dateText }.toSet())
+        assertEquals("2026/12", decemberState.monthText)
+        assertEquals("2027/01", januaryState.monthText)
+    }
+
+    @Test
+    fun aTransferWithTheFeeZeroHasOnlyItsAmountLinesAndTheMonthHasNoRowFeeAndNoDataInTheExpenseTable() {
+        val twd = transfer(october, 20, 3_000, checking, cash)
+        val foreign = transferToTwd(october, 21, 10_000, 3_100, "31.00", fee = 0)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("NT$ 3,000"), state.row(twd.id).lines())
+        assertEquals(listOf("USD 100.00", "NT$ 3,100"), state.row(foreign.id).lines())
+        assertNull(state.row(foreign.id).feeText)
+        assertTrue(state.expense.isEmpty())
+        assertEquals("本月無資料", state.expenseEmptyText)
+        assertTrue(state.income.isEmpty())
+    }
+
+    @Test
+    fun theLinesOfATransferWithAFeeAreTheAmountLinesAndThenTheFeeLine() {
+        val ex = addExampleTwo()
+        val usdToTwd = transferToTwd(october, 22, 10_000, 3_152, "31.52", fee = 150)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("NT$ 3,000", "手續費 NT$ 15"), state.row(ex.h.id).lines())
+        assertEquals(listOf("USD 100.00", "NT$ 3,152", "手續費 USD 1.50"), state.row(usdToTwd.id).lines())
+    }
+
+    @Test
+    fun theRowsOfTheCardRecordsOfExampleTwoShowTheTypeTheCardAndTheAmountLines() {
+        val ex = addExampleTwo()
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("支出", "信用卡丁", "NT$ 800"), state.row(ex.b.id).let { listOf(it.typeLabel, it.accountText) + it.lines() })
+        assertEquals(listOf("支出", "信用卡丁", "JPY 10,000", "NT$ 2,155"), state.row(ex.d.id).let { listOf(it.typeLabel, it.accountText) + it.lines() })
+        assertEquals(listOf("收入", "信用卡丁", "NT$ 300"), state.row(ex.f.id).let { listOf(it.typeLabel, it.accountText) + it.lines() })
+    }
+
+    @Test
+    fun aCardRecordWithThreeLineItemsShowsTheItemCountAndCountsOnceInItsCategory() {
+        val record = transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, date(october, 6), 600, checking.id, categoryId = dinner.id, cardId = card.id,
+                lineItems = listOf(LineItem("甲", 100, 1, 0), LineItem("乙", 200, 1, 0), LineItem("丙", 300, 1, 0)),
+            ),
+        )
+
+        val state = monthly.load(october)
+
+        assertEquals("3", state.row(record.id).itemCountText)
+        assertEquals(3, state.row(record.id).itemCount)
+        assertEquals("NT$ 600", state.row(record.id).amountText)
+        assertEquals(listOf("餐飲" to "600", "合計" to "600"), state.expenseRows())
+    }
+
+    @Test
+    fun theCardRecordsOfAForeignAccountShowTheirConsumptionCurrencyAndCountByTheirCreditedAmount() {
+        val jpy = cardRecordOn(usd, 10_000, shopping, Currency.JPY, "0.2155", 2_155)
+        val twd = cardRecordOn(usd, 800, dinner, Currency.TWD)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("購物" to "2,155", "餐飲" to "800", "合計" to "2,955"), state.expenseRows())
+        assertEquals(listOf("信用卡丁", "JPY 10,000", "NT$ 2,155"), state.row(jpy.id).let { listOf(it.accountText) + it.lines() })
+        assertEquals(listOf("信用卡丁", "NT$ 800"), state.row(twd.id).let { listOf(it.accountText) + it.lines() })
+    }
+
+    @Test
+    fun twoTransferFeesOfOneMonthAddUpInOneRowFee() {
+        transfer(october, 20, 3_000, checking, cash, fee = 15)
+        transferToTwd(october, 22, 10_000, 3_100, "31.00", fee = 150)
+        transfer(november, 2, 1_000, checking, cash, fee = 10)
+
+        val state = monthly.load(october)
+
+        // 15 + 1.50 x 31.00 = 46.5 rounded half up to 47; the amounts of the transfers and the fee of 2026/11/02 are not in the month.
+        assertEquals(listOf("手續費" to "62", "合計" to "62"), state.expenseRows())
+        assertTrue(state.income.isEmpty())
+        assertEquals(listOf("手續費" to "10", "合計" to "10"), monthly.load(november).expenseRows())
+    }
+
+    @Test
+    fun adjustmentsOfATwdAccountAForeignAccountAndACardCountInTheirOwnTableAndOneOfTheNextMonthDoesNot() {
+        accountRecord(TransactionType.EXPENSE, october, 31, 40, cash, adjustmentExpense)
+        accountRecord(TransactionType.INCOME, october, 31, 25, cash, adjustmentIncome)
+        accountRecord(TransactionType.EXPENSE, october, 28, 200, usd, adjustmentExpense, "31.50") // USD 2.00 x 31.50 = 63
+        transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, date(october, 31), 15, checking.id, categoryId = adjustmentExpense.id, cardId = card.id),
+        )
+        accountRecord(TransactionType.EXPENSE, november, 30, 99, cash, adjustmentExpense)
+
+        val state = monthly.load(october)
+
+        assertEquals(listOf("對帳調整" to "118", "合計" to "118"), state.expenseRows())
+        assertEquals(listOf("對帳調整" to "25", "合計" to "25"), state.incomeRows())
+        val adjustmentRows = state.records.filter { it.categoryText == "對帳調整" }
+        assertEquals(4, adjustmentRows.size)
+        assertEquals(3, adjustmentRows.count { it.typeLabel == "支出" })
+        assertEquals(1, adjustmentRows.count { it.typeLabel == "收入" })
+        assertEquals(listOf("對帳調整" to "99", "合計" to "99"), monthly.load(november).expenseRows())
+    }
+
+    @Test
+    fun aChangedRewardChangesTheCashRewardOfTheMonthAndADeletedPurchaseTakesItsRewardRowOut() {
+        val ex = addExampleTwo()
+        val rewardOfB = transactionRepo.getAll().single { it.rewardForId == ex.b.id }
+
+        transactions.edit(
+            ex.b.id,
+            TransactionDraft(
+                TransactionType.EXPENSE, date(october, 5), 800, checking.id, categoryId = dinner.id, cardId = card.id,
+                reward = 10, rewardManual = true,
+            ),
+        )
+
+        assertEquals(listOf("薪資" to "50,000", "其他" to "300", "信用卡回饋" to "32", "合計" to "50,332"), monthly.load(october).incomeRows())
+
+        transactions.delete(ex.b.id)
+
+        val state = monthly.load(october)
+        assertEquals(listOf("薪資" to "50,000", "其他" to "300", "信用卡回饋" to "22", "合計" to "50,322"), state.incomeRows())
+        assertTrue(state.records.none { it.id == ex.b.id || it.id == rewardOfB.id })
+        assertEquals(listOf("NT$ 22"), state.records.filter { it.isCashReward }.map { it.amountText })
+        assertEquals(listOf("購物" to "2,155", "交通" to "630", "對帳調整" to "40", "手續費" to "15", "合計" to "2,840"), state.expenseRows())
+    }
+
+    @Test
+    fun aCardExpenseWithTheRewardZeroHasNoRewardRowAndAddsNothingToTheCashReward() {
+        addExampleTwo()
+
+        transactions.add(
+            TransactionDraft(
+                TransactionType.EXPENSE, date(october, 8), 500, checking.id, categoryId = dinner.id, cardId = card.id,
+                reward = 0, rewardManual = true,
+            ),
+        )
+
+        val state = monthly.load(october)
+        assertEquals(listOf("薪資" to "50,000", "其他" to "300", "信用卡回饋" to "30", "合計" to "50,330"), state.incomeRows())
+        assertEquals(11, state.records.size)
+        assertEquals(listOf("NT$ 22", "NT$ 8"), state.records.filter { it.isCashReward }.map { it.amountText })
+        assertEquals("1,300", state.expense.single { it.label == "餐飲" }.amountText)
+    }
+
+    @Test
+    fun aTapOnEachKindOfRecordRowOpensItsEditAndReturnsToTheMonthThatTheUserSelected() {
+        val ex = addExampleTwo()
+        val page = pageModel(today = CalendarDate(2026, 11, 29))
+        page.previousMonth()
+        page.load()
+        val content = page.state.content!!
+
+        assertEquals(october, page.state.month)
+        assertEquals(MonthTap.OpenPayment(ex.i.id, october), page.tap(content.row(ex.i.id)))
+        listOf(ex.g, ex.a, ex.h, ex.b, ex.f).forEach { record ->
+            assertEquals(MonthTap.OpenRecord(record.id, october), page.tap(content.row(record.id)))
+        }
+    }
+
+    @Test
+    fun aTapOnEachCashRewardRowGivesTheMessageAndOpensNothingWhileASalaryAndACardPurchaseOpenTheirEdit() {
+        val ex = addExampleTwo()
+        val page = pageModel()
+        val content = page.state.content!!
+        val before = page.state
+        val message = UserMessage("此筆為信用卡回饋，請至消費紀錄修改。", isError = false, serial = 0)
+
+        val rewardRows = content.records.filter { it.isCashReward }
+        val taps = rewardRows.map { page.tap(it) }
+
+        assertEquals(listOf("NT$ 22", "NT$ 8"), rewardRows.map { it.amountText })
+        assertEquals(listOf(1L, 2L), taps.map { (it as MonthTap.Message).message.serial })
+        assertEquals(listOf(message.text, message.text), taps.map { (it as MonthTap.Message).message.text })
+        assertEquals(before, page.state)
+        assertEquals(MonthTap.OpenRecord(ex.a.id, october), page.tap(content.row(ex.a.id)))
+        assertEquals(MonthTap.OpenRecord(ex.b.id, october), page.tap(content.row(ex.b.id)))
     }
 }
