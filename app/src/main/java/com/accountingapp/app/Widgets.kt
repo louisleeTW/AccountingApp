@@ -415,24 +415,25 @@ fun FormTextField(
 
 /**
  * A field that shows a value and takes no input, as the frame draws 新台幣價值 (node 75:220): no border, the surface colour, a 12
- * corner, the label above the value, and the value in Medium weight.
+ * corner, the label above the value, and the value in Medium weight. With [tinted] it is filled with the border colour of the theme and the
+ * value is Regular, as the rule form draws 入帳金額 (frame node 236:285).
  */
 @Composable
-fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier) {
+fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier, tinted: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
             .fillMaxWidth()
             .heightIn(min = tealFinanceTextFieldMinHeight(singleLine = true))
             .clip(MaterialTheme.shapes.small)
-            .background(scheme.surface)
+            .background(if (tinted) scheme.surfaceVariant else scheme.surface)
             .padding(horizontal = 16.dp, vertical = TEAL_FINANCE_FORM_FIELD_LAYOUT.textInset(hasError = false)),
     ) {
         Text(label, Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE), style = MaterialTheme.typography.bodySmall, color = tealFinanceFieldLabelColor(scheme, hasError = false, focused = false, accentWhenFocused = false))
         Text(
             value,
             Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE),
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = if (tinted) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurface,
         )
     }
@@ -822,16 +823,23 @@ fun PickerField(
     kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
     sheetTitle: String? = null,
+    /**
+     * Draws the menu as the stage-4 frames of the rule form do (the menu of [FormDropdownField]): as wide as the field, rows 40 high, the chosen
+     * row tinted, and the accent border and label while the menu is open. False keeps the stage-3 drop-down menu.
+     */
+    framedMenu: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    var widthPx by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
         PressField(
             value = options.firstOrNull { it.first == selectedId }?.second ?: "",
             label = label,
             placeholder = placeholder,
             error = error,
             enabled = enabled,
+            focused = framedMenu && open && enabled,
             onClick = { if (options.isNotEmpty()) open = true },
             trailing = when {
                 loadingSpinner != null -> {
@@ -847,7 +855,12 @@ fun PickerField(
             kind = kind,
             shape = shape,
         )
-        if (sheetTitle == null) {
+        if (framedMenu) {
+            FramedDropdownMenu(open && enabled, { open = false }, widthPx, options, selectedId) { id ->
+                open = false
+                onPick(id)
+            }
+        } else if (sheetTitle == null) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEach { (id, text) ->
                     DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -897,31 +910,52 @@ fun <T> FormDropdownField(
             disabledTitle = disabledTitle,
             focused = open,
         )
-        DropdownMenu(
-            expanded = open && enabled,
-            onDismissRequest = { open = false },
-            // As wide as the field; wider when an option needs more room with a large system font.
-            modifier = Modifier.widthIn(min = with(LocalDensity.current) { widthPx.toDp() }),
-            shape = MaterialTheme.shapes.small,
-            containerColor = scheme.surface,
-        ) {
-            options.forEach { (id, text) ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
-                        .background(if (id == selected) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
-                        .clickable(role = Role.Button) {
-                            open = false
-                            onPick(id)
-                        }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                }
-            }
+        FramedDropdownMenu(open && enabled, { open = false }, widthPx, options, selected) { id ->
+            open = false
+            onPick(id)
         }
+    }
+}
+
+/**
+ * The menu of a drop-down field as the frames draw it (frames 71:57, 235:426): as wide as the field ([fieldWidthPx]); wider when an option needs
+ * more room with a large system font; rows 40 high with the chosen row tinted.
+ */
+@Composable
+private fun <T> FramedDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    fieldWidthPx: Int,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onPick: (T) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(min = with(LocalDensity.current) { fieldWidthPx.toDp() }),
+        shape = MaterialTheme.shapes.small,
+        containerColor = scheme.surface,
+    ) {
+        options.forEach { (id, text) -> FramedMenuRow(text, id == selected) { onPick(id) } }
+    }
+}
+
+/** One row of the framed menu: 40 high, the text at 16, and the accent colour at 14% behind the chosen row (frames 71:106, 235:426). */
+@Composable
+internal fun FramedMenuRow(text: String, chosen: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
+            .background(if (chosen) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
     }
 }
 
@@ -952,6 +986,8 @@ fun OptionPickerField(
     helper: String? = null,
     helperWarning: Boolean = false,
     sheetTitle: String? = null,
+    /** The menu of the stage-4 frames of the rule form (see [PickerField]). */
+    framedMenu: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     PickerField(
@@ -967,6 +1003,7 @@ fun OptionPickerField(
         helperWarning = helperWarning,
         kind = FieldKind.OptionPick,
         sheetTitle = sheetTitle,
+        framedMenu = framedMenu,
         onPick = onPick,
     )
 }

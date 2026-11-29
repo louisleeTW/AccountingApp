@@ -306,8 +306,8 @@ class RecurringFormScreenStateTest {
         screen.edit(m) { selectToAccount(usd.id) }
         assertEquals(
             listOf(RecurringFormRow.Type, RecurringFormRow.Amount, RecurringFormRow.Account, RecurringFormRow.ToAccount,
-                RecurringFormRow.Rate, RecurringFormRow.FetchRate, RecurringFormRow.AmountIn, RecurringFormRow.Period,
-                RecurringFormRow.StartDate, RecurringFormRow.Note),
+                RecurringFormRow.Rate, RecurringFormRow.FetchRate, RecurringFormRow.AmountIn, RecurringFormRow.Fee,
+                RecurringFormRow.Period, RecurringFormRow.StartDate, RecurringFormRow.Note),
             rows(),
         )
     }
