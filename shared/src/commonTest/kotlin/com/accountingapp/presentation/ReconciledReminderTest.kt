@@ -677,6 +677,7 @@ class ReconciledReminderTest {
         val card = world.card(bank, "卡A")
         val record = world.expense(bank, 500, day(2026, 10, 10))
         world.reconcile(bank, october)
+        world.reconcile(card, october)
         val m = opened(record.id)
         m.selectPaymentMethod(card.id)
         world.archive(card)
@@ -686,6 +687,7 @@ class ReconciledReminderTest {
         assertEquals(SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage("卡A"), setOf(FormField.Card)), outcome)
         assertNull(m.view().reconciledDialog)
         assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(card))
     }
 
     @Test
@@ -740,6 +742,7 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(現金)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
         assertEquals(bank.id, stored(record)?.accountId)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -752,6 +755,7 @@ class ReconciledReminderTest {
         world.transactionRepo.delete(record.id)
 
         assertEquals(SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。"), saveAnywayReconciled(m))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -763,6 +767,7 @@ class ReconciledReminderTest {
         world.transactionRepo.delete(record.id)
 
         assertEquals(DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。"), deleteAnyway(m))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     private fun openedWithStores(stores: StoreService, editId: String): RecordFormModel {
@@ -792,6 +797,7 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
         assertEquals(500, stored(record)?.amount)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(low))
     }
 
     @Test
@@ -810,6 +816,7 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store)), outcome)
         assertEquals(500, stored(record)?.amount)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(low))
     }
 
     @Test
@@ -823,6 +830,7 @@ class ReconciledReminderTest {
         world.transactionRepo.delete(record.id)
 
         assertEquals(SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。"), saveAnywayReconciled(m))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -839,6 +847,7 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
         assertEquals(world.food.id, stored(record)?.categoryId)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -846,6 +855,7 @@ class ReconciledReminderTest {
         val card = world.card(bank, "卡A")
         val record = world.expense(bank, 500, day(2026, 10, 10))
         world.reconcile(bank, october)
+        world.reconcile(card, october)
         val m = opened(record.id)
         m.selectPaymentMethod(card.id)
         assertTrue(lines(save(m)).contains("活存：2026/10"))
@@ -855,6 +865,8 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage("卡A"), setOf(FormField.Card)), outcome)
         assertNull(stored(record)?.cardId)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(card))
     }
 
     @Test
@@ -872,6 +884,7 @@ class ReconciledReminderTest {
 
         assertEquals(SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store)), outcome)
         assertNull(stored(record)?.storeId)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     // ---- the order of the checks as one set ----
@@ -906,7 +919,7 @@ class ReconciledReminderTest {
     }
 
     /** A world for one case of the record form: 低餘額 (TWD, initial 3,000, minimum balance 1,000) holds the record. */
-    private class RecordOrderWorld {
+    private class RecordOrderWorld(private val refusal: Boolean = false) {
         val w = ReconciliationWorld()
         val stores = StoreService(w.storeRepo, w.transactionRepo)
         val low = w.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
@@ -922,9 +935,21 @@ class ReconciledReminderTest {
         fun form(record: Transaction): TransactionForm = assertNotNull(base.load(record.id))
 
         fun save(form: TransactionForm, editId: String?, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false): SaveOutcome =
-            model.performSave(RecordSaveRequest(form, editId, minimumConfirmed, reconciledConfirmed))
+            keepingTheStatusOfARefusal { model.performSave(RecordSaveRequest(form, editId, minimumConfirmed, reconciledConfirmed)) }
 
-        fun delete(id: String, reconciledConfirmed: Boolean = false): DeleteOutcome = model.performDelete(id, reconciledConfirmed)
+        fun delete(id: String, reconciledConfirmed: Boolean = false): DeleteOutcome =
+            keepingTheStatusOfARefusal { model.performDelete(id, reconciledConfirmed) }
+
+        /**
+         * A case that expects a refusal has 低餘額 reconciled for 2026/10 when it saves or deletes (the reminder would show if the refusal did
+         * not come first), and the status of 低餘額 is still 已對帳 after the refusal.
+         */
+        private fun <T> keepingTheStatusOfARefusal(run: () -> T): T {
+            if (refusal && w.status(low, month(2026, 10)) != ReconciliationStatus.RECONCILED) reconcileLow()
+            val outcome = run()
+            if (refusal) assertEquals(ReconciliationStatus.RECONCILED, w.status(low, month(2026, 10)), "the status of 低餘額 after the refusal")
+            return outcome
+        }
 
         fun gone(record: Transaction) {
             w.transactionRepo.delete(record.id)
@@ -1031,7 +1056,7 @@ class ReconciledReminderTest {
     private val storeMessage = SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store))
 
     private fun recordCase(name: String, expected: SaveOutcome, block: RecordOrderWorld.() -> SaveOutcome) =
-        OrderCase(name, expected) { RecordOrderWorld().block() }
+        OrderCase(name, expected) { RecordOrderWorld(refusal = expected is SaveOutcome.Stay || expected is SaveOutcome.GoBack).block() }
 
     private fun isMinimum(outcome: SaveOutcome) = outcome is SaveOutcome.ConfirmMinimum
 
@@ -1201,7 +1226,8 @@ class ReconciledReminderTest {
     @Test
     fun eachCheckOfTheRecordDeleteComesBeforeTheNextCheckAndRunsAgainAfterDeleteAnyway() {
         val goneDelete = DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。")
-        fun case(name: String, expected: DeleteOutcome, block: RecordOrderWorld.() -> DeleteOutcome) = OrderCase(name, expected) { RecordOrderWorld().block() }
+        fun case(name: String, expected: DeleteOutcome, block: RecordOrderWorld.() -> DeleteOutcome) =
+            OrderCase(name, expected) { RecordOrderWorld(refusal = expected is DeleteOutcome.GoBack).block() }
         assertOrder(
             listOf(
                 case("reminder before write", DeleteOutcome.ConfirmReconciled(emptyList())) {
@@ -1221,7 +1247,7 @@ class ReconciledReminderTest {
     }
 
     /** A world for one case of the payment form: 卡A is bound to 低餘額 (TWD, initial 3,000, minimum balance 1,000). */
-    private class PaymentOrderWorld {
+    private class PaymentOrderWorld(private val refusal: Boolean = false) {
         val w = ReconciliationWorld()
         val low = w.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
         val card = w.card(low, "卡A")
@@ -1240,9 +1266,11 @@ class ReconciledReminderTest {
             accountId: String = low.id,
             minimumConfirmed: Boolean = false,
             reconciledConfirmed: Boolean = false,
-        ): PaymentSaveOutcome = model(entry).performSave(
-            PaymentSaveRequest(PaymentForm(amount.toString(), october20, accountId, ""), entry, amount, minimumConfirmed, reconciledConfirmed),
-        )
+        ): PaymentSaveOutcome = keepingTheStatusOfARefusal {
+            model(entry).performSave(
+                PaymentSaveRequest(PaymentForm(amount.toString(), october20, accountId, ""), entry, amount, minimumConfirmed, reconciledConfirmed),
+            )
+        }
 
         fun add(amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false) =
             save(PaymentFormEntry.Add(card.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
@@ -1256,11 +1284,37 @@ class ReconciledReminderTest {
         }
 
         fun delete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome =
-            model(PaymentFormEntry.Edit(id)).performDelete(id, reconciledConfirmed)
+            keepingTheStatusOfARefusal { model(PaymentFormEntry.Edit(id)).performDelete(id, reconciledConfirmed) }
+
+        /**
+         * A case that expects a refusal has 卡A and 低餘額 reconciled for 2026/10 when it saves or deletes (the reminder would show if the
+         * refusal did not come first), and both are still 已對帳 after the refusal.
+         */
+        private fun reconcileObjectsOfARefusal() {
+            val october = month(2026, 10)
+            if (!refusal) return
+            if (w.cards.get(card.id)?.archived != true && w.status(card, october) != ReconciliationStatus.RECONCILED) w.reconcile(card, october)
+            if (w.status(low, october) != ReconciliationStatus.RECONCILED) w.reconcile(low, october)
+        }
+
+        private fun <T> keepingTheStatusOfARefusal(run: () -> T): T {
+            val october = month(2026, 10)
+            reconcileObjectsOfARefusal()
+            val outcome = run()
+            if (refusal) {
+                assertEquals(ReconciliationStatus.RECONCILED, w.status(card, october), "the status of 卡A after the refusal")
+                assertEquals(ReconciliationStatus.RECONCILED, w.status(low, october), "the status of 低餘額 after the refusal")
+            }
+            return outcome
+        }
 
         fun reconcileCard() = w.reconcile(card, month(2026, 10))
 
-        fun archiveCard() = w.archive(card)
+        /** An archived card takes no reconciliation, so a case that expects a refusal reconciles its objects before the card is archived. */
+        fun archiveCard() {
+            reconcileObjectsOfARefusal()
+            w.archive(card)
+        }
 
         /** 封存戶 (initial 3,000, minimum balance 1,000), archived: a payment of 2,600 from it takes it to 400. */
         fun archivedAccount(): String {
@@ -1308,7 +1362,9 @@ class ReconciledReminderTest {
             else -> this
         }
         fun case(name: String, expected: PaymentSaveOutcome, block: PaymentOrderWorld.() -> PaymentSaveOutcome) =
-            OrderCase(name, expected) { PaymentOrderWorld().block().kind() }
+            OrderCase(name, expected) {
+                PaymentOrderWorld(refusal = expected is PaymentSaveOutcome.Stay || expected is PaymentSaveOutcome.GoBack).block().kind()
+            }
         assertOrder(
             listOf(
                 // adjacent pairs (the card row is only for an add, the gone row only for an edit: they never hold together)
@@ -1444,7 +1500,9 @@ class ReconciledReminderTest {
         val gone = PaymentDeleteOutcome.GoBack("刪除失敗，此繳款已不存在。", PaymentFormOrigin.CardPage)
         val reminder = PaymentDeleteOutcome.ConfirmReconciled(emptyList())
         fun case(name: String, expected: PaymentDeleteOutcome, block: PaymentOrderWorld.() -> PaymentDeleteOutcome) =
-            OrderCase(name, expected) { PaymentOrderWorld().block().let { if (it is PaymentDeleteOutcome.ConfirmReconciled) reminder else it } }
+            OrderCase(name, expected) {
+                PaymentOrderWorld(refusal = expected is PaymentDeleteOutcome.GoBack).block().let { if (it is PaymentDeleteOutcome.ConfirmReconciled) reminder else it }
+            }
         assertOrder(
             listOf(
                 case("reminder before write", reminder) {
