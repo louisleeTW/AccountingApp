@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -1413,6 +1414,46 @@ class PaymentFormLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val page = check("dark", Allowed(wraps = messages), tight)
 
         assertTrue(page.textsOf("3,500").isNotEmpty() && page.textsOf("玉山銀行活存帳戶").isNotEmpty())
+    }
+
+    /** The window drawn into a bitmap (the capture of the compose test waits for a frame that this test environment never draws). */
+    private fun drawWindow(): Bitmap {
+        val view = (compose as AndroidComposeTestRule<*, *>).activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap
+    }
+
+    /**
+     * The add form drawn under one scheme, with the values of `style.json` of the credit-card feature (the same file for both themes): the pixel left of
+     * the fields is the page, the pixel in the top bar left of its back arrow is the surface, the read-only card field (frame 202:584) is filled with
+     * the `border` colour, and the filled 儲存 is the accent colour.
+     */
+    private fun assertColoursOfTheForm(dark: Boolean, background: Color, surface: Color, border: Color, accent: Color) {
+        seed { seedCard(it, withPayment = false) }
+        openAddForm(dark = dark)
+
+        val page = audit()
+        val density = compose.density.density
+        val bitmap = drawWindow()
+        val bar = page.text("繳款").box
+        val card = page.textsOf("卡A").first().box
+        val saveRect = page.control("儲存").rect
+        fun pixel(xDp: Float, yDp: Float) = bitmap.getPixel((xDp * density).toInt(), (yDp * density).toInt())
+        assertEquals(background.toArgb(), pixel(4f, 100f), "the page background")
+        assertEquals(surface.toArgb(), pixel(4f, (bar.top + bar.bottom) / 2), "the fill of the top bar")
+        assertEquals(border.toArgb(), pixel(phone.widthDp * 0.8f, (card.top + card.bottom) / 2), "the fill of the read-only card field")
+        assertEquals(accent.toArgb(), pixel(saveRect.left + 8, (saveRect.top + saveRect.bottom) / 2), "the fill of 儲存")
+    }
+
+    @Test
+    fun theFormUnderTheLightSchemeDrawsTheBackgroundTheBarTheCardFieldAndTheSaveButtonOfStyleJson() {
+        assertColoursOfTheForm(dark = false, background = Color(0xFFF4FAF8), surface = Color(0xFFFFFFFF), border = Color(0xFFD5E3DF), accent = Color(0xFF00796B))
+    }
+
+    @Test
+    fun theFormUnderTheDarkSchemeDrawsTheBackgroundTheBarTheCardFieldAndTheSaveButtonOfStyleJson() {
+        assertColoursOfTheForm(dark = true, background = Color(0xFF0F1514), surface = Color(0xFF18211F), border = Color(0xFF2C3A37), accent = Color(0xFF4FD8C4))
     }
 
     @Test
