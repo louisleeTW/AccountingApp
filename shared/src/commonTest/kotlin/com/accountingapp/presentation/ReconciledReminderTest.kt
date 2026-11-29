@@ -792,6 +792,379 @@ class ReconciledReminderTest {
         assertNull(stored(record)?.storeId)
     }
 
+    // ---- the order of the checks as one set ----
+    // 收支紀錄-新增編輯.md 點擊儲存 (record form, 由上而下判斷，符合即停止):
+    //   validation, record gone, account archived, category disabled, card archived, store disabled, minimum balance, reminder, write.
+    // 收支紀錄-新增編輯.md 刪除 Dialog 情境: record gone, reminder, write.
+    // 信用卡-繳款.md 點擊儲存: payment gone, card archived (add), deduct account archived, minimum balance, reminder, write.
+    // 信用卡-繳款.md 刪除 Dialog 情境: payment gone, reminder, write.
+    // Each case makes two checks hold in one save or delete (each adjacent pair, each check against the minimum balance block and against the
+    // reminder block, and each check again after 仍要儲存 or 仍要刪除) and expects the outcome of the earlier check. Each case has a world of its own.
+
+    private class OrderCase<T>(val name: String, val expected: T, val run: () -> T)
+
+    private fun <T> assertOrder(cases: List<OrderCase<T>>) {
+        val failures = cases.mapNotNull { case ->
+            val actual = case.run()
+            if (actual == case.expected) null else "${case.name}: expected ${case.expected}, got $actual"
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    /** A world for one case of the record form: 低餘額 (TWD, initial 3,000, minimum balance 1,000) holds the record. */
+    private class RecordOrderWorld {
+        val w = ReconciliationWorld()
+        val stores = StoreService(w.storeRepo, w.transactionRepo)
+        val low = w.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        private val base = TransactionFormModel(w.transactions, w.accounts, w.categories, w.balances, stores, w.cards, w.reconciliation)
+        private val model = RecordFormModel(
+            w.transactions, w.accounts, w.categories, w.balances, { w.today }, null, stores = stores, cards = w.cards, reconciliation = w.reconciliation,
+        )
+        private val currencyOf: (String?) -> Currency? = { id -> id?.let(w.accounts::get)?.currency }
+
+        /** Expense 500 on 低餘額 on 2026/10/10: the balance is 2,500, and an amount of 2,600 takes it to 400, below the minimum. */
+        fun expense(): Transaction = w.expense(low, 500, day(2026, 10, 10))
+
+        fun form(record: Transaction): TransactionForm = assertNotNull(base.load(record.id))
+
+        fun save(form: TransactionForm, editId: String?, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false): SaveOutcome =
+            model.performSave(RecordSaveRequest(form, editId, minimumConfirmed, reconciledConfirmed))
+
+        fun delete(id: String, reconciledConfirmed: Boolean = false): DeleteOutcome = model.performDelete(id, reconciledConfirmed)
+
+        fun gone(record: Transaction) {
+            w.transactionRepo.delete(record.id)
+        }
+
+        fun reconcileLow() = w.reconcile(low, month(2026, 10))
+
+        /** 封存戶 (initial 3,000, minimum balance 1,000), archived: an amount of 2,600 on it takes it to 400. */
+        fun archivedAccount(): String {
+            val account = w.accounts.create("封存戶", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+            w.archive(account)
+            return account.id
+        }
+
+        fun disabledCategory(type: CategoryType = CategoryType.EXPENSE): String {
+            val category = w.categories.add(type, "交通")
+            w.categories.disable(category.id)
+            return category.id
+        }
+
+        /** 卡A, bound to 低餘額, archived. */
+        fun withArchivedCard(form: TransactionForm): TransactionForm {
+            val card = w.card(low, "卡A")
+            val next = RecordFormRules.selectPaymentMethod(form, card.id, currencyOf)
+            w.archive(card)
+            return next
+        }
+
+        fun disabledStore(): String {
+            val store = stores.add(StoreDraft("全聯"))
+            stores.disable(store.id)
+            return store.id
+        }
+
+        fun disableOwnCategory() = w.categories.disable(w.food.id)
+
+        fun failNextWrite() {
+            w.flakyTransactions.failNextSave = true
+        }
+
+        fun failStatusWrite() {
+            w.entryRepo.failOnSave = true
+        }
+    }
+
+    private val tooLongNote = "備".repeat(101)
+    private val goneMessage = SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。")
+    private val invalidMessage = SaveOutcome.Stay("儲存失敗，請重新操作。")
+    private val accountMessage = SaveOutcome.Stay("儲存失敗，帳戶(封存戶)已封存，請重新選擇。", setOf(FormField.Account))
+    private val categoryMessage = SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category))
+    private val cardMessage = SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage("卡A"), setOf(FormField.Card))
+    private val storeMessage = SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store))
+
+    private fun recordCase(name: String, expected: SaveOutcome, block: RecordOrderWorld.() -> SaveOutcome) =
+        OrderCase(name, expected) { RecordOrderWorld().block() }
+
+    private fun isMinimum(outcome: SaveOutcome) = outcome is SaveOutcome.ConfirmMinimum
+
+    private fun isReminder(outcome: SaveOutcome) = outcome is SaveOutcome.ConfirmReconciled
+
+    @Test
+    fun eachCheckOfTheRecordSaveComesBeforeTheNextCheckAndBeforeBothDialogs() {
+        assertOrder(
+            listOf(
+                // adjacent pairs
+                recordCase("validation before record gone", invalidMessage) {
+                    val r = expense(); val f = form(r).copy(note = tooLongNote); gone(r); save(f, r.id)
+                },
+                recordCase("record gone before account archived", goneMessage) {
+                    val r = expense(); val f = form(r).copy(accountId = archivedAccount()); gone(r); save(f, r.id)
+                },
+                recordCase("account archived before category disabled", accountMessage) {
+                    val r = expense(); save(form(r).copy(accountId = archivedAccount(), categoryId = disabledCategory()), r.id)
+                },
+                recordCase("category disabled before card archived", categoryMessage) {
+                    val r = expense(); save(withArchivedCard(form(r)).copy(categoryId = disabledCategory()), r.id)
+                },
+                recordCase("card archived before store disabled", cardMessage) {
+                    val r = expense(); save(withArchivedCard(form(r)).copy(storeId = disabledStore()), r.id)
+                },
+                recordCase("store disabled before minimum balance", storeMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", storeId = disabledStore()), r.id)
+                },
+                recordCase("minimum balance before reminder", SaveOutcome.ConfirmMinimum(emptyList())) {
+                    val r = expense(); reconcileLow()
+                    save(form(r).copy(amountText = "2600"), r.id).let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
+                },
+                recordCase("reminder before write", SaveOutcome.ConfirmReconciled(emptyList())) {
+                    val r = expense(); reconcileLow(); failNextWrite()
+                    save(form(r).copy(amountText = "600"), r.id).let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
+                },
+                // each check against the minimum balance block
+                recordCase("validation before minimum balance", invalidMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", note = tooLongNote), r.id)
+                },
+                recordCase("record gone before minimum balance", goneMessage) {
+                    val r = expense(); val f = form(r).copy(amountText = "2600"); gone(r); save(f, r.id)
+                },
+                recordCase("account archived before minimum balance", accountMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", accountId = archivedAccount()), r.id)
+                },
+                recordCase("category disabled before minimum balance", categoryMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", categoryId = disabledCategory()), r.id)
+                },
+                recordCase("card archived before minimum balance", cardMessage) {
+                    // A card record has no effect on an account: an income of 2,000 that becomes a card refund lowers 低餘額 from 1,500 to -500.
+                    val r = w.income(low, 2_000, day(2026, 10, 10)); w.expense(low, 3_500, day(2026, 10, 11))
+                    save(withArchivedCard(form(r)), r.id)
+                },
+                // each check against the reminder block (低餘額 reconciled for 2026/10, the month of the record)
+                recordCase("validation before reminder", invalidMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(note = tooLongNote), r.id)
+                },
+                recordCase("record gone before reminder", goneMessage) {
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "600"); gone(r); save(f, r.id)
+                },
+                recordCase("account archived before reminder", accountMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(accountId = archivedAccount()), r.id)
+                },
+                recordCase("category disabled before reminder", categoryMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(categoryId = disabledCategory()), r.id)
+                },
+                recordCase("card archived before reminder", cardMessage) {
+                    val r = expense(); reconcileLow(); save(withArchivedCard(form(r)), r.id)
+                },
+                recordCase("store disabled before reminder", storeMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(storeId = disabledStore()), r.id)
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun eachCheckOfTheRecordSaveRunsAgainAfterSaveAnywayOfEitherDialog() {
+        assertOrder(
+            listOf(
+                // after 仍要儲存 of the minimum balance dialog (the amount of 2,600 still breaks the minimum balance)
+                recordCase("record gone after the minimum balance dialog", goneMessage) {
+                    // The own category of the record is disabled: without the row of the gone record, the category row would stop the save.
+                    val r = expense(); val f = form(r).copy(amountText = "2600"); disableOwnCategory(); gone(r)
+                    save(f, r.id, minimumConfirmed = true)
+                },
+                recordCase("account archived after the minimum balance dialog", accountMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", accountId = archivedAccount()), r.id, minimumConfirmed = true)
+                },
+                recordCase("category disabled after the minimum balance dialog", categoryMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", categoryId = disabledCategory()), r.id, minimumConfirmed = true)
+                },
+                recordCase("card archived after the minimum balance dialog", cardMessage) {
+                    val r = w.income(low, 2_000, day(2026, 10, 10)); w.expense(low, 3_500, day(2026, 10, 11))
+                    save(withArchivedCard(form(r)), r.id, minimumConfirmed = true)
+                },
+                recordCase("store disabled after the minimum balance dialog", storeMessage) {
+                    val r = expense(); save(form(r).copy(amountText = "2600", storeId = disabledStore()), r.id, minimumConfirmed = true)
+                },
+                recordCase("reminder after the minimum balance dialog", SaveOutcome.ConfirmReconciled(emptyList())) {
+                    val r = expense(); reconcileLow()
+                    save(form(r).copy(amountText = "2600"), r.id, minimumConfirmed = true)
+                        .let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
+                },
+                // after 仍要儲存 of the reminder (低餘額 reconciled for 2026/10)
+                recordCase("record gone after the reminder", goneMessage) {
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "600"); disableOwnCategory(); gone(r)
+                    save(f, r.id, reconciledConfirmed = true)
+                },
+                recordCase("account archived after the reminder", accountMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(accountId = archivedAccount()), r.id, reconciledConfirmed = true)
+                },
+                recordCase("category disabled after the reminder", categoryMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(categoryId = disabledCategory()), r.id, reconciledConfirmed = true)
+                },
+                recordCase("card archived after the reminder", cardMessage) {
+                    val r = expense(); reconcileLow(); save(withArchivedCard(form(r)), r.id, reconciledConfirmed = true)
+                },
+                recordCase("store disabled after the reminder", storeMessage) {
+                    val r = expense(); reconcileLow(); save(form(r).copy(storeId = disabledStore()), r.id, reconciledConfirmed = true)
+                },
+                recordCase("minimum balance after the reminder", SaveOutcome.ConfirmMinimum(emptyList())) {
+                    val r = expense(); reconcileLow()
+                    save(form(r).copy(amountText = "2600"), r.id, reconciledConfirmed = true)
+                        .let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun eachCheckOfTheRecordDeleteComesBeforeTheNextCheckAndRunsAgainAfterDeleteAnyway() {
+        val goneDelete = DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。")
+        fun case(name: String, expected: DeleteOutcome, block: RecordOrderWorld.() -> DeleteOutcome) = OrderCase(name, expected) { RecordOrderWorld().block() }
+        assertOrder(
+            listOf(
+                case("record gone before reminder", goneDelete) { val r = expense(); reconcileLow(); gone(r); delete(r.id) },
+                case("reminder before write", DeleteOutcome.ConfirmReconciled(emptyList())) {
+                    val r = expense(); reconcileLow(); failStatusWrite()
+                    delete(r.id).let { if (it is DeleteOutcome.ConfirmReconciled) DeleteOutcome.ConfirmReconciled(emptyList()) else it }
+                },
+                case("record gone after the reminder", goneDelete) { val r = expense(); reconcileLow(); gone(r); delete(r.id, reconciledConfirmed = true) },
+            ),
+        )
+    }
+
+    /** A world for one case of the payment form: 卡A is bound to 低餘額 (TWD, initial 3,000, minimum balance 1,000). */
+    private class PaymentOrderWorld {
+        val w = ReconciliationWorld()
+        val low = w.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        val card = w.card(low, "卡A")
+        val october20 = day(2026, 10, 20)
+
+        private fun model(entry: PaymentFormEntry) = PaymentFormModel(
+            w.payments, w.cards, w.accounts, w.unpaid, w.balances, { w.today }, entry, reconciliation = w.reconciliation,
+        )
+
+        /** A payment of 500 from 低餘額 on 2026/10/10: the balance is 2,500, and an amount of 2,600 takes it to 400. */
+        fun payment(): CardPayment = w.pay(card, 500, day(2026, 10, 10), low)
+
+        fun save(
+            entry: PaymentFormEntry,
+            amount: Long,
+            accountId: String = low.id,
+            minimumConfirmed: Boolean = false,
+            reconciledConfirmed: Boolean = false,
+        ): PaymentSaveOutcome = model(entry).performSave(
+            PaymentSaveRequest(PaymentForm(amount.toString(), october20, accountId, ""), entry, amount, minimumConfirmed, reconciledConfirmed),
+        )
+
+        fun add(amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false) =
+            save(PaymentFormEntry.Add(card.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
+
+        fun goneEdit(amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false): PaymentSaveOutcome {
+            val p = payment()
+            w.paymentRepo.delete(p.id)
+            return save(PaymentFormEntry.Edit(p.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
+        }
+
+        fun delete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome =
+            model(PaymentFormEntry.Edit(id)).performDelete(id, reconciledConfirmed)
+
+        fun reconcileCard() = w.reconcile(card, month(2026, 10))
+
+        fun archiveCard() = w.archive(card)
+
+        /** 封存戶 (initial 3,000, minimum balance 1,000), archived: a payment of 2,600 from it takes it to 400. */
+        fun archivedAccount(): String {
+            val account = w.accounts.create("封存戶", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+            w.archive(account)
+            return account.id
+        }
+
+        fun failStatusWrite() {
+            w.entryRepo.failOnSave = true
+        }
+    }
+
+    @Test
+    fun eachCheckOfThePaymentSaveComesBeforeTheNextCheckAndBeforeBothDialogsAndRunsAgainAfterSaveAnyway() {
+        val gone = PaymentSaveOutcome.GoBack("儲存失敗，此繳款已不存在。", PaymentFormOrigin.CardPage)
+        val cardArchived = PaymentSaveOutcome.GoBack("儲存失敗，此信用卡(卡A)已封存，無法繳款。", PaymentFormOrigin.CardPage)
+        val accountArchived = PaymentSaveOutcome.Stay("儲存失敗，帳戶(封存戶)已封存，請重新選擇。", setOf(PaymentField.Account))
+        val minimum = PaymentSaveOutcome.ConfirmMinimum(emptyList())
+        val reminder = PaymentSaveOutcome.ConfirmReconciled(emptyList())
+        fun PaymentSaveOutcome.kind() = when (this) {
+            is PaymentSaveOutcome.ConfirmMinimum -> minimum
+            is PaymentSaveOutcome.ConfirmReconciled -> reminder
+            else -> this
+        }
+        fun case(name: String, expected: PaymentSaveOutcome, block: PaymentOrderWorld.() -> PaymentSaveOutcome) =
+            OrderCase(name, expected) { PaymentOrderWorld().block().kind() }
+        assertOrder(
+            listOf(
+                // adjacent pairs (the card row is only for an add, the gone row only for an edit: they never hold together)
+                case("payment gone before deduct account archived", gone) { goneEdit(500, archivedAccount()) },
+                case("card archived before deduct account archived", cardArchived) { val a = archivedAccount(); archiveCard(); add(500, a) },
+                case("deduct account archived before minimum balance", accountArchived) { add(2_600, archivedAccount()) },
+                case("minimum balance before reminder", minimum) { reconcileCard(); add(2_600) },
+                case("reminder before write", reminder) { reconcileCard(); failStatusWrite(); add(500) },
+                // each check against the minimum balance block
+                case("payment gone before minimum balance", gone) { goneEdit(2_600) },
+                case("card archived before minimum balance", cardArchived) { archiveCard(); add(2_600) },
+                // each check against the reminder block (卡A reconciled for 2026/10)
+                case("payment gone before reminder", gone) { reconcileCard(); goneEdit(500) },
+                case("payment gone before the reminder of the deduct account", gone) {
+                    val p = payment(); w.reconcile(low, month(2026, 10)); w.paymentRepo.delete(p.id); save(PaymentFormEntry.Edit(p.id), 500)
+                },
+                case("card archived before reminder", cardArchived) { reconcileCard(); archiveCard(); add(500) },
+                case("deduct account archived before reminder", accountArchived) { reconcileCard(); add(500, archivedAccount()) },
+                // after 仍要儲存 of the minimum balance dialog
+                case("payment gone after the minimum balance dialog", gone) { goneEdit(2_600, minimumConfirmed = true) },
+                case("card archived after the minimum balance dialog", cardArchived) { archiveCard(); add(2_600, minimumConfirmed = true) },
+                case("deduct account archived after the minimum balance dialog", accountArchived) {
+                    add(2_600, archivedAccount(), minimumConfirmed = true)
+                },
+                case("reminder after the minimum balance dialog", reminder) { reconcileCard(); add(2_600, minimumConfirmed = true) },
+                // after 仍要儲存 of the reminder
+                case("payment gone after the reminder", gone) { reconcileCard(); goneEdit(500, reconciledConfirmed = true) },
+                case("card archived after the reminder", cardArchived) { reconcileCard(); archiveCard(); add(500, reconciledConfirmed = true) },
+                case("deduct account archived after the reminder", accountArchived) {
+                    reconcileCard(); add(500, archivedAccount(), reconciledConfirmed = true)
+                },
+                case("minimum balance after the reminder", minimum) { reconcileCard(); add(2_600, reconciledConfirmed = true) },
+                // the checks of the service again after one dialog while the other dialog would also show: the check decides, not the dialog
+                case("card archived after the minimum balance dialog, before the reminder", cardArchived) {
+                    reconcileCard(); archiveCard(); add(2_600, minimumConfirmed = true)
+                },
+                case("deduct account archived after the minimum balance dialog, before the reminder", accountArchived) {
+                    reconcileCard(); add(2_600, archivedAccount(), minimumConfirmed = true)
+                },
+                case("card archived after the reminder, before the minimum balance dialog", cardArchived) {
+                    reconcileCard(); archiveCard(); add(2_600, reconciledConfirmed = true)
+                },
+                case("deduct account archived after the reminder, before the minimum balance dialog", accountArchived) {
+                    reconcileCard(); add(2_600, archivedAccount(), reconciledConfirmed = true)
+                },
+            ),
+        )
+    }
+
+    @Test
+    fun eachCheckOfThePaymentDeleteComesBeforeTheNextCheckAndRunsAgainAfterDeleteAnyway() {
+        val gone = PaymentDeleteOutcome.GoBack("刪除失敗，此繳款已不存在。", PaymentFormOrigin.CardPage)
+        val reminder = PaymentDeleteOutcome.ConfirmReconciled(emptyList())
+        fun case(name: String, expected: PaymentDeleteOutcome, block: PaymentOrderWorld.() -> PaymentDeleteOutcome) =
+            OrderCase(name, expected) { PaymentOrderWorld().block().let { if (it is PaymentDeleteOutcome.ConfirmReconciled) reminder else it } }
+        assertOrder(
+            listOf(
+                case("payment gone before reminder", gone) { val p = payment(); reconcileCard(); w.paymentRepo.delete(p.id); delete(p.id) },
+                case("reminder before write", reminder) { val p = payment(); reconcileCard(); failStatusWrite(); delete(p.id) },
+                case("payment gone after the reminder", gone) {
+                    val p = payment(); reconcileCard(); w.paymentRepo.delete(p.id); delete(p.id, reconciledConfirmed = true)
+                },
+            ),
+        )
+    }
+
     // ---- 已對帳月份提醒 Dialog 情境 (儲存) ----
 
     @Test
