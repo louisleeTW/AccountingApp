@@ -291,7 +291,6 @@ class MonthlyChartViewTest {
         val page = page()
         val loaded = page.load(october, ticket = 1)
 
-        // Run A: the default type is the expense, which has no record.
         assertEquals(ChartType.EXPENSE, loaded.type)
         assertTrue(loaded.ring?.blocks?.isEmpty() == true)
         assertEquals("本月無資料", loaded.ring?.emptyText)
