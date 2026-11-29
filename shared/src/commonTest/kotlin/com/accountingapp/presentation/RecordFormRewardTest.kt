@@ -19,6 +19,7 @@ import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.points.PointsRecord
+import com.accountingapp.domain.points.PointsRecordRepository
 import com.accountingapp.domain.points.PointsService
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.store.InMemoryStoreRepository
@@ -28,6 +29,7 @@ import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
+import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import kotlinx.coroutines.test.runTest
@@ -44,13 +46,32 @@ import kotlin.test.assertTrue
  * gets the points repository, so a points reward lands where the points service reads it. The fixed categories exist as after
  * the first open of the app ([firstOpen] false leaves the database as new, see [prepareFirstOpen]).
  */
+/** Counts the reads of every record, so a test can show that a read scans nothing. */
+private class RewardReadCountingTransactions(
+    private val inner: InMemoryTransactionRepository = InMemoryTransactionRepository(),
+) : TransactionRepository by inner {
+    var scans = 0
+
+    override fun getAll(): List<Transaction> = inner.getAll().also { scans++ }
+
+    override fun getAllWithItems(): List<Transaction> = inner.getAllWithItems().also { scans++ }
+}
+
+private class RewardReadCountingPoints(
+    private val inner: InMemoryPointsRecordRepository = InMemoryPointsRecordRepository(),
+) : PointsRecordRepository by inner {
+    var scans = 0
+
+    override fun getAll(): List<PointsRecord> = inner.getAll().also { scans++ }
+}
+
 private class RewardFormWorld(firstOpen: Boolean = true) {
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
-    val transactionRepo = InMemoryTransactionRepository()
+    val transactionRepo = RewardReadCountingTransactions()
     val storeRepo = InMemoryStoreRepository()
     val cardRepo = InMemoryCardRepository()
-    val pointsRepo = InMemoryPointsRecordRepository()
+    val pointsRepo = RewardReadCountingPoints()
     val accounts = AccountService(accountRepo, pointsRepo, cardRepo)
     val cardService = CardService(cardRepo, accountRepo)
     val categories = CategoryService(categoryRepo)
@@ -1326,6 +1347,34 @@ class RecordFormRewardTest {
         assertFalse(view.recalculateEnabled)
         assertEquals("此信用卡沒有回饋率", view.recalculateDisabledTitle)
         assertNull(view.rewardError)
+    }
+
+    @Test
+    fun readingTheRecordOfAnEditWithoutACardScansNoTransactionAndNoPointsRecord() {
+        val plain = f.transactions.add(TransactionDraft(TransactionType.EXPENSE, f.today, 300, f.bank.id, categoryId = f.food.id))
+        val m = f.newModel(plain.id)
+        m.open()
+        f.transactionRepo.scans = 0
+        f.pointsRepo.scans = 0
+
+        val read = m.readRecord()
+
+        assertIs<RecordRead.Found>(read)
+        assertNull(read.postedRewardAccountId)
+        assertEquals(0, f.transactionRepo.scans)
+        assertEquals(0, f.pointsRepo.scans)
+    }
+
+    @Test
+    fun readingTheRecordOfAnEditWithACardStillFindsTheAccountOfThePostedReward() {
+        val saved = f.savedExpense(cardA, 1_000)
+        val m = f.newModel(saved.id)
+        m.open()
+
+        val read = m.readRecord()
+
+        assertIs<RecordRead.Found>(read)
+        assertEquals(f.rewardBank.id, read.postedRewardAccountId)
     }
 
     @Test

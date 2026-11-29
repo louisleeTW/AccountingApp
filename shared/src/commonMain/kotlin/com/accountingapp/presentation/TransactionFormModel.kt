@@ -1937,7 +1937,7 @@ class RecordFormModel(
                     fromCurrency = accounts.get(it.accountId)?.currency ?: Currency.TWD,
                     toCurrency = it.toAccountId?.let(accounts::get)?.currency,
                     store = it.storeId?.let { storeId -> stores?.get(storeId) },
-                    postedRewardAccountId = transactions.postedRewardAccountIdOf(it.id),
+                    postedRewardAccountId = if (it.cardId != null) transactions.postedRewardAccountIdOf(it.id) else null,
                 )
             } ?: RecordRead.Gone
         } catch (e: Exception) {
