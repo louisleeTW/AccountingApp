@@ -1597,36 +1597,36 @@ class RecurringFormStage4ContentTest {
         assertEquals(listOf("每 N 天"), chosenMenuRows())
     }
 
-    /** The pixels in [rect] of the window whose colour is [colour] (each channel within 2). */
-    private fun pixelsOfColourIn(bitmap: Bitmap, rect: androidx.compose.ui.geometry.Rect, colour: Color): Int {
-        val want = colour.toArgb()
-        var count = 0
-        for (x in rect.left.toInt() until rect.right.toInt()) {
-            for (y in rect.top.toInt() until rect.bottom.toInt()) {
-                val pixel = bitmap.getPixel(x, y)
-                val near = listOf(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
-                    .all { channel -> kotlin.math.abs(channel(pixel) - channel(want)) <= 2 }
-                if (near) count++
-            }
-        }
-        return count
-    }
-
     private fun fieldBox(label: String) = compose.onNode(hasClickAction() and hasText(label)).fetchSemanticsNode().boundsInRoot
 
+    /**
+     * The border ring of a field box, read on pixels that only the border can colour (the label and the trailing icon sit
+     * inside the 16 dp padding): the first pixel of the left edge and the last pixel of the right edge at mid height, and
+     * the last pixel row of the bottom edge at mid width. The phone has density 1, so 1 dp is 1 px.
+     */
+    private fun borderRing(bitmap: Bitmap, box: androidx.compose.ui.geometry.Rect): List<Int> {
+        val left = box.left.toInt()
+        val right = box.right.toInt()
+        val bottom = box.bottom.toInt()
+        val middleY = ((box.top + box.bottom) / 2).toInt()
+        val middleX = ((box.left + box.right) / 2).toInt()
+        return listOf(bitmap.getPixel(left, middleY), bitmap.getPixel(right - 1, middleY), bitmap.getPixel(middleX, bottom - 1))
+    }
+
     @Test
-    fun aPickFieldWhoseMenuIsOpenDrawsTheAccentBorderAndTheClosedFieldDoesNot() {
+    fun aPickFieldWhoseMenuIsOpenDrawsTheAccentBorderAndTheClosedFieldDrawsTheOutline() {
         show(world.foreignCardForm())
-        val accent = Color(0xFF00796B)
+        val accent = Color(0xFF00796B).toArgb()
+        val outline = Color(0xFFD5E3DF).toArgb()
         val box = fieldBox("消費幣別 *")
-        assertEquals(0, pixelsOfColourIn(drawWindow(), box, accent), "a closed field has no accent colour (the control of this scan)")
+        assertEquals(listOf(outline, outline, outline), borderRing(drawWindow(), box), "the closed field draws the 1 dp outline colour on the left, the right and the bottom edge")
 
         tapField("消費幣別 *")
 
-        assertTrue(pixelsOfColourIn(drawWindow(), box, accent) > 0, "the open field draws the 2 dp accent border and the accent label")
+        assertEquals(listOf(accent, accent, accent), borderRing(drawWindow(), box), "the open field draws the 2 dp accent border on the left, the right and the bottom edge")
         compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("USD")).onFirst().performClick()
         compose.waitForIdle()
-        assertEquals(0, pixelsOfColourIn(drawWindow(), fieldBox("消費幣別 *"), accent), "the border goes away when the menu closes")
+        assertEquals(listOf(outline, outline, outline), borderRing(drawWindow(), fieldBox("消費幣別 *")), "the border returns to the outline colour when the menu closes")
     }
 
     // --- the fill of 入帳金額 (node 236:285): the `border` colour of the theme, no outline ---
