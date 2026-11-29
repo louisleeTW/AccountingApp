@@ -8,10 +8,12 @@ import com.accountingapp.domain.fail
 import com.accountingapp.domain.reconciliation.ReconciliationService
 import com.accountingapp.domain.reconciliation.ReconciliationStatus
 import com.accountingapp.domain.systemToday
+import com.accountingapp.domain.monthly.CategoryShare
 import com.accountingapp.domain.monthly.CategoryTotals
 import com.accountingapp.domain.monthly.MonthData
 import com.accountingapp.domain.monthly.MonthPayment
 import com.accountingapp.domain.monthly.MonthRecord
+import com.accountingapp.domain.monthly.MonthlyChartsService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
@@ -403,6 +405,226 @@ class MonthlyViewSwitch(private val today: () -> CalendarDate) {
 
     private fun entry(): MonthlyViewSwitchState =
         MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, mapOf(MonthlyView.LIST to newTicket()))
+}
+
+/** The fixed texts of the chart view (月度檢視-月份清單.md 圖表; frames `stage-4 月份圖表 ...`). */
+object MonthlyChartTexts {
+    const val RING_TITLE = "分類收支佔比"
+    const val BARS_TITLE = "近 12 個月收支"
+    const val LINE_TITLE = "淨資產走勢"
+
+    /** The empty state of the ring: the selected month has no record of the shown type. */
+    const val RING_EMPTY = "本月無資料"
+
+    /** The empty state of the bars: the income and the expense of all 12 months are 0. */
+    const val BARS_EMPTY = "近 12 個月無資料"
+
+    /** The empty state of the line: no active account and no active card. */
+    const val LINE_EMPTY = "無資料"
+
+    /** The word of the tap text of a point of the line: `2026/10 淨資產 NT$ 61,840`. */
+    const val NET_ASSETS = "淨資產"
+}
+
+/** The type switch of the ring (類型切換): 支出 is the default. */
+enum class ChartType(val label: String) {
+    EXPENSE("支出"),
+    INCOME("收入"),
+}
+
+/**
+ * One block of the ring and of its legend. [tapText] is what a tap shows: name, amount, and percentage (`餐飲 NT$ 3,000 37.0%`).
+ * [percentTenths] is the share in tenths of a percent for the drawing (370 is 37.0 %).
+ */
+data class RingBlockItem(
+    val name: String,
+    val amount: Long,
+    val amountText: String,
+    val percentTenths: Int,
+    val percentText: String,
+    val isOthers: Boolean,
+    val tapText: String,
+)
+
+/** The ring of one type. [emptyText] is set, and [blocks] is empty, when the month has no record of the type. */
+data class RingChartState(val blocks: List<RingBlockItem>, val totalText: String, val emptyText: String?)
+
+/** The two bars of one month. [label] is `yy/MM`; [incomeTapText] is `2026/10 收入 NT$ 50,330`. */
+data class MonthBarItem(
+    val label: String,
+    val income: Long,
+    val expense: Long,
+    val incomeTapText: String,
+    val expenseTapText: String,
+)
+
+data class BarChartState(val items: List<MonthBarItem>, val emptyText: String?)
+
+/** One point of the line. [label] is `yy/MM`; [tapText] is `2026/10 淨資產 NT$ 61,840` (`-NT$ 1,200` when negative). */
+data class NetAssetItem(val label: String, val netAssets: Long, val tapText: String)
+
+data class LineChartState(val points: List<NetAssetItem>, val emptyText: String?)
+
+/** The three charts of one month, ready to draw. The ring of the other type is held too, so the type switch needs no read. */
+data class MonthlyChartsState(
+    val monthText: String,
+    val expense: RingChartState,
+    val income: RingChartState,
+    val bars: BarChartState,
+    val line: LineChartState,
+) {
+    fun ring(type: ChartType): RingChartState = if (type == ChartType.EXPENSE) expense else income
+}
+
+/** Screen logic of the chart view: the texts and the empty states of the three charts of one month. */
+class MonthlyChartsViewModel(private val charts: MonthlyChartsService) {
+    /** Reads the three charts once. A failed read throws. */
+    fun load(month: YearMonth): MonthlyChartsState {
+        val data = charts.load(month)
+        return MonthlyChartsState(
+            monthText = MonthlyViewModel.monthText(month),
+            expense = ring(data.expense),
+            income = ring(data.income),
+            bars = BarChartState(
+                items = data.bars.map { bar ->
+                    val text = MonthlyViewModel.monthText(bar.month)
+                    MonthBarItem(
+                        label = label(bar.month),
+                        income = bar.income,
+                        expense = bar.expense,
+                        incomeTapText = "$text ${ChartType.INCOME.label} ${TwdFormat.twd(bar.income)}",
+                        expenseTapText = "$text ${ChartType.EXPENSE.label} ${TwdFormat.twd(bar.expense)}",
+                    )
+                },
+                emptyText = MonthlyChartTexts.BARS_EMPTY.takeIf { data.barsAreEmpty },
+            ),
+            line = LineChartState(
+                points = data.netAssets.map {
+                    NetAssetItem(
+                        label = label(it.month),
+                        netAssets = it.netAssets,
+                        tapText = "${MonthlyViewModel.monthText(it.month)} ${MonthlyChartTexts.NET_ASSETS} ${TwdFormat.twd(it.netAssets)}",
+                    )
+                },
+                emptyText = MonthlyChartTexts.LINE_EMPTY.takeIf { data.netAssets.isEmpty() },
+            ),
+        )
+    }
+
+    private fun ring(share: CategoryShare) = RingChartState(
+        blocks = share.blocks.map {
+            val amountText = TwdFormat.twd(it.amount)
+            RingBlockItem(it.name, it.amount, amountText, it.percentTenths, it.percentText, it.isOthers, "${it.name} $amountText ${it.percentText}")
+        },
+        totalText = TwdFormat.twd(share.total),
+        emptyText = MonthlyChartTexts.RING_EMPTY.takeIf { share.isEmpty },
+    )
+
+    /** The label of a month on the axis: `yy/MM`. */
+    private fun label(month: YearMonth): String = "${(month.year % 100).toString().padStart(2, '0')}/${month.month.toString().padStart(2, '0')}"
+}
+
+/**
+ * What the chart view holds between loads. [month] is the month that the switcher shows after the last load ended: the loaded month, or
+ * the last month that loaded after a failed query; after a first failure, the month that was asked for. [content] is null until a
+ * load succeeded in this visit. [message] is the query failure of the last load, else null.
+ */
+data class MonthlyChartsPageState(
+    val month: YearMonth,
+    val content: MonthlyChartsState?,
+    val type: ChartType,
+    val message: UserMessage?,
+) {
+    val monthText: String get() = MonthlyViewModel.monthText(month)
+
+    /** The ring of the shown type, or null while no chart is held. */
+    val ring: RingChartState? get() = content?.ring(type)
+}
+
+/** What the area of the three charts shows: Loading, the charts, or nothing (the first load failed). */
+sealed class ChartsBody {
+    data object Loading : ChartsBody()
+
+    data class Charts(val state: MonthlyChartsState, val type: ChartType) : ChartsBody() {
+        val ring: RingChartState get() = state.ring(type)
+    }
+
+    /** The first load of the visit failed and no chart was shown before: no chart, only the error message. */
+    data object Unavailable : ChartsBody()
+}
+
+/** Picks what the chart area shows: [loading] (from [MonthlyViewSwitchState.loading] of the view 圖表) wins; else the held charts, else nothing. */
+fun chartsBody(state: MonthlyChartsPageState, loading: Boolean): ChartsBody = when {
+    loading -> ChartsBody.Loading
+    state.content != null -> ChartsBody.Charts(state.content, state.type)
+    else -> ChartsBody.Unavailable
+}
+
+/**
+ * Screen logic of the query of the chart view (月度檢視-月份清單 圖表, 情境: 載入與切換月份). The three charts load together in one call of
+ * [load]. A query that fails keeps the charts of the last good query and its month; when there is none (the first load of the visit), it
+ * shows no chart and keeps the month that was asked for. Both give the query failure message. The type switch of the ring needs no load:
+ * [selectType] changes only the type, and the type stays through month switches and failures until [open].
+ *
+ * The screen calls [load] on the IO thread with the ticket of the load that [MonthlyViewSwitchState.loads] gave for the view 圖表, and then
+ * [MonthlyViewSwitch.settle] with the month of the returned state. A load whose ticket is not the newest that started, or that started
+ * before the last [open], applies nothing and gives no message: the newer load decides.
+ */
+class MonthlyChartsPageModel(
+    private val charts: MonthlyChartsViewModel,
+    initialMonth: YearMonth,
+) {
+    /** The month and the charts of the last good load. */
+    private var lastGood: Pair<YearMonth, MonthlyChartsState>? = null
+    private var lastMessage: UserMessage? = null
+
+    /** Counts the visits: a load of an earlier visit applies nothing. */
+    @Volatile private var visit = 0
+
+    /** The newest ticket that a load started with. */
+    @Volatile private var newestTicket = 0
+
+    @Volatile var state: MonthlyChartsPageState = MonthlyChartsPageState(initialMonth, content = null, type = ChartType.EXPENSE, message = null)
+        private set
+
+    /** Enter the page: no charts of an earlier visit, no message, the type 支出, and [month] on the switcher. */
+    fun open(month: YearMonth): MonthlyChartsPageState {
+        visit++
+        lastGood = null
+        state = MonthlyChartsPageState(month, content = null, type = ChartType.EXPENSE, message = null)
+        return state
+    }
+
+    /** Shows the ring of [type] from the charts that are held; reads nothing. */
+    fun selectType(type: ChartType): MonthlyChartsPageState {
+        state = state.copy(type = type)
+        return state
+    }
+
+    /**
+     * Reads the three charts of [month]. A cancelled read is thrown again. A read that ends after a newer load started (a switch while it
+     * ran), or after [open], changes nothing: the state before is returned.
+     */
+    fun load(month: YearMonth, ticket: Int): MonthlyChartsPageState {
+        val inVisit = visit
+        if (ticket > newestTicket) newestTicket = ticket
+        val loaded = try {
+            charts.load(month)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            null
+        }
+        if (inVisit != visit || ticket != newestTicket) return state
+        state = if (loaded != null) {
+            lastGood = month to loaded
+            state.copy(month = month, content = loaded, message = null)
+        } else {
+            val message = nextMessage(lastMessage, QUERY_FAILED_MESSAGE, isError = true).also { lastMessage = it }
+            val good = lastGood
+            state.copy(month = good?.first ?: month, content = good?.second, message = message)
+        }
+        return state
+    }
 }
 
 /**
