@@ -649,6 +649,39 @@ class MonthlyChartsTest {
     }
 
     @Test
+    fun theRateOfARecordOnTheLastDayOfTheMonthIsTheLatestRateOfThatPointAndTheRateOfTheNextDayIsNot() {
+        val cashT = fx.accounts.create("Cash T", AccountType.CASH, 2_000)
+        val dollarU = fx.accounts.create("Dollar U", AccountType.CURRENT, 1_000, currency = Currency.USD, initialRate = fx.rate("30.00"))
+        fx.expense(october, 31, 100, "餐飲", cashT)
+        fx.expense(november, 1, 200, "餐飲", cashT)
+        fx.expense(october, 31, 100, "交通", dollarU, "31.00") // USD 1.00 at the rate 31.00 on the last day
+        fx.expense(november, 1, 100, "交通", dollarU, "33.00") // USD 1.00 at the rate 33.00 on the first day of the next month
+
+        val points = fx.load(november).netAssets
+
+        // 2,000 + USD 10.00 x the initial rate 30.00.
+        assertEquals(2_300L, points.single { it.month == september }.totalAssets)
+        // 1,900 + USD 9.00 x 31.00: the record of 10/31 counts, and its rate is the latest rate of the point.
+        assertEquals(2_179L, points.single { it.month == october }.totalAssets)
+        // 1,700 + USD 8.00 x 33.00.
+        assertEquals(1_964L, points.single { it.month == november }.totalAssets)
+    }
+
+    @Test
+    fun aRecordOnTheLastDayOfDecemberCountsInThePointOfDecemberAndOneOnTheFirstOfJanuaryDoesNot() {
+        val cashY = fx.accounts.create("Cash Y", AccountType.CASH, 1_000)
+        fx.expense(YearMonth(2026, 12), 31, 10, "餐飲", cashY)
+        fx.expense(YearMonth(2027, 1), 1, 5, "餐飲", cashY)
+
+        val points = fx.load(YearMonth(2027, 1)).netAssets
+
+        assertEquals(YearMonth(2026, 12), points[points.lastIndex - 1].month)
+        assertEquals(990L, points.single { it.month == YearMonth(2026, 12) }.totalAssets)
+        assertEquals(985L, points.single { it.month == YearMonth(2027, 1) }.totalAssets)
+        assertEquals(1_000L, points.single { it.month == YearMonth(2026, 11) }.totalAssets)
+    }
+
+    @Test
     fun aPaymentAndACardRecordCountInTheUnpaidAmountOfTheMonthOfTheirDateAndAfter() {
         fx.cardExpense(october, 31, 500, "餐飲")
         fx.pay(november, 1, 200)

@@ -286,6 +286,62 @@ class MonthlyChartViewTest {
     }
 
     @Test
+    fun theSwitchToATypeWithNoRecordShowsTheEmptyRingOfThatTypeAndNoBlockOfTheOtherType() {
+        fx.income(october, 25, 50_000, "薪資")
+        val page = page()
+        val loaded = page.load(october, ticket = 1)
+
+        // Run A: the default type is the expense, which has no record.
+        assertEquals(ChartType.EXPENSE, loaded.type)
+        assertTrue(loaded.ring?.blocks?.isEmpty() == true)
+        assertEquals("本月無資料", loaded.ring?.emptyText)
+
+        val income = page.selectType(ChartType.INCOME)
+
+        assertEquals(listOf(listOf("薪資", "NT$ 50,000", "100.0%")), income.ring?.blocks?.map { listOf(it.name, it.amountText, it.percentText) })
+        assertNull(income.ring?.emptyText)
+        assertNull(income.content?.bars?.emptyText)
+        assertNull(income.content?.line?.emptyText)
+
+        val back = page.selectType(ChartType.EXPENSE)
+
+        assertTrue(back.ring?.blocks?.isEmpty() == true)
+        assertEquals("本月無資料", back.ring?.emptyText)
+    }
+
+    @Test
+    fun theSwitchToTheIncomeTypeOfAMonthWithOnlyExpensesShowsTheEmptyRingAndNoBlockOfTheExpense() {
+        fx.expense(october, 3, 120, "餐飲")
+        val page = page()
+        val loaded = page.load(october, ticket = 1)
+
+        assertEquals(listOf(listOf("餐飲", "NT$ 120", "100.0%")), loaded.ring?.blocks?.map { listOf(it.name, it.amountText, it.percentText) })
+
+        val income = page.selectType(ChartType.INCOME)
+
+        assertEquals(ChartType.INCOME, income.type)
+        assertTrue(income.ring?.blocks?.isEmpty() == true)
+        assertEquals("本月無資料", income.ring?.emptyText)
+        assertNull(income.content?.bars?.emptyText)
+    }
+
+    @Test
+    fun theSwitchOfTheTypeInAMonthWithNoRecordShowsTheEmptyRingForBothTypes() {
+        fx.expense(YearMonth(2026, 11), 3, 120, "餐飲")
+        fx.income(YearMonth(2026, 9), 3, 500, "薪資")
+        val page = page()
+        page.load(YearMonth(2026, 12), ticket = 1)
+
+        val expense = page.state.ring
+        val income = page.selectType(ChartType.INCOME).ring
+
+        assertEquals("本月無資料", expense?.emptyText)
+        assertEquals("本月無資料", income?.emptyText)
+        assertTrue(expense?.blocks?.isEmpty() == true)
+        assertTrue(income?.blocks?.isEmpty() == true)
+    }
+
+    @Test
     fun theSwitchBackToExpenseShowsTheExpenseCategoriesAgain() {
         fx.addExampleTwo()
         val page = page()
