@@ -25,7 +25,9 @@ class ReconciliationCrossFeatureTest {
     private val bank = world.current("活存", 10_000)
     private val cash = world.cash("現金", 0)
     private val yushan = world.card(bank, "玉山卡", closingDay = 15, initialUnpaid = 0)
-    private val monthly = MonthlyService(world.transactionRepo, world.categoryRepo, world.accountRepo, world.storeRepo)
+    private val monthly = MonthlyService(
+        world.transactionRepo, world.categoryRepo, world.accountRepo, world.storeRepo, cards = world.cardRepo, payments = world.paymentRepo,
+    )
     private val budgets = BudgetService(InMemoryBudgetRepository(), world.accounts, world.categories, world.transactionRepo)
     private val adjustmentExpense = world.adjustmentCategory(CategoryType.EXPENSE)
     private val adjustmentIncome = world.adjustmentCategory(CategoryType.INCOME)

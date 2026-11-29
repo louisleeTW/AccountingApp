@@ -22,6 +22,10 @@ object FixedCategories {
     fun isFixedName(type: CategoryType, name: String): Boolean =
         ALL.any { it.type == type && Names.sameName(it.name, name) }
 
+    /** The fixed category of [type] and [name] among [categories], or null when it is not there. */
+    fun find(categories: Collection<Category>, type: CategoryType, name: String): Category? =
+        categories.firstOrNull { it.fixed && it.type == type && it.name == name }
+
     /** The place of a category in the fixed order, or null for an ordinary category. */
     internal fun rankOf(category: Category): Int? =
         if (!category.fixed) null else ALL.indexOfFirst { it.type == category.type && it.name == category.name }.takeIf { it >= 0 }

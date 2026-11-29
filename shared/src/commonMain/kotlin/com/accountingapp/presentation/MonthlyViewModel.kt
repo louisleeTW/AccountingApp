@@ -344,15 +344,25 @@ data class MonthlyViewSwitchState(val view: MonthlyView, val month: YearMonth, v
  * newly starts with Loading. The screen starts the load of each view that is in [MonthlyViewSwitchState.loading] and ends it with [settle].
  */
 class MonthlyViewSwitch(private val today: () -> CalendarDate) {
+    /** The ticket of the newest started load of each view; a ticket only grows, so no old load matches a new one. */
+    private val tickets = mutableMapOf<MonthlyView, Int>()
+
     var state: MonthlyViewSwitchState = entry()
         private set
 
-    /** Enter the page: 清單, the current month, loading. */
+    /** Enter the page: 清單, the current month, loading. A load that started before is stale from now on. */
     fun open(): MonthlyViewSwitchState = entry().also { state = it }
+
+    /**
+     * The ticket of the newest load of [view]. The screen reads it when it starts a load of [view] and gives it back to [settle] when
+     * that load ends.
+     */
+    fun ticketOf(view: MonthlyView): Int = tickets[view] ?: 0
 
     /** Shows [view] with the same month and Loading; the view that is shown already does not reload. */
     fun select(view: MonthlyView): MonthlyViewSwitchState {
         if (view == state.view) return state
+        started(view)
         state = state.copy(view = view, loading = state.loading + view)
         return state
     }
@@ -362,20 +372,31 @@ class MonthlyViewSwitch(private val today: () -> CalendarDate) {
     fun nextMonth(): MonthlyViewSwitchState = moveTo(state.month.next())
 
     /**
-     * Ends the load of [view]. [month] is the month that the load ended on: the month asked for, or the last month that loaded after a
-     * failed query. The switcher takes it when [view] is the view that is shown; the end of another view changes only its loading.
+     * Ends the load of [view] that has [ticket] (the value of [ticketOf] when the load started). A load that is not the newest of its
+     * view any more (a month switch, a view switch, or a new entry came after it) changes nothing: the newest load decides. [month] is the
+     * month that the load ended on: the month asked for, or the last month that loaded after a failed query. The switcher takes it when
+     * [view] is the view that is shown; the end of another view changes only its loading.
      */
-    fun settle(view: MonthlyView, month: YearMonth): MonthlyViewSwitchState {
+    fun settle(view: MonthlyView, month: YearMonth, ticket: Int): MonthlyViewSwitchState {
+        if (ticket != ticketOf(view)) return state
         state = state.copy(month = if (view == state.view) month else state.month, loading = state.loading - view)
         return state
     }
 
+    private fun started(view: MonthlyView) {
+        tickets[view] = ticketOf(view) + 1
+    }
+
     private fun moveTo(month: YearMonth): MonthlyViewSwitchState {
+        started(state.view)
         state = state.copy(month = month, loading = state.loading + state.view)
         return state
     }
 
-    private fun entry() = MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, setOf(MonthlyView.LIST))
+    private fun entry(): MonthlyViewSwitchState {
+        MonthlyView.entries.forEach(::started)
+        return MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, setOf(MonthlyView.LIST))
+    }
 }
 
 /**

@@ -158,7 +158,7 @@ internal class CardRewardPosting(
                 )
             }
         }
-        val category = categories.getAll().firstOrNull { it.fixed && it.type == CategoryType.INCOME && it.name == FixedCategories.CARD_REWARD }
+        val category = FixedCategories.find(categories.getAll(), CategoryType.INCOME, FixedCategories.CARD_REWARD)
             ?: fail(DomainError.FixedCategoryMissing)
         return {
             transactions.save(

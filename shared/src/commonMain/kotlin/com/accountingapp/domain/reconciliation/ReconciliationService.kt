@@ -146,9 +146,8 @@ class ReconciliationService(
             is Subject.OfCard -> if (positive) TransactionType.EXPENSE else TransactionType.INCOME
         }
         val categoryType = if (type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-        val category = categories.getAll().firstOrNull {
-            it.fixed && it.type == categoryType && it.name == FixedCategories.RECONCILIATION_ADJUSTMENT
-        } ?: fail(DomainError.FixedCategoryMissing)
+        val category = FixedCategories.find(categories.getAll(), categoryType, FixedCategories.RECONCILIATION_ADJUSTMENT)
+            ?: fail(DomainError.FixedCategoryMissing)
         return when (subject) {
             is Subject.OfAccount -> TransactionDraft(
                 type = type,

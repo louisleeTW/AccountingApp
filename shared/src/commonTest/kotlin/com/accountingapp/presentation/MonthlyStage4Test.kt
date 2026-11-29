@@ -12,11 +12,13 @@ import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardDraft
 import com.accountingapp.domain.card.CardPaymentDraft
 import com.accountingapp.domain.card.CardPaymentService
+import com.accountingapp.domain.card.CardRepository
 import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.card.InMemoryCardPaymentRepository
 import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
+import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
@@ -160,6 +162,27 @@ class MonthlyStage4Test {
     private fun MonthlyState.incomeRows() = income.map { it.label to it.amountText }
 
     private fun MonthlyState.row(id: String): RecordItem = records.single { it.id == id }
+
+    /** The end of the newest started load of [view]: the normal end that a screen reports. */
+    private fun MonthlyViewSwitch.settle(view: MonthlyView, month: YearMonth) = settle(view, month, ticketOf(view))
+
+    private class CountingCategories(private val inner: CategoryRepository) : CategoryRepository by inner {
+        var reads = 0
+
+        override fun getAll(): List<Category> {
+            reads++
+            return inner.getAll()
+        }
+    }
+
+    private class CountingCards(private val inner: CardRepository) : CardRepository by inner {
+        var reads = 0
+
+        override fun getAll(): List<Card> {
+            reads++
+            return inner.getAll()
+        }
+    }
 
     // ---- 分類月度合計: 計算範例二 ----
 
@@ -878,5 +901,143 @@ class MonthlyStage4Test {
         assertEquals(MonthlyView.CHARTS, state.view)
         assertEquals(october, state.month)
         assertEquals(setOf(MonthlyView.CHARTS), state.loading)
+    }
+
+    // ---- layer 2, round 1 ----
+
+    @Test
+    fun aTransferWithAFeeFromATwdAccountToAForeignAccountHasTheLineFeeInTwd() {
+        val record = transactions.add(
+            TransactionDraft(
+                TransactionType.TRANSFER, date(october, 20), 3_100, checking.id, toAccountId = usd.id,
+                rate = rate("31.00"), amountIn = 10_000, fee = 15,
+            ),
+        )
+
+        val state = monthly.load(october)
+
+        assertEquals("手續費 NT$ 15", state.row(record.id).feeText)
+        assertEquals(listOf("手續費" to "15", "合計" to "15"), state.expenseRows())
+    }
+
+    @Test
+    fun aPaymentOfAnUnknownCardFailsTheRead() {
+        val payment = pay(october, 5, 100)
+        paymentRepo.save(payment.copy(cardId = "ghost"))
+
+        assertEquals(DomainError.CardNotFound, errorOf { service.monthData(october) })
+    }
+
+    @Test
+    fun aPaymentFromAnUnknownAccountFailsTheRead() {
+        val payment = pay(october, 5, 100)
+        paymentRepo.save(payment.copy(accountId = "ghost"))
+
+        assertEquals(DomainError.AccountNotFound, errorOf { service.monthData(october) })
+    }
+
+    @Test
+    fun aCardRecordOfAnUnknownCardFailsTheReadLikeAPaymentOfAnUnknownCard() {
+        val expense = cardExpense(october, 5, 800, dinner)
+        transactionRepo.save(transactionRepo.getAll().single { it.id == expense.id }.copy(cardId = "ghost"))
+
+        assertEquals(DomainError.CardNotFound, errorOf { service.monthData(october) })
+    }
+
+    @Test
+    fun aMonthWithAFeeAndAPaymentReadsEachTableOnce() {
+        transfer(october, 20, 3_000, checking, cash, fee = 15)
+        cardExpense(october, 5, 800, dinner)
+        pay(october, 20, 2_000)
+        val countedCategories = CountingCategories(categoryRepo)
+        val countedCards = CountingCards(cardRepo)
+        val counted = MonthlyService(transactionRepo, countedCategories, accountRepo, storeRepo, cards = countedCards, payments = paymentRepo)
+
+        val data = counted.monthData(october)
+
+        assertEquals(1, data.payments.size)
+        assertEquals(1, countedCategories.reads)
+        assertEquals(1, countedCards.reads)
+    }
+
+    @Test
+    fun theCategoryTotalsOfAMonthWithAFeeReadTheCategoriesOnce() {
+        transfer(october, 20, 3_000, checking, cash, fee = 15)
+        val countedCategories = CountingCategories(categoryRepo)
+        val counted = MonthlyService(transactionRepo, countedCategories, accountRepo, storeRepo, cards = cardRepo, payments = paymentRepo)
+
+        val totals = counted.categoryTotals(october, CategoryType.EXPENSE)
+
+        assertEquals(15, totals.total)
+        assertEquals(1, countedCategories.reads)
+    }
+
+    @Test
+    fun aTapOnACashRewardRowOrAPaymentRowWhileTheMonthIsLoadingStartsNothing() {
+        cardExpense(october, 5, 800, dinner)
+        val payment = pay(october, 20, 2_000)
+        val page = pageModel()
+        val reward = page.state.content!!.records.single { it.isCashReward }
+        val paymentRow = page.state.content!!.row(payment.id)
+
+        page.nextMonth()
+
+        assertEquals(MonthTap.Ignored, page.tap(reward))
+        assertEquals(MonthTap.Ignored, page.tap(paymentRow))
+    }
+
+    @Test
+    fun theEndOfAnOlderLoadChangesNothingWhileANewerMonthLoads() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val first = switch.ticketOf(MonthlyView.LIST)
+        switch.nextMonth()
+
+        val afterOld = switch.settle(MonthlyView.LIST, october, first)
+
+        assertEquals(november, afterOld.month)
+        assertEquals(setOf(MonthlyView.LIST), afterOld.loading)
+        val afterNewest = switch.settle(MonthlyView.LIST, november, switch.ticketOf(MonthlyView.LIST))
+        assertEquals(november, afterNewest.month)
+        assertTrue(afterNewest.loading.isEmpty())
+    }
+
+    @Test
+    fun theEndOfALoadThatAnOtherMonthSwitchReplacedChangesNothingEvenAfterTheNewestEnded() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.nextMonth()
+        val second = switch.ticketOf(MonthlyView.LIST)
+        switch.nextMonth()
+        val third = switch.ticketOf(MonthlyView.LIST)
+
+        switch.settle(MonthlyView.LIST, YearMonth(2026, 12), third)
+        val late = switch.settle(MonthlyView.LIST, november, second)
+
+        assertEquals(YearMonth(2026, 12), late.month)
+        assertTrue(late.loading.isEmpty())
+    }
+
+    @Test
+    fun theEndOfALoadThatTheViewSwitchReplacedChangesNothing() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.select(MonthlyView.CHARTS)
+        val charts = switch.ticketOf(MonthlyView.CHARTS)
+        switch.select(MonthlyView.LIST)
+        switch.select(MonthlyView.CHARTS)
+
+        val late = switch.settle(MonthlyView.CHARTS, october, charts)
+
+        assertEquals(setOf(MonthlyView.LIST, MonthlyView.CHARTS), late.loading)
+    }
+
+    @Test
+    fun theEndOfALoadOfAnEarlierVisitChangesNothingAfterTheNewEntry() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val before = switch.ticketOf(MonthlyView.LIST)
+        switch.open()
+
+        val late = switch.settle(MonthlyView.LIST, YearMonth(2020, 1), before)
+
+        assertEquals(october, late.month)
+        assertEquals(setOf(MonthlyView.LIST), late.loading)
     }
 }

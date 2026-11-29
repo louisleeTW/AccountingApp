@@ -32,7 +32,7 @@ data class CategoryTotals(val rows: List<CategoryTotal>, val total: Long)
  * (its amount, or its amount times its own rate); null for a transfer, which has none. [itemCount] is 0 for a record
  * without line items and for a transfer. [toAccount] is set for a transfer only. [storeName] is the current name of
  * the store, also when the store is disabled; null when the record has no store. [card] is the card of a card record (also an
- * archived card); null for a record without a card.
+ * archived card); null for a record without a card. A card record whose card is missing fails the read with `CardNotFound`, as a payment does.
  */
 data class MonthRecord(
     val transaction: Transaction,
@@ -84,20 +84,22 @@ class MonthlyService(
         val inMonth = transactions.getAll().filter { it.date in month }
         val accountsById = accountsById()
         val values = twdValues(inMonth, accountsById)
-        return totalsOf(inMonth, values, fees(inMonth, accountsById), type, categoriesById())
+        val categoriesById = categoriesById()
+        return totalsOf(inMonth, values, fees(inMonth, accountsById, categoriesById), type, categoriesById)
     }
 
     /**
      * Both category tables and the record rows of the month. The records are read once, with their line items, and the
-     * accounts, categories, and stores are read once each, whatever the number of rows.
+     * accounts, categories, cards, and stores are read once each, whatever the number of rows.
      */
     fun monthData(month: YearMonth): MonthData {
         val inMonth = transactions.getAllWithItems().filter { it.date in month }
         val accountsById = accountsById()
         val categoriesById = categoriesById()
         val values = twdValues(inMonth, accountsById)
-        val fees = fees(inMonth, accountsById)
-        val cardsById = if (inMonth.any { it.cardId != null }) cards.getAll().associateBy { it.id } else emptyMap()
+        val fees = fees(inMonth, accountsById, categoriesById)
+        val paymentsOfMonth = payments.getAll().filter { it.date in month }
+        val cardsById = if (paymentsOfMonth.isNotEmpty() || inMonth.any { it.cardId != null }) cards.getAll().associateBy { it.id } else emptyMap()
         val storeNames = if (inMonth.any { it.storeId != null }) stores.getAll().associate { it.id to it.name } else emptyMap()
         val rows = sorted(inMonth).map { record ->
             MonthRecord(
@@ -108,25 +110,24 @@ class MonthlyService(
                 storeName = record.storeId?.let(storeNames::get),
                 itemCount = record.lineItems.size,
                 twdValue = values[record.id],
-                card = record.cardId?.let(cardsById::get),
+                card = record.cardId?.let { cardsById[it] ?: fail(DomainError.CardNotFound) },
             )
         }
         return MonthData(
             expense = totalsOf(inMonth, values, fees, CategoryType.EXPENSE, categoriesById),
             income = totalsOf(inMonth, values, fees, CategoryType.INCOME, categoriesById),
             records = rows,
-            payments = paymentsIn(month, accountsById),
+            payments = paymentsIn(paymentsOfMonth, cardsById, accountsById),
         )
     }
 
     /** The payments of the month, in no particular order: the month list sorts them with the records. */
-    private fun paymentsIn(month: YearMonth, accountsById: Map<String, Account>): List<MonthPayment> {
-        val inMonth = payments.getAll().filter { it.date in month }
-        if (inMonth.isEmpty()) return emptyList()
-        val cardsById = cards.getAll().associateBy { it.id }
-        return inMonth.map {
-            MonthPayment(it, cardsById[it.cardId] ?: fail(DomainError.CardNotFound), account(it.accountId, accountsById))
-        }
+    private fun paymentsIn(
+        paymentsOfMonth: List<CardPayment>,
+        cardsById: Map<String, Card>,
+        accountsById: Map<String, Account>,
+    ): List<MonthPayment> = paymentsOfMonth.map {
+        MonthPayment(it, cardsById[it.cardId] ?: fail(DomainError.CardNotFound), account(it.accountId, accountsById))
     }
 
     private fun sorted(records: List<Transaction>): List<Transaction> =
@@ -151,10 +152,10 @@ class MonthlyService(
      * The TWD value of the fee of each transfer with a fee, by record id (the fee itself for a source account in TWD, else the fee times
      * the rate of the transfer, rounded half up). Reading the fixed category 手續費 is part of it: a fee without that category fails.
      */
-    private fun fees(inMonth: List<Transaction>, accountsById: Map<String, Account>): Fees {
+    private fun fees(inMonth: List<Transaction>, accountsById: Map<String, Account>, categoriesById: Map<String, Category>): Fees {
         val withFee = inMonth.filter { it.type == TransactionType.TRANSFER && it.fee > 0 }
         if (withFee.isEmpty()) return Fees(null, emptyMap())
-        val category = categories.getAll().firstOrNull { it.fixed && it.type == CategoryType.EXPENSE && it.name == FixedCategories.FEE }
+        val category = FixedCategories.find(categoriesById.values, CategoryType.EXPENSE, FixedCategories.FEE)
             ?: fail(DomainError.FixedCategoryMissing)
         return Fees(category, withFee.associate { it.id to it.feeTwdValue(account(it.accountId, accountsById).currency) })
     }
