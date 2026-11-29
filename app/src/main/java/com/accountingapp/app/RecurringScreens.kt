@@ -891,13 +891,16 @@ internal fun RecurringFormContent(
     onDiscardCancel: () -> Unit,
     onDiscardConfirm: () -> Unit,
 ) {
+    val scroll = rememberScrollState()
+    // The box of a failed save is the first row of the scrolled form: bring it into view, as the snackbar of the other failures is at any offset.
+    LaunchedEffect(saveFailure) { if (saveFailure != null) scroll.animateScrollTo(0) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             RecurringFormFields(
                 m,
                 view,
                 saveFailure,
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
                 onChange = onChange,
                 onFetchRate = onFetchRate,
                 onRetry = onRetry,

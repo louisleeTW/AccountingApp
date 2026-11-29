@@ -136,7 +136,7 @@ data class RecurringFormView(
     val showsRate: Boolean = false,
     val rateLabel: String = RecurringFormTexts.RATE_LABEL,
     val ratePlaceholder: String = RecurringFormTexts.RATE_PLACEHOLDER,
-    /** `1 USD = ? 新台幣`, drawn beside the rate field. */
+    /** `1 USD = 32.15 新台幣` under the rate field; `1 USD = ? 新台幣` while the rate is empty or not valid. */
     val rateUnitText: String? = null,
     val fetchRateLabel: String = RecurringFormTexts.FETCH_RATE_LABEL,
     /** 取得匯率 takes a tap: the rate field shows and nothing else runs. */
@@ -379,7 +379,7 @@ class RecurringFormModel(
             amountCurrencyCode = currencies.amountCurrency?.name,
             amountLabel = if (currencies.crossTransfer) RecurringFormTexts.AMOUNT_OUT_LABEL else RecurringFormTexts.AMOUNT_LABEL,
             showsRate = currencies.rateCurrency != null,
-            rateUnitText = currencies.rateCurrency?.let { "1 ${it.name} = ? 新台幣" },
+            rateUnitText = currencies.rateCurrency?.let { "1 ${it.name} = ${validRateText(state.form.rateText) ?: "?"} 新台幣" },
             fetchRateEnabled = canFetchRate,
             fetchingRate = state.fetchingRate,
             fetchError = state.fetchError,
@@ -824,6 +824,9 @@ class RecurringFormModel(
         val inputs = creditedInputs(form, currencyOf) ?: return false
         return creditedOf(inputs.amount, inputs.currency, inputs.rate) == null
     }
+
+    /** The rate as typed when it is a valid rate, else null. */
+    private fun validRateText(text: String): String? = text.trim().takeIf { checkRateText(it) is RateCheck.Valid }
 
     /** The valid amount and the valid rate of a card rule in a foreign currency; null when the form has no 入帳金額 or one of them is not valid. */
     private fun creditedInputs(form: RecurringForm, currencyOf: CurrencyOf): CreditedInputs? {

@@ -951,7 +951,8 @@ internal fun FramedMenuRow(text: String, chosen: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
             .background(if (chosen) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
+            // `selectable` gives the chosen row the semantics flag `selected`, so a test reads which row of the real popup is chosen.
+            .selectable(selected = chosen, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {

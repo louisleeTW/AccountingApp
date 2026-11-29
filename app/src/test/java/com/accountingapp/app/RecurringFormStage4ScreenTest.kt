@@ -20,7 +20,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.performSemanticsAction
@@ -1095,7 +1098,7 @@ class RecurringFormStage4ContentTest {
         show(world.foreignCardForm())
 
         compose.assertShownInOrder(
-            "金額 *", "USD 30.00", "帳戶 *", "活存帳戶", "付款方式 *", "旅遊卡", "消費幣別 *", "USD", "分類 *", "訂閱", "匯率 *", "32.15", "1 USD = ? 新台幣",
+            "金額 *", "USD 30.00", "帳戶 *", "活存帳戶", "付款方式 *", "旅遊卡", "消費幣別 *", "USD", "分類 *", "訂閱", "匯率 *", "32.15", "1 USD = 32.15 新台幣",
             "取得匯率", "入帳金額", "NT$ 965", "週期 *", "每月", "起始日 *", "2026/12/01", "備註", "雲端儲存",
         )
         // The sentence of the model under 金額 is in no frame.
@@ -1245,7 +1248,7 @@ class RecurringFormStage4ContentTest {
         show(world.opened(id))
 
         compose.assertShownInOrder(
-            "金額 *", "USD 30.00", "付款方式 *", "旅遊卡", "消費幣別 *", "USD", "分類 *", "訂閱", "匯率 *", "32.50", "1 USD = ? 新台幣", "取得匯率", "入帳金額", "NT$ 975",
+            "金額 *", "USD 30.00", "付款方式 *", "旅遊卡", "消費幣別 *", "USD", "分類 *", "訂閱", "匯率 *", "32.50", "1 USD = 32.50 新台幣", "取得匯率", "入帳金額", "NT$ 975",
             "週期 *", "每月",
         )
     }
@@ -1267,7 +1270,7 @@ class RecurringFormStage4ContentTest {
         show(world.transferForm(world.bank, world.usd, "3200").also { it.setRate("32.00"); it.setFee("30") })
 
         compose.assertShownInOrder(
-            "轉出金額 *", "3,200", "轉出帳戶 *", "活存帳戶", "轉入帳戶 *", "美元帳戶", "匯率 *", "32.00", "1 USD = ? 新台幣", "取得匯率", "轉入金額 *", "USD 100.00",
+            "轉出金額 *", "3,200", "轉出帳戶 *", "活存帳戶", "轉入帳戶 *", "美元帳戶", "匯率 *", "32.00", "1 USD = 32.00 新台幣", "取得匯率", "轉入金額 *", "USD 100.00",
             "手續費", "30", "週期 *",
         )
     }
@@ -1288,7 +1291,7 @@ class RecurringFormStage4ContentTest {
         show(world.transferForm(world.usd, world.usdSavings, "100.00").also { it.setFee("1.50"); it.setRate("32.00") })
 
         compose.assertShownInOrder(
-            "金額 *", "USD 100.00", "轉出帳戶 *", "美元帳戶", "轉入帳戶 *", "美元儲蓄帳戶", "匯率 *", "32.00", "1 USD = ? 新台幣", "取得匯率", "手續費", "USD 1.50", "週期 *",
+            "金額 *", "USD 100.00", "轉出帳戶 *", "美元帳戶", "轉入帳戶 *", "美元儲蓄帳戶", "匯率 *", "32.00", "1 USD = 32.00 新台幣", "取得匯率", "手續費", "USD 1.50", "週期 *",
         )
         compose.assertNotShown("轉入金額 *", "轉出金額 *")
     }
@@ -1333,7 +1336,7 @@ class RecurringFormStage4ContentTest {
     fun aFeeWithThreeDecimalsOnAUsdPairDrawsTheDecimalMessage() {
         show(world.transferForm(world.usd, world.usdSavings, "100.00").also { it.setFee("1.50"); it.setRate("32.00"); it.setFee("1.234") })
 
-        compose.assertShownInOrder("匯率 *", "32.00", "取得匯率", "手續費", "USD 1.234", "手續費須為 0 或大於 0 的數字，最多 2 位小數。", "週期 *")
+        compose.assertShownInOrder("匯率 *", "32.00", "1 USD = 32.00 新台幣", "取得匯率", "手續費", "USD 1.234", "手續費須為 0 或大於 0 的數字，最多 2 位小數。", "週期 *")
         assertEquals(SaveButtonLook.DISABLED, assertNotNull(screen.view).saveButton)
     }
 
@@ -1565,6 +1568,67 @@ class RecurringFormStage4ContentTest {
         assertChosenRowFill(dark = true, accent = Color(0xFF4FD8C4), surface = Color(0xFF18211F))
     }
 
+    // --- the real framed menu: which row is chosen, and the open border of the field (frames 235:426, 236:643) ---
+
+    /** The rows of the menu that is open, from the top, that carry the semantics flag `selected`: the text of each. */
+    private fun chosenMenuRows(): List<String> = compose.onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction() and isSelected()).fetchSemanticsNodes()
+        .map { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString("") { it.text } }
+
+    @Test
+    fun theMenuOfAPickFieldMarksTheOneRowOfTheChosenValueAndNoOther() {
+        show(world.foreignCardForm())
+
+        tapField("付款方式 *")
+        assertEquals(listOf("帳戶扣款", "旅遊卡", "日常卡"), menuItems())
+        assertEquals(listOf("旅遊卡"), chosenMenuRows())
+        compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("日常卡")).onFirst().performClick()
+        compose.waitForIdle()
+
+        tapField("付款方式 *")
+        assertEquals(listOf("日常卡"), chosenMenuRows(), "the mark moves with the chosen value")
+    }
+
+    @Test
+    fun theMenuOfTheCycleMarksTheChosenCycle() {
+        show(world.everyNDaysForm())
+
+        tapField("週期 *")
+
+        assertEquals(listOf("每 N 天"), chosenMenuRows())
+    }
+
+    /** The pixels in [rect] of the window whose colour is [colour] (each channel within 2). */
+    private fun pixelsOfColourIn(bitmap: Bitmap, rect: androidx.compose.ui.geometry.Rect, colour: Color): Int {
+        val want = colour.toArgb()
+        var count = 0
+        for (x in rect.left.toInt() until rect.right.toInt()) {
+            for (y in rect.top.toInt() until rect.bottom.toInt()) {
+                val pixel = bitmap.getPixel(x, y)
+                val near = listOf(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue)
+                    .all { channel -> kotlin.math.abs(channel(pixel) - channel(want)) <= 2 }
+                if (near) count++
+            }
+        }
+        return count
+    }
+
+    private fun fieldBox(label: String) = compose.onNode(hasClickAction() and hasText(label)).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    fun aPickFieldWhoseMenuIsOpenDrawsTheAccentBorderAndTheClosedFieldDoesNot() {
+        show(world.foreignCardForm())
+        val accent = Color(0xFF00796B)
+        val box = fieldBox("消費幣別 *")
+        assertEquals(0, pixelsOfColourIn(drawWindow(), box, accent), "a closed field has no accent colour (the control of this scan)")
+
+        tapField("消費幣別 *")
+
+        assertTrue(pixelsOfColourIn(drawWindow(), box, accent) > 0, "the open field draws the 2 dp accent border and the accent label")
+        compose.onAllNodes(hasAnyAncestor(isPopup()) and hasText("USD")).onFirst().performClick()
+        compose.waitForIdle()
+        assertEquals(0, pixelsOfColourIn(drawWindow(), fieldBox("消費幣別 *"), accent), "the border goes away when the menu closes")
+    }
+
     // --- the fill of 入帳金額 (node 236:285): the `border` colour of the theme, no outline ---
 
     private fun drawWindow(): Bitmap {
@@ -1594,6 +1658,61 @@ class RecurringFormStage4ContentTest {
     @Test
     fun theCreditedAmountUnderTheDarkSchemeIsFilledWithTheBorderColourOfStyleJson() {
         assertCreditedFill(dark = true, border = Color(0xFF2C3A37), background = Color(0xFF0F1514))
+    }
+}
+
+/**
+ * The box of a failed save is the first row of the scrolled form; on a phone that is shorter than the form, the form scrolls to it (page document
+ * 週期紀錄-新增編輯.md, 情境 點擊儲存, row 所選信用卡在儲存前已被封存: the message is shown).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class RecurringFormStage4ScrollTest {
+    @get:Rule(order = 0)
+    val device = PhoneRule(Phone(360, 520, 1f))
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private val world = RecurringStage4World(extraExpense = listOf("購物"))
+    private val screen = RecurringFormScreenState()
+
+    private fun scrollOffset(): Int = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value().toInt()
+
+    @Test
+    fun aSaveThatFailsWhileTheFormIsScrolledDownScrollsToTheBoxAndShowsTheMessage() {
+        val m = world.twdCardForm()
+        screen.publish(m)
+        compose.setContent {
+            AccountingAppTheme(dark = false) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    val v = screen.view
+                    if (v != null) {
+                        RecurringFormContent(
+                            m, v, screen.saveFailure,
+                            onChange = { screen.edited(m) }, onFetchRate = {}, onRetry = {}, onLink = {}, onCancel = {}, onSave = {},
+                            onDiscardCancel = {}, onDiscardConfirm = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNode(hasText("備註")).performScrollTo()
+        compose.waitForIdle()
+        assertTrue(scrollOffset() > 64, "the form is scrolled down by more than the height of the box (offset ${scrollOffset()})")
+        val message = "儲存失敗，信用卡(旅遊卡)已封存，請重新選擇。"
+        assertTrue(compose.onAllNodes(hasText(message)).fetchSemanticsNodes().isEmpty(), "no box yet")
+
+        world.archive(world.travel)
+        compose.runOnUiThread { screen.finishSave(m, m.performSave(assertNotNull(screen.beginSave(m)))) }
+        compose.waitForIdle()
+
+        assertEquals(message, screen.saveFailure)
+        assertEquals(0, scrollOffset(), "the form scrolled to its top, where the box is")
+        compose.onNode(hasText(message)).assertIsDisplayed()
     }
 }
 

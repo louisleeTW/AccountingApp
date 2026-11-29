@@ -434,6 +434,28 @@ class RecurringFormCardTest {
     }
 
     @Test
+    fun theUnitTextUnderTheRateDrawsTheValidRateAndAQuestionMarkWhileTheRateIsEmptyOrNotValid() {
+        val card = w.card("玉山")
+        val m = cardForm(card, Currency.USD, amount = "30", rate = "32.15")
+        assertEquals("1 USD = 32.15 新台幣", m.view().rateUnitText)
+
+        m.setRate("32.5")
+        assertEquals("1 USD = 32.5 新台幣", m.view().rateUnitText)
+
+        m.setRate("")
+        assertEquals("1 USD = ? 新台幣", m.view().rateUnitText)
+
+        for (badRate in listOf("0", "1.1234567", "10000", "abc")) {
+            m.setRate("32.15")
+            m.setRate(badRate)
+            assertEquals("1 USD = ? 新台幣", m.view().rateUnitText, "rate text: $badRate")
+        }
+
+        m.setRate("9999.999999")
+        assertEquals("1 USD = 9999.999999 新台幣", m.view().rateUnitText)
+    }
+
+    @Test
     fun aCurrencyChangeToAnotherCurrencyClearsTheRateAndKeepsTheAmount() {
         val card = w.card("玉山")
         val m = cardForm(card, Currency.USD, amount = "30", rate = "32.5")

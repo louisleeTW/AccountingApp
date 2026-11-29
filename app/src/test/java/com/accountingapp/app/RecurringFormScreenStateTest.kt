@@ -158,7 +158,7 @@ class RecurringFormScreenStateTest {
                 "金額 *||null|null|null|",
                 "轉出金額 *||null|USD|1 USD = ? 新台幣|",
                 "轉出金額 *|3215|null|USD|1 USD = ? 新台幣|",
-                "轉出金額 *|3215|null|USD|1 USD = ? 新台幣|100.00",
+                "轉出金額 *|3215|null|USD|1 USD = 32.15 新台幣|100.00",
             ),
             drawn,
         )
