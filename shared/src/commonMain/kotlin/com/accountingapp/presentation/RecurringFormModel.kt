@@ -253,6 +253,9 @@ object RecurringFormTexts {
 
     /** The hint under 金額 while a card is the payment method; [currency] is the consumption currency. */
     fun amountUnitHint(currency: Currency) = "單位為消費幣別 ${if (currency == Currency.TWD) TWD_LABEL else currency.name}"
+
+    /** The unit text under the rate field: [rateText] is the valid typed rate, or null (shown as `?`). */
+    fun rateUnit(currency: Currency, rateText: String?) = "1 ${currency.name} = ${rateText ?: "?"} $TWD_LABEL"
 }
 
 sealed class RecurringRuleRead {
@@ -379,7 +382,7 @@ class RecurringFormModel(
             amountCurrencyCode = currencies.amountCurrency?.name,
             amountLabel = if (currencies.crossTransfer) RecurringFormTexts.AMOUNT_OUT_LABEL else RecurringFormTexts.AMOUNT_LABEL,
             showsRate = currencies.rateCurrency != null,
-            rateUnitText = currencies.rateCurrency?.let { "1 ${it.name} = ${validRateText(state.form.rateText) ?: "?"} 新台幣" },
+            rateUnitText = currencies.rateCurrency?.let { RecurringFormTexts.rateUnit(it, validRateText(state.form.rateText)) },
             fetchRateEnabled = canFetchRate,
             fetchingRate = state.fetchingRate,
             fetchError = state.fetchError,

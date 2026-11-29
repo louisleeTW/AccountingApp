@@ -471,11 +471,9 @@ class RecurringFormStage4ScreenTest {
 
     // ---- 點擊儲存: where the message of a failed save shows (frame 236:980) ----
 
-    private fun cardForm(): RecurringFormModel = world.twdCardForm()
-
     @Test
     fun aSaveWhoseCardWasArchivedMeanwhileDrawsTheMessageInABoxAboveTheFormAndNoSnackbar() {
-        val m = cardForm()
+        val m = world.twdCardForm()
         shown(m)
         world.archive(world.travel)
 
@@ -490,7 +488,7 @@ class RecurringFormStage4ScreenTest {
 
     @Test
     fun theFormAfterThatFailureHasThePaymentMethodAccountDebitTheInputAndNoCurrency() {
-        val m = cardForm()
+        val m = world.twdCardForm()
         shown(m)
         world.archive(world.travel)
         val request = assertNotNull(screen.beginSave(m))
@@ -520,7 +518,7 @@ class RecurringFormStage4ScreenTest {
 
     @Test
     fun aFailedWriteGivesTheMessageToTheSnackbarAndDrawsNoBox() {
-        val m = cardForm()
+        val m = world.twdCardForm()
         shown(m)
         assertNotNull(screen.beginSave(m))
 
@@ -532,7 +530,7 @@ class RecurringFormStage4ScreenTest {
 
     @Test
     fun theBoxGoesAwayAtTheNextEditAndAtTheNextSave() {
-        val m = cardForm()
+        val m = world.twdCardForm()
         shown(m)
         world.archive(world.travel)
         screen.finishSave(m, m.performSave(assertNotNull(screen.beginSave(m))))
@@ -581,7 +579,7 @@ class RecurringFormStage4ScreenTest {
 
     @Test
     fun aSaveOfACardThatWasArchivedMeanwhileStaysOnTheFormWithTheBoxAndSendsNoMessageToTheSnackbar() {
-        val m = cardForm()
+        val m = world.twdCardForm()
         shown(m)
         world.archive(world.travel)
         val h = harness()
@@ -1737,7 +1735,7 @@ class RecurringFormStage4ThemeOnlyTest {
 class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     private val tight = setOf("新增週期紀錄", "編輯週期紀錄", "返回", "類型 *", "支出", "收入", "轉帳", "取得匯率", "取消", "儲存")
     private val messages = setOf("*。", "此規則在*", "1 USD = *")
-    private val cardFields = setOf("付款方式 *", "消費幣別 *", "間隔天數 *", "入帳金額", "手續費")
+    private val stage4Fields = setOf("付款方式 *", "消費幣別 *", "間隔天數 *", "入帳金額", "手續費")
 
     private fun seedWithCard(): Seeded {
         lateinit var seeded: Seeded
@@ -1765,7 +1763,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         pick("週期 *", "每 N 天")
         type("間隔天數 *", "366")
 
-        check("interval", Allowed(wraps = messages), tight + cardFields)
+        check("interval", Allowed(wraps = messages), tight + stage4Fields)
     }
 
     @Test
@@ -1782,7 +1780,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         type("匯率 *", "32.123456")
         waitFor("入帳金額")
 
-        check("foreign card rule", Allowed(wraps = messages), tight + cardFields)
+        check("foreign card rule", Allowed(wraps = messages), tight + stage4Fields)
     }
 
     @Test
@@ -1795,7 +1793,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         type("金額 *", "30.123")
         type("匯率 *", "0")
 
-        check("card messages", Allowed(wraps = messages), tight + cardFields)
+        check("card messages", Allowed(wraps = messages), tight + stage4Fields)
     }
 
     @Test
@@ -1808,7 +1806,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         type("金額 *", "999999999")
         type("手續費", "12.5")
 
-        check("transfer fee", Allowed(wraps = messages), tight + cardFields)
+        check("transfer fee", Allowed(wraps = messages), tight + stage4Fields)
     }
 
     @Test
@@ -1822,7 +1820,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         type("匯率 *", "32.123456")
         type("手續費", "999999999")
 
-        check("transfer with rate and fee", Allowed(wraps = messages), tight + cardFields)
+        check("transfer with rate and fee", Allowed(wraps = messages), tight + stage4Fields)
     }
 
     @Test
@@ -1847,7 +1845,7 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settleOptions()
         waitFor("間隔天數 *")
 
-        val page = check("edit every 14 days with a fee", Allowed(wraps = messages), tight + cardFields)
+        val page = check("edit every 14 days with a fee", Allowed(wraps = messages), tight + stage4Fields)
 
         assertEquals(setOf("14", "25"), page.texts.filter { it.editable && it.text in setOf("14", "25") }.map { it.text }.toSet())
     }
@@ -1876,6 +1874,6 @@ class RecurringFormStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settleOptions()
         waitFor("旅遊卡（已封存）")
 
-        check("edit archived card", Allowed(wraps = messages), tight + cardFields)
+        check("edit archived card", Allowed(wraps = messages), tight + stage4Fields)
     }
 }

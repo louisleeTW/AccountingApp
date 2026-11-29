@@ -327,6 +327,12 @@ class RecurringFormCardTest {
     // ---- 消費幣別 ----
 
     @Test
+    fun theRateUnitTextNamesTheForeignCurrencyAndTheNewTaiwanDollarAndShowsAQuestionMarkWithoutARate() {
+        assertEquals("1 USD = 32.15 新台幣", RecurringFormTexts.rateUnit(Currency.USD, "32.15"))
+        assertEquals("1 JPY = ? 新台幣", RecurringFormTexts.rateUnit(Currency.JPY, null))
+    }
+
+    @Test
     fun theUnitOfTheAmountIsTheConsumptionCurrencyAndTheCodeShowsBeforeTheAmountOfAForeignCurrencyOnly() {
         val card = w.card("玉山")
         val m = cardForm(card, amount = "1200")

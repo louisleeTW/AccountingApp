@@ -675,7 +675,7 @@ internal fun recurringFeePrefix(view: RecurringFormView): String? = view.feePref
  */
 internal fun recurringStayShowsInBox(stay: RecurringSaveOutcome.Stay): Boolean = RecurringField.PaymentMethod in stay.clear
 
-/** The rows of the rule form, from the top (the order of the frames 108:2, 110:2, 110:311, 235:2, 236:151, 237:296). */
+/** The rows of the rule form. The order that the form draws them is set by [recurringFormRows] (frames 108:2, 110:2, 110:311, 235:2, 236:151, 237:296), not by this order. */
 internal enum class RecurringFormRow {
     OptionsError, FetchError, Type, Amount, Account, ToAccount, Category, Rate, FetchRate, AmountIn, Period, StartDate, Note,
     SaveFailure, PaymentMethod, ConsumptionCurrency, Credited, Fee, Interval,
