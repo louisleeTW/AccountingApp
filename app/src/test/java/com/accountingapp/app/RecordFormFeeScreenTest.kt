@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
@@ -21,6 +23,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.accountingapp.app.theme.AccountingAppTheme
@@ -596,6 +600,22 @@ class RecordFormFeeContentTest {
         compose.waitForIdle()
         compose.assertNotShown("匯率 *", "取得匯率")
         assertEquals("", assertNotNull(screen.view).form.rateText)
+    }
+
+    @Test
+    fun theFeeFieldKeepsItsFocusWhileTheFirstTypedDigitMakesTheRateRowAppearAboveIt() {
+        show(world.transferForm(world.usd, world.usdDeposit, "100.00"))
+        compose.assertNotShown("匯率 *")
+        val feeField = hasSetTextAction() and hasText("手續費")
+        compose.onNode(feeField).performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        compose.onNode(feeField).assertIsFocused()
+
+        compose.onNode(feeField).performTextInput("1")
+        compose.waitForIdle()
+
+        compose.assertShownInOrder("匯率 *", "手續費")
+        compose.onNode(feeField).assertIsFocused()
     }
 
     @Test
