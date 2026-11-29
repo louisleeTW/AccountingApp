@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha
@@ -1807,6 +1808,15 @@ fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), s
             contentAlignment = Alignment.Center,
         ) { TealFinanceSpinner(spinner) }
     }
+}
+
+/**
+ * The loading area of an edit form (payment form, card form): under the top bar, no button row, a [BusyScrim] without a dim
+ * layer. Takes the space left in the column.
+ */
+@Composable
+internal fun ColumnScope.FormLoadingArea() {
+    Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
 }
 
 /**

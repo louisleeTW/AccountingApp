@@ -23,9 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PADDING
@@ -371,7 +369,7 @@ internal fun CardFormBody(editId: String?, screen: CardFormScreenState, actions:
         PageTopBar(parts.title, onBack = actions::cancel)
         when (parts.area) {
             // Frame 202:148: the white circle with the spinner, centred under the bar, and no button row.
-            CardFormArea.Loading -> Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
+            CardFormArea.Loading -> FormLoadingArea()
             CardFormArea.Blank -> Unit
             CardFormArea.Form -> if (view != null) {
                 CardFormFields(view, actions, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(TEAL_FINANCE_CARD_FORM_PADDING))

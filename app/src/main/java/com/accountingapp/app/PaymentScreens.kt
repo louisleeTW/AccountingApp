@@ -25,10 +25,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import com.accountingapp.app.theme.DrawnControlSizes
-import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_LABEL_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_FIELD_VALUE_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_BUTTON_ROW_HEIGHT
@@ -425,7 +423,7 @@ internal fun PaymentFormBody(entry: PaymentFormEntry, screen: PaymentFormScreenS
         PageTopBar(parts.title, onBack = actions::cancel)
         when (parts.area) {
             // Frame 202:1050: the white circle with the spinner, centred under the bar, and no button row.
-            PaymentFormArea.Loading -> Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
+            PaymentFormArea.Loading -> FormLoadingArea()
             PaymentFormArea.Blank -> Unit
             PaymentFormArea.Form -> if (view != null) {
                 PaymentFormFields(
