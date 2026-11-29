@@ -326,8 +326,8 @@ class MonthlyChartViewTest {
 
     @Test
     fun theSwitchOfTheTypeInAMonthWithNoRecordShowsTheEmptyRingForBothTypes() {
-        fx.expense(YearMonth(2026, 11), 3, 120, "餐飲")
-        fx.income(YearMonth(2026, 9), 3, 500, "薪資")
+        fx.expense(november, 3, 120, "餐飲")
+        fx.income(september, 3, 500, "薪資")
         val page = page()
         page.load(YearMonth(2026, 12), ticket = 1)
 
