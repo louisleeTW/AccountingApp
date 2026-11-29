@@ -21,6 +21,15 @@ internal object ThemeOnlyScan {
         "a font family" to Regex("""[fF]ontFamily"""),
     )
 
+    /**
+     * The two lines of the month text style in `RecordScreens.kt` (the import of `TextUnit` and the line height that the style derives from its line
+     * box) that the scan finds in a file that also holds the month page of `main`; a test of a record screen part allows them.
+     */
+    val monthTextStyleLines = setOf(
+        "import androidx.compose.ui.unit.TextUnit",
+        "val lineHeight: TextUnit get() = lineBox.value.sp",
+    )
+
     /** The lines of [path] that are code: a line of a comment or of a KDoc block is left out. */
     fun codeLines(path: String): List<Pair<Int, String>> {
         val file = File(main, path)

@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -178,12 +177,8 @@ private class CardScreenWorld {
     fun savedRecord(): Transaction = transactionRepo.getAll().first { !it.isPostedReward }
 }
 
-private val direct = object : BlockingRunner {
-    override suspend fun <T> run(block: () -> T): T = block()
-}
-
 private fun actionsOf(screen: RecordFormScreenState) =
-    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), direct, io = EmptyCoroutineContext)
+    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), directRunner, io = EmptyCoroutineContext)
 
 private fun RecordFormView.cardRows(): List<RecordCardRow> = recordCardRows(this)
 
@@ -714,43 +709,6 @@ class RecordFormCardContentTest {
         compose.waitForIdle()
     }
 
-    /** What the screen shows from top to bottom: a text of a field, its value, its unit, its message. */
-    private fun shownTexts(): List<String> =
-        compose.onAllNodes(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-            // The value of a field is read after its label and before its unit: its box starts at the top of the field, so it sorts by its value line.
-            .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) EDITABLE_OFFSET else 0f }, { it.boundsInRoot.left }))
-            .flatMap { node ->
-                node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
-                    ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-            }
-
-    private companion object {
-        const val EDITABLE_OFFSET = 15f
-    }
-
-    private fun assertShownInOrder(vararg expected: String) {
-        val texts = shownTexts()
-        var from = 0
-        expected.forEach { text ->
-            val at = texts.drop(from).indexOf(text)
-            assertTrue(at >= 0, "the text [$text] is not on the screen after position $from. Texts: $texts")
-            from += at + 1
-        }
-    }
-
-    private fun assertNotShown(vararg absent: String) {
-        val texts = shownTexts()
-        absent.forEach { assertFalse(it in texts, "the text [$it] must not show. Texts: $texts") }
-    }
-
-    private fun change(block: () -> Unit) {
-        compose.runOnUiThread(block)
-        compose.waitForIdle()
-    }
-
     private fun pickerOpens(label: String) = compose.onAllNodes(hasClickAction() and hasText(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
 
     // --- frame 228-2: 刷卡支出 新台幣 已填寫 ---
@@ -759,11 +717,11 @@ class RecordFormCardContentTest {
     fun theCardExpenseInNewTaiwanDollarDrawsTheRowsOfTheFrameInItsOrder() {
         show(world.twdCardForm())
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "類型 *", "日期 *", "2026/11/25", "金額 *", "1,000", "TWD", "帳戶 *", "活存帳戶", "付款方式 *", "信用卡 A", "消費幣別 *", "新台幣",
             "分類 *", "餐飲", "回饋 *", "10", "TWD", "重新計算", "商店", "選填商店", "從過去品項帶入", "新增明細項目", "備註", "午餐",
         )
-        assertNotShown("匯率 *", "取得匯率", "入帳金額 *", "外幣金額 *")
+        compose.assertNotShown("匯率 *", "取得匯率", "入帳金額 *", "外幣金額 *")
     }
 
     // --- frame 228-105: 刷卡支出 外幣 已填寫 ---
@@ -772,7 +730,7 @@ class RecordFormCardContentTest {
     fun theForeignCardExpenseDrawsTheRateTheFetchButtonTheCreditedAmountAndTheRewardInTheOrderOfTheFrame() {
         show(world.foreignCardForm())
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "外幣金額 *", "20.00", "USD", "帳戶 *", "活存帳戶", "付款方式 *", "信用卡 A", "消費幣別 *", "USD", "匯率 *", "32.15", "1 USD = ? 新台幣",
             "取得匯率", "入帳金額 *", "643", "TWD", "分類 *", "餐飲", "回饋 *", "6", "TWD", "重新計算", "商店",
         )
@@ -788,7 +746,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasSetTextAction() and hasText("入帳金額 *")).performTextReplacement("650")
         compose.waitForIdle()
 
-        assertShownInOrder("匯率 *", "32.50", "1 USD = ? 新台幣", "取得匯率", "入帳金額 *", "650", "TWD", "回饋 *", "7", "TWD")
+        compose.assertShownInOrder("匯率 *", "32.50", "1 USD = ? 新台幣", "取得匯率", "入帳金額 *", "650", "TWD", "回饋 *", "7", "TWD")
     }
 
     // --- frame 228-341: 取得匯率中 ---
@@ -799,12 +757,12 @@ class RecordFormCardContentTest {
         show(m)
         assertTrue(pickerOpens("付款方式 *") && pickerOpens("消費幣別 *") && pickerOpens("帳戶 *"))
 
-        change { assertNotNull(m.beginFetchRate()); screen.publish(m) }
+        compose.change { assertNotNull(m.beginFetchRate()); screen.publish(m) }
 
         assertFalse(pickerOpens("付款方式 *"), "the payment method takes no tap")
         assertFalse(pickerOpens("消費幣別 *"), "the consumption currency takes no tap")
         assertFalse(pickerOpens("帳戶 *"), "the account takes no tap")
-        assertShownInOrder("付款方式 *", "信用卡 A", "消費幣別 *", "USD", "匯率 *", "32.15", "取得匯率", "入帳金額 *", "643", "回饋 *", "6")
+        compose.assertShownInOrder("付款方式 *", "信用卡 A", "消費幣別 *", "USD", "匯率 *", "32.15", "取得匯率", "入帳金額 *", "643", "回饋 *", "6")
     }
 
     // --- frames 228-460, 228-582, 228-704: the messages of 外幣 ---
@@ -819,7 +777,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasSetTextAction() and hasText("入帳金額 *")).performTextReplacement("")
         compose.waitForIdle()
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "外幣金額 *", "USD", "請輸入金額", "請輸入金額。", "匯率 *", "請輸入匯率", "請輸入匯率。", "取得匯率", "入帳金額 *", "TWD", "請輸入入帳金額",
             "請輸入入帳金額。", "回饋 *", "TWD", "請輸入回饋", "重新計算",
         )
@@ -837,7 +795,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasSetTextAction() and hasText("入帳金額 *")).performTextReplacement("0.5")
         compose.waitForIdle()
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "外幣金額 *", "金額須為大於 0 的數字，最多 2 位小數。", "匯率 *", "匯率須為大於 0 的數字，最多 6 位小數。", "取得匯率", "入帳金額 *",
             "入帳金額須為大於 0 的整數。",
         )
@@ -849,7 +807,7 @@ class RecordFormCardContentTest {
         m.setAmount("999999999.99")
         show(m)
 
-        assertShownInOrder("入帳金額 *", "32,150,000,000", "TWD", "入帳金額不可超過 999,999,999。", "回饋 *", "TWD", "請輸入回饋", "重新計算")
+        compose.assertShownInOrder("入帳金額 *", "32,150,000,000", "TWD", "入帳金額不可超過 999,999,999。", "回饋 *", "TWD", "請輸入回饋", "重新計算")
         assertFalse(screen.view!!.canSave)
     }
 
@@ -863,7 +821,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasSetTextAction() and hasText("回饋 *")).performTextReplacement("")
         compose.waitForIdle()
 
-        assertShownInOrder("回饋 *", "TWD", "請輸入回饋", "請輸入回饋。", "重新計算")
+        compose.assertShownInOrder("回饋 *", "TWD", "請輸入回饋", "請輸入回饋。", "重新計算")
         assertTrue(screen.view!!.recalculateEnabled)
         assertFalse(screen.view!!.canSave)
     }
@@ -876,7 +834,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasSetTextAction() and hasText("回饋 *")).performTextReplacement("1.5")
         compose.waitForIdle()
 
-        assertShownInOrder("回饋 *", "1.5", "TWD", "回饋須為 0 到 999,999,999 的整數。", "重新計算")
+        compose.assertShownInOrder("回饋 *", "1.5", "TWD", "回饋須為 0 到 999,999,999 的整數。", "重新計算")
     }
 
     @Test
@@ -889,8 +847,8 @@ class RecordFormCardContentTest {
         compose.onNode(hasClickAction() and hasText("重新計算")).performClick()
         compose.waitForIdle()
 
-        assertShownInOrder("回饋 *", "10", "TWD", "重新計算")
-        assertNotShown("回饋須為 0 到 999,999,999 的整數。")
+        compose.assertShownInOrder("回饋 *", "10", "TWD", "重新計算")
+        compose.assertNotShown("回饋須為 0 到 999,999,999 的整數。")
     }
 
     // --- frame 228-1034: 刷退 已填寫; 228-1129: 該卡沒有回饋率; 274-2: 對帳調整 ---
@@ -899,16 +857,16 @@ class RecordFormCardContentTest {
     fun theRefundDrawsThePaymentMethodAndTheConsumptionCurrencyButNoRewardAndNoRecalculateButton() {
         show(world.refundForm())
 
-        assertShownInOrder("金額 *", "300", "TWD", "帳戶 *", "活存帳戶", "付款方式 *", "信用卡 A", "消費幣別 *", "新台幣", "分類 *", "薪資", "商店")
-        assertNotShown("回饋 *", "重新計算", "入帳金額 *")
+        compose.assertShownInOrder("金額 *", "300", "TWD", "帳戶 *", "活存帳戶", "付款方式 *", "信用卡 A", "消費幣別 *", "新台幣", "分類 *", "薪資", "商店")
+        compose.assertNotShown("回饋 *", "重新計算", "入帳金額 *")
     }
 
     @Test
     fun theCardWithoutARewardRateDrawsNoRewardAndNoRecalculateButton() {
         show(world.twdCardForm(world.cardB))
 
-        assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣", "分類 *", "餐飲", "商店")
-        assertNotShown("回饋 *", "重新計算")
+        compose.assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣", "分類 *", "餐飲", "商店")
+        compose.assertNotShown("回饋 *", "重新計算")
     }
 
     @Test
@@ -917,8 +875,8 @@ class RecordFormCardContentTest {
         m.selectCategory(world.reconciliationAdjustment.id)
         show(m)
 
-        assertShownInOrder("分類 *", "對帳調整", "商店")
-        assertNotShown("回饋 *", "重新計算")
+        compose.assertShownInOrder("分類 *", "對帳調整", "商店")
+        compose.assertNotShown("回饋 *", "重新計算")
     }
 
     // --- the sheets (frames 228-1419, 228-1528, 274-283) ---
@@ -927,15 +885,15 @@ class RecordFormCardContentTest {
     fun theTapOnThePaymentMethodOpensTheSheetWithAccountDebitAndTheCardsAndThePickChangesTheField() {
         val m = world.expenseForm()
         show(m)
-        assertShownInOrder("付款方式 *", "帳戶扣款")
+        compose.assertShownInOrder("付款方式 *", "帳戶扣款")
 
         compose.onNode(hasClickAction() and hasText("付款方式 *")).performClick()
         compose.waitForIdle()
-        assertShownInOrder("付款方式", "帳戶扣款", "信用卡 A", "信用卡 B")
+        compose.assertShownInOrder("付款方式", "帳戶扣款", "信用卡 A", "信用卡 B")
         compose.onAllNodes(hasClickAction() and hasText("信用卡 B")).onFirst().performClick()
         compose.waitForIdle()
 
-        assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣")
+        compose.assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣")
         assertEquals("信用卡 B", screen.view!!.paymentMethodName)
     }
 
@@ -946,11 +904,11 @@ class RecordFormCardContentTest {
 
         compose.onNode(hasClickAction() and hasText("消費幣別 *")).performClick()
         compose.waitForIdle()
-        assertShownInOrder("消費幣別", "新台幣", "USD", "JPY", "EUR", "CNY", "HKD", "KRW", "GBP", "AUD", "SGD", "THB")
+        compose.assertShownInOrder("消費幣別", "新台幣", "USD", "JPY", "EUR", "CNY", "HKD", "KRW", "GBP", "AUD", "SGD", "THB")
         compose.onAllNodes(hasClickAction() and hasText("USD")).onFirst().performClick()
         compose.waitForIdle()
 
-        assertShownInOrder("外幣金額 *", "1,000", "USD", "消費幣別 *", "USD", "匯率 *", "取得匯率", "入帳金額 *", "回饋 *")
+        compose.assertShownInOrder("外幣金額 *", "1,000", "USD", "消費幣別 *", "USD", "匯率 *", "取得匯率", "入帳金額 *", "回饋 *")
     }
 
     @Test
@@ -960,7 +918,7 @@ class RecordFormCardContentTest {
         compose.onNode(hasClickAction() and hasText("分類 *")).performClick()
         compose.waitForIdle()
 
-        assertShownInOrder("手續費", "對帳調整", "餐飲", "交通", "購物")
+        compose.assertShownInOrder("手續費", "對帳調整", "餐飲", "交通", "購物")
     }
 
     // --- frame 228-1224: 儲存失敗 信用卡已封存 ---
@@ -972,11 +930,11 @@ class RecordFormCardContentTest {
         world.save(m, screen)
         show(m)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "儲存失敗，信用卡(信用卡 A)已封存，請重新選擇。", "類型 *", "金額 *", "1,000", "TWD", "帳戶 *", "活存帳戶", "付款方式 *", "帳戶扣款", "分類 *", "餐飲",
             "商店",
         )
-        assertNotShown("消費幣別 *", "匯率 *", "入帳金額 *", "回饋 *", "重新計算")
+        compose.assertNotShown("消費幣別 *", "匯率 *", "入帳金額 *", "回饋 *", "重新計算")
     }
 
     @Test
@@ -986,8 +944,8 @@ class RecordFormCardContentTest {
         world.save(m, screen)
         show(m)
 
-        assertShownInOrder("儲存失敗，信用卡(信用卡 A)已封存，請重新選擇。", "金額 *", "20.00", "TWD", "金額須為大於 0 的整數。", "帳戶 *", "付款方式 *", "帳戶扣款")
-        assertNotShown("外幣金額 *", "消費幣別 *", "匯率 *", "入帳金額 *")
+        compose.assertShownInOrder("儲存失敗，信用卡(信用卡 A)已封存，請重新選擇。", "金額 *", "20.00", "TWD", "金額須為大於 0 的整數。", "帳戶 *", "付款方式 *", "帳戶扣款")
+        compose.assertNotShown("外幣金額 *", "消費幣別 *", "匯率 *", "入帳金額 *")
     }
 
     // --- frames 274-186, 274-89: 編輯紀錄 ---
@@ -1000,7 +958,7 @@ class RecordFormCardContentTest {
         val m = world.opened(id)
         show(m)
 
-        assertShownInOrder("付款方式 *", "信用卡 A", "消費幣別 *", "新台幣", "分類 *", "餐飲", "回饋 *", "10", "TWD", "重新計算")
+        compose.assertShownInOrder("付款方式 *", "信用卡 A", "消費幣別 *", "新台幣", "分類 *", "餐飲", "回饋 *", "10", "TWD", "重新計算")
         val button = compose.onAllNodes(hasText("重新計算")).fetchSemanticsNodes().single()
         assertTrue(button.config.contains(SemanticsProperties.Disabled), "the button takes no tap")
         assertEquals("此信用卡沒有回饋率", button.config.getOrNull(SemanticsProperties.StateDescription))
@@ -1016,7 +974,7 @@ class RecordFormCardContentTest {
         val m = world.opened(id)
         show(m)
 
-        assertShownInOrder("回饋 *", "10", "哩", "重新計算")
+        compose.assertShownInOrder("回饋 *", "10", "哩", "重新計算")
     }
 
     @Test
@@ -1024,15 +982,15 @@ class RecordFormCardContentTest {
         world.save(world.twdCardForm())
         val m = world.opened(world.savedRecord().id)
         show(m)
-        assertShownInOrder("回饋 *", "10", "TWD", "重新計算")
+        compose.assertShownInOrder("回饋 *", "10", "TWD", "重新計算")
 
         compose.onNode(hasClickAction() and hasText("付款方式 *")).performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasClickAction() and hasText("信用卡 B")).onFirst().performClick()
         compose.waitForIdle()
 
-        assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣", "分類 *", "餐飲", "商店")
-        assertNotShown("回饋 *", "重新計算")
+        compose.assertShownInOrder("付款方式 *", "信用卡 B", "消費幣別 *", "新台幣", "分類 *", "餐飲", "商店")
+        compose.assertNotShown("回饋 *", "重新計算")
     }
 
     @Test
@@ -1040,7 +998,7 @@ class RecordFormCardContentTest {
         world.save(world.foreignCardForm())
         show(world.opened(world.savedRecord().id))
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "外幣金額 *", "20.00", "USD", "付款方式 *", "信用卡 A", "消費幣別 *", "USD", "匯率 *", "32.15", "入帳金額 *", "643", "TWD", "回饋 *", "6", "TWD",
             "重新計算",
         )
@@ -1055,7 +1013,7 @@ class RecordFormCardContentTest {
         m.tapDelete()
         show(m)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "刪除", "是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算，該筆紀錄的回饋（若有）也會一併刪除。", "取消", "確認",
         )
     }
@@ -1067,8 +1025,8 @@ class RecordFormCardContentTest {
         m.tapDelete()
         show(m)
 
-        assertShownInOrder("刪除", "是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算。", "取消", "確認")
-        assertNotShown("是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算，該筆紀錄的回饋（若有）也會一併刪除。")
+        compose.assertShownInOrder("刪除", "是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算。", "取消", "確認")
+        compose.assertNotShown("是否確認刪除此筆紀錄？刪除後無法復原，信用卡的未繳金額將重新計算，該筆紀錄的回饋（若有）也會一併刪除。")
     }
 
     // --- the dark theme: the same rows and texts ---
@@ -1077,7 +1035,7 @@ class RecordFormCardContentTest {
     fun theDarkThemeDrawsTheSameRowsAndTextsAsTheLightTheme() {
         show(world.foreignCardForm(), dark = true)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "外幣金額 *", "20.00", "USD", "付款方式 *", "信用卡 A", "消費幣別 *", "USD", "匯率 *", "32.15", "1 USD = ? 新台幣", "取得匯率", "入帳金額 *", "643",
             "TWD", "回饋 *", "6", "TWD", "重新計算",
         )
@@ -1303,15 +1261,10 @@ class RecordFormCardLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
  * (the import of `TextUnit` and the line height that the style derives from its line box) are the only ones that the scan finds there.
  */
 class RecordFormCardThemeOnlyTest {
-    private val monthTextStyleLines = setOf(
-        "import androidx.compose.ui.unit.TextUnit",
-        "val lineHeight: TextUnit get() = lineBox.value.sp",
-    )
-
     @Test
     fun theFilesOfTheCardRowsHoldNoLiteralColourFontSizeOrFontFamily() {
         val found = ThemeOnlyScan.literalsFoundIn(listOf("RecordScreens.kt", "RecordFormScreenState.kt", "RecordFormSheetActions.kt"))
-            .filterNot { line -> monthTextStyleLines.any { line.endsWith(it) } }
+            .filterNot { line -> ThemeOnlyScan.monthTextStyleLines.any { line.endsWith(it) } }
 
         assertEquals(emptyList(), found, "literal colour, font size, or font family in the record form files:\n${found.joinToString("\n")}")
     }

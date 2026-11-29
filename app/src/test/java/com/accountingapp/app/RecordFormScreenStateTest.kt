@@ -87,9 +87,6 @@ class RecordFormScreenStateTest {
         override suspend fun permissionGranted() = false
         override suspend fun positionOrNull(): GeoPoint? = null
     }
-    private val direct = object : BlockingRunner {
-        override suspend fun <T> run(block: () -> T): T = block()
-    }
 
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
@@ -364,7 +361,7 @@ class RecordFormScreenStateTest {
             nextFrame()
             screen.editAddStore(m) { setName("新店") }
             nextFrame()
-            screen.saveNewStore(m, direct)
+            screen.saveNewStore(m, directRunner)
             nextFrame()
         }
 
@@ -417,7 +414,7 @@ class RecordFormScreenStateTest {
         screen.editAddStore(m) { setName("新店") }
         storeRepo.failWrites = true
 
-        runBlocking { screen.saveNewStore(m, direct) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
         screen.publish(m)
 
         assertEquals(listOf(StoreFormTexts.ADD_FAILED to true), shown)
@@ -435,8 +432,8 @@ class RecordFormScreenStateTest {
         screen.editAddStore(m) { setName("新店") }
         storeRepo.failWrites = true
 
-        runBlocking { screen.saveNewStore(m, direct) }
-        runBlocking { screen.saveNewStore(m, direct) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
 
         assertEquals(listOf(StoreFormTexts.ADD_FAILED, StoreFormTexts.ADD_FAILED), shown)
     }
@@ -449,7 +446,7 @@ class RecordFormScreenStateTest {
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("新店") }
 
-        runBlocking { screen.saveNewStore(m, direct) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
 
         assertEquals(emptyList(), shown)
     }
@@ -462,12 +459,12 @@ class RecordFormScreenStateTest {
         storeRepo.failWrites = true
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("甲") }
-        runBlocking { screen.saveNewStore(m, direct) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
         screen.cancelAddStore(m)
         screen.openAddStore(m)
         screen.editAddStore(m) { setName("乙") }
 
-        runBlocking { screen.saveNewStore(m, direct) }
+        runBlocking { screen.saveNewStore(m, directRunner) }
 
         assertEquals(listOf(StoreFormTexts.ADD_FAILED, StoreFormTexts.ADD_FAILED), shown)
     }
@@ -516,7 +513,7 @@ class RecordFormScreenStateTest {
         ) { nextFrame ->
             assertTrue(screen.openPastItems(m))
             nextFrame()
-            screen.loadPastItems(m, direct)
+            screen.loadPastItems(m, directRunner)
             nextFrame()
             val rows = screen.pastItems!!.rows
             assertTrue(screen.togglePastItem(m, rows.first { it.name == "鮮奶" }.key))
@@ -535,7 +532,7 @@ class RecordFormScreenStateTest {
         screen.edit(m) { addLineItem() }
         screen.edit(m) { setItemName(1, "現有") }
         screen.openPastItems(m)
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         val rows = screen.pastItems!!.rows
         screen.togglePastItem(m, rows.first { it.name == "鮮奶" }.key)
         screen.togglePastItem(m, rows.first { it.name == "雞蛋" }.key)
@@ -553,7 +550,7 @@ class RecordFormScreenStateTest {
     fun cancelInThePastItemsSheetClosesItAndBringsNothing() {
         val (m, screen) = withPastItems()
         screen.openPastItems(m)
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         screen.togglePastItem(m, screen.pastItems!!.rows.first().key)
 
         assertTrue(screen.cancelPastItems(m))
@@ -577,12 +574,12 @@ class RecordFormScreenStateTest {
         ) { nextFrame ->
             screen.openPastItems(m)
             nextFrame()
-            screen.loadPastItems(m, direct)
+            screen.loadPastItems(m, directRunner)
             nextFrame()
             transactionRepo.failItemsRead = false
             assertTrue(screen.retryPastItems(m))
             nextFrame()
-            screen.loadPastItems(m, direct)
+            screen.loadPastItems(m, directRunner)
             nextFrame()
         }
 
@@ -605,7 +602,7 @@ class RecordFormScreenStateTest {
         screen.tapStore(m, s.id)
 
         screen.openPastItems(m)
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
 
         assertEquals("此商店尚無可帶入的品項。", screen.pastItems!!.emptyText)
         assertFalse(screen.pastItems!!.canBringIn)
@@ -620,7 +617,7 @@ class RecordFormScreenStateTest {
         screen.tapStore(m, s.id)
         repeat(99) { screen.edit(m) { addLineItem() } }
         screen.openPastItems(m)
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
 
         screen.togglePastItem(m, screen.pastItems!!.rows.first { it.name == "乙" }.key)
 
@@ -710,7 +707,7 @@ class RecordFormScreenStateTest {
     }
 
     /** The actions of the form on [screen]; the coroutines of the handlers start at once, on this thread. */
-    private fun sheetsOf(screen: RecordFormScreenState, runner: BlockingRunner = direct) =
+    private fun sheetsOf(screen: RecordFormScreenState, runner: BlockingRunner = directRunner) =
         RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner, io = EmptyCoroutineContext)
 
     @Test

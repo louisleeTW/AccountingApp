@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
@@ -191,12 +187,8 @@ private val unavailableSource = object : LocationSource {
     override suspend fun positionOrNull(): GeoPoint? = null
 }
 
-private val direct = object : BlockingRunner {
-    override suspend fun <T> run(block: () -> T): T = block()
-}
-
 private fun actionsOf(screen: RecordFormScreenState) =
-    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), direct, io = EmptyCoroutineContext)
+    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), directRunner, io = EmptyCoroutineContext)
 
 /**
  * What the record form screen decides about the fee of a transfer (收支紀錄-新增編輯.md 表單 欄位「手續費」「匯率」, 情境「修改手續費」「變更帳戶」;
@@ -510,41 +502,6 @@ class RecordFormFeeContentTest {
         compose.waitForIdle()
     }
 
-    private fun shownTexts(): List<String> =
-        compose.onAllNodes(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-            .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) EDITABLE_OFFSET else 0f }, { it.boundsInRoot.left }))
-            .flatMap { node ->
-                node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
-                    ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-            }
-
-    private companion object {
-        const val EDITABLE_OFFSET = 15f
-    }
-
-    private fun assertShownInOrder(vararg expected: String) {
-        val texts = shownTexts()
-        var from = 0
-        expected.forEach { text ->
-            val at = texts.drop(from).indexOf(text)
-            assertTrue(at >= 0, "the text [$text] is not on the screen after position $from. Texts: $texts")
-            from += at + 1
-        }
-    }
-
-    private fun assertNotShown(vararg absent: String) {
-        val texts = shownTexts()
-        absent.forEach { assertFalse(it in texts, "the text [$it] must not show. Texts: $texts") }
-    }
-
-    private fun change(block: () -> Unit) {
-        compose.runOnUiThread(block)
-        compose.waitForIdle()
-    }
-
     private fun fieldCount(label: String) = compose.onAllNodes(hasSetTextAction() and hasText(label)).fetchSemanticsNodes().size
 
     // --- frame 230-2: 手續費 空白 ---
@@ -553,11 +510,11 @@ class RecordFormFeeContentTest {
     fun theBlankTransferDrawsTheFeeFieldWithItsPlaceholderAndUnitBetweenTheTargetAccountAndTheNote() {
         show(world.transferForm())
 
-        assertShownInOrder("類型 *", "日期 *", "2026/11/25", "金額 *", "1,000", "TWD", "轉出帳戶 *", "活存帳戶", "轉入帳戶 *", "現金", "手續費", "選填手續費", "備註")
-        assertTrue(shownTexts().count { it == "TWD" } == 2, "TWD beside the amount and beside the fee: ${shownTexts()}")
-        assertNotShown("匯率 *", "取得匯率", "轉入金額 *", "重新計算", "付款方式 *")
+        compose.assertShownInOrder("類型 *", "日期 *", "2026/11/25", "金額 *", "1,000", "TWD", "轉出帳戶 *", "活存帳戶", "轉入帳戶 *", "現金", "手續費", "選填手續費", "備註")
+        assertTrue(compose.shownTexts().count { it == "TWD" } == 2, "TWD beside the amount and beside the fee: ${compose.shownTexts()}")
+        compose.assertNotShown("匯率 *", "取得匯率", "轉入金額 *", "重新計算", "付款方式 *")
         // The hint of `screens.json` that no frame shows is not drawn.
-        assertNotShown("單位 TWD（轉出帳戶的幣別）；空白或 0 表示沒有手續費")
+        compose.assertNotShown("單位 TWD（轉出帳戶的幣別）；空白或 0 表示沒有手續費")
     }
 
     // --- frame 230-76: 手續費 已填寫 ---
@@ -566,8 +523,8 @@ class RecordFormFeeContentTest {
     fun theTransferWithTheFee15DrawsTheValueAndTheUnit() {
         show(world.transferForm(amount = "1990").also { it.setFee("15") })
 
-        assertShownInOrder("金額 *", "1,990", "TWD", "轉入帳戶 *", "現金", "手續費", "15", "TWD", "備註")
-        assertNotShown("手續費須為 0 或大於 0 的整數。")
+        compose.assertShownInOrder("金額 *", "1,990", "TWD", "轉入帳戶 *", "現金", "手續費", "15", "TWD", "備註")
+        compose.assertNotShown("手續費須為 0 或大於 0 的整數。")
     }
 
     // --- frame 230-150: 外幣轉新台幣 已填寫 ---
@@ -576,7 +533,7 @@ class RecordFormFeeContentTest {
     fun theUsdToTwdTransferDrawsTheRateTheFetchButtonTheAmountInAndThenTheFeeInUsd() {
         show(world.usdToTwdForm())
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "轉出金額 *", "100.00", "USD", "轉出帳戶 *", "美元帳戶", "轉入帳戶 *", "活存帳戶", "匯率 *", "32.15", "1 USD = ? 新台幣", "取得匯率",
             "轉入金額 *", "3,215", "TWD", "手續費", "1.00", "USD", "備註",
         )
@@ -588,11 +545,11 @@ class RecordFormFeeContentTest {
     fun theUsdPairWithAFeeAndNoRateDrawsTheEmptyRateTheFetchButtonAndTheFeeButNoAmountIn() {
         show(world.usdPairForm())
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "金額 *", "100.00", "USD", "轉出帳戶 *", "美元帳戶", "轉入帳戶 *", "美元定存", "匯率 *", "請輸入匯率", "1 USD = ? 新台幣", "取得匯率",
             "手續費", "1.00", "USD", "備註",
         )
-        assertNotShown("轉出金額 *", "轉入金額 *", "單位 USD（轉出帳戶的幣別）；空白或 0 表示沒有手續費")
+        compose.assertNotShown("轉出金額 *", "轉入金額 *", "單位 USD（轉出帳戶的幣別）；空白或 0 表示沒有手續費")
         assertEquals(SaveButtonLook.DISABLED, assertNotNull(screen.view).saveButton)
     }
 
@@ -602,7 +559,7 @@ class RecordFormFeeContentTest {
     fun theUsdPairWithTheRateTypedDrawsTheRateAndTheSaveButtonIsOn() {
         show(world.usdPairForm().also { it.setRate("32.15") })
 
-        assertShownInOrder("轉入帳戶 *", "美元定存", "匯率 *", "32.15", "1 USD = ? 新台幣", "取得匯率", "手續費", "1.00", "USD", "備註")
+        compose.assertShownInOrder("轉入帳戶 *", "美元定存", "匯率 *", "32.15", "1 USD = ? 新台幣", "取得匯率", "手續費", "1.00", "USD", "備註")
         assertEquals(SaveButtonLook.ENABLED, assertNotNull(screen.view).saveButton)
     }
 
@@ -612,7 +569,7 @@ class RecordFormFeeContentTest {
     fun aFeeOf10Point5OnATwdSourceDrawsTheIntegerMessageUnderTheFee() {
         show(world.transferForm().also { it.setFee("10.5") })
 
-        assertShownInOrder("手續費", "10.5", "TWD", "手續費須為 0 或大於 0 的整數。", "備註")
+        compose.assertShownInOrder("手續費", "10.5", "TWD", "手續費須為 0 或大於 0 的整數。", "備註")
         assertEquals(SaveButtonLook.DISABLED, assertNotNull(screen.view).saveButton)
     }
 
@@ -620,7 +577,7 @@ class RecordFormFeeContentTest {
     fun aFeeOf1000000000DrawsTheLimitMessageUnderTheFeeWithTheThousandsSeparator() {
         show(world.transferForm().also { it.setFee("1000000000") })
 
-        assertShownInOrder("手續費", "1,000,000,000", "TWD", "手續費不可超過 999,999,999。", "備註")
+        compose.assertShownInOrder("手續費", "1,000,000,000", "TWD", "手續費不可超過 999,999,999。", "備註")
         assertEquals(SaveButtonLook.DISABLED, assertNotNull(screen.view).saveButton)
     }
 
@@ -629,15 +586,15 @@ class RecordFormFeeContentTest {
     @Test
     fun typingTheFeeInTheFieldDrawsTheRateRowOfAUsdPairAndClearingItRemovesTheRow() {
         show(world.transferForm(world.usd, world.usdDeposit, "100.00"))
-        assertNotShown("匯率 *", "取得匯率")
+        compose.assertNotShown("匯率 *", "取得匯率")
 
         compose.onNode(hasSetTextAction() and hasText("手續費")).performTextReplacement("1.00")
         compose.waitForIdle()
-        assertShownInOrder("轉入帳戶 *", "美元定存", "匯率 *", "請輸入匯率", "1 USD = ? 新台幣", "取得匯率", "手續費", "1.00", "USD")
+        compose.assertShownInOrder("轉入帳戶 *", "美元定存", "匯率 *", "請輸入匯率", "1 USD = ? 新台幣", "取得匯率", "手續費", "1.00", "USD")
 
         compose.onNode(hasSetTextAction() and hasText("手續費")).performTextReplacement("")
         compose.waitForIdle()
-        assertNotShown("匯率 *", "取得匯率")
+        compose.assertNotShown("匯率 *", "取得匯率")
         assertEquals("", assertNotNull(screen.view).form.rateText)
     }
 
@@ -647,11 +604,11 @@ class RecordFormFeeContentTest {
 
         compose.onNode(hasSetTextAction() and hasText("手續費")).performTextReplacement("10.5")
         compose.waitForIdle()
-        assertShownInOrder("手續費", "10.5", "手續費須為 0 或大於 0 的整數。")
+        compose.assertShownInOrder("手續費", "10.5", "手續費須為 0 或大於 0 的整數。")
 
         compose.onNode(hasSetTextAction() and hasText("手續費")).performTextReplacement("15")
         compose.waitForIdle()
-        assertNotShown("手續費須為 0 或大於 0 的整數。")
+        compose.assertNotShown("手續費須為 0 或大於 0 的整數。")
         assertEquals("15", assertNotNull(screen.view).feeText)
     }
 
@@ -675,7 +632,7 @@ class RecordFormFeeContentTest {
         show(world.opened().also { it.selectAccount(world.bank.id); it.selectCategory(world.food.id) })
 
         assertEquals(0, fieldCount("手續費"))
-        assertNotShown("手續費", "選填手續費")
+        compose.assertNotShown("手續費", "選填手續費")
     }
 
     @Test
@@ -685,7 +642,7 @@ class RecordFormFeeContentTest {
         )
         show(world.opened(editId = saved.id))
 
-        assertShownInOrder("轉入帳戶 *", "現金", "手續費", "15", "TWD", "備註")
+        compose.assertShownInOrder("轉入帳戶 *", "現金", "手續費", "15", "TWD", "備註")
     }
 
     // --- the dark theme ---
@@ -694,7 +651,7 @@ class RecordFormFeeContentTest {
     fun theDarkThemeDrawsTheSameRowsAndTextsOfTheFeeFrames() {
         show(world.usdToTwdForm(), dark = true)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "轉出金額 *", "100.00", "USD", "轉出帳戶 *", "美元帳戶", "轉入帳戶 *", "活存帳戶", "匯率 *", "32.15", "1 USD = ? 新台幣", "取得匯率",
             "轉入金額 *", "3,215", "TWD", "手續費", "1.00", "USD", "備註",
         )
@@ -704,7 +661,7 @@ class RecordFormFeeContentTest {
     fun theDarkThemeDrawsTheMessageOfAWrongFee() {
         show(world.transferForm().also { it.setFee("10.5") }, dark = true)
 
-        assertShownInOrder("手續費", "10.5", "TWD", "手續費須為 0 或大於 0 的整數。")
+        compose.assertShownInOrder("手續費", "10.5", "TWD", "手續費須為 0 或大於 0 的整數。")
     }
 
     // --- the minimum balance dialog (frame 230-557) ---
@@ -715,7 +672,7 @@ class RecordFormFeeContentTest {
             AccountingAppTheme(dark = dark) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     screen.view?.minimumDialog?.let { dialog ->
-                        MinimumBalanceDialog(dialog, onBack = { change { m.tapKeepEditing(); screen.publish(m) } }, onConfirm = {})
+                        MinimumBalanceDialog(dialog, onBack = { compose.change { m.tapKeepEditing(); screen.publish(m) } }, onConfirm = {})
                     }
                 }
             }
@@ -729,7 +686,7 @@ class RecordFormFeeContentTest {
         world.save(m, screen)
         showDialog(m)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "餘額低於存款下限", "儲存後，下列帳戶的餘額將低於存款下限，是否仍要儲存？", "活存帳戶：儲存後餘額 NT$ 995，存款下限 NT$ 1,000", "返回修改", "仍要儲存",
         )
     }
@@ -740,7 +697,7 @@ class RecordFormFeeContentTest {
         world.save(m, screen)
         showDialog(m, dark = true)
 
-        assertShownInOrder(
+        compose.assertShownInOrder(
             "餘額低於存款下限", "儲存後，下列帳戶的餘額將低於存款下限，是否仍要儲存？", "活存帳戶：儲存後餘額 NT$ 995，存款下限 NT$ 1,000", "返回修改", "仍要儲存",
         )
     }
@@ -760,13 +717,13 @@ class RecordFormFeeContentTest {
         assertEquals(emptyList(), world.transactionRepo.getAll())
     }
 
-    private fun shownLabels(): List<String> = shownTexts()
+    private fun shownLabels(): List<String> = compose.shownTexts()
 
     @Test
     fun theSheetsAreNotPartOfTheFeeFields() {
         show(world.transferForm())
 
-        assertNotShown("選擇商店", "從過去品項帶入")
+        compose.assertNotShown("選擇商店", "從過去品項帶入")
         assertTrue(shownLabels().isNotEmpty())
     }
 }
@@ -806,29 +763,13 @@ class RecordFormSheetsContentTest {
         compose.waitForIdle()
     }
 
-    private fun shownTexts(): List<String> =
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
-            .sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
-            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }
-
     /**
      * The texts in this order from the top. The label 排序 is centred in its row, so it sits beside the two options and not before them: it only has
      * to be on the screen.
      */
     private fun assertShownInOrder(vararg expected: String) {
-        val texts = shownTexts()
-        if ("排序" in expected) assertTrue("排序" in texts, "the label 排序 is not on the screen. Texts: $texts")
-        var from = 0
-        expected.filter { it != "排序" }.forEach { text ->
-            val at = texts.drop(from).indexOf(text)
-            assertTrue(at >= 0, "the text [$text] is not on the screen after position $from. Texts: $texts")
-            from += at + 1
-        }
-    }
-
-    private fun assertNotShown(vararg absent: String) {
-        val texts = shownTexts()
-        absent.forEach { assertFalse(it in texts, "the text [$it] must not show. Texts: $texts") }
+        if ("排序" in expected) assertTrue("排序" in compose.shownTexts(), "the label 排序 is not on the screen. Texts: ${compose.shownTexts()}")
+        compose.assertShownInOrder(*expected.filter { it != "排序" }.toTypedArray())
     }
 
     private fun takesTap(label: String) = compose.onAllNodes(hasClickAction() and hasText(label) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -878,7 +819,7 @@ class RecordFormSheetsContentTest {
             "選擇商店", "排序", "預設順序", "依距離", "7-ELEVEN 信義門市", "120 m", "全聯福利中心", "350 m", "星巴克 松仁門市", "1.2 km", "家樂福 內湖店", "4.8 km",
             "好市多 內湖店", "新增商店", "取消",
         )
-        assertEquals(listOf("120 m", "350 m", "1.2 km", "4.8 km"), shownTexts().filter { it.endsWith(" m") || it.endsWith(" km") })
+        assertEquals(listOf("120 m", "350 m", "1.2 km", "4.8 km"), compose.shownTexts().filter { it.endsWith(" m") || it.endsWith(" km") })
     }
 
     @Test
@@ -889,7 +830,7 @@ class RecordFormSheetsContentTest {
         showSheets(m)
 
         assertShownInOrder("選擇商店", "排序", "預設順序", "依距離", "新增商店", "取消")
-        assertNotShown("全聯福利中心", "好市多 內湖店")
+        compose.assertNotShown("全聯福利中心", "好市多 內湖店")
         assertFalse(takesTap("預設順序") || takesTap("依距離"), "the sort is off while the position is requested")
         assertEquals(StoreSort.DISTANCE, pickerShownSort(assertNotNull(screen.picker), screen.choosing))
     }
@@ -918,7 +859,7 @@ class RecordFormSheetsContentTest {
         showSheets(m)
 
         assertShownInOrder("選擇商店", "排序", "預設順序", "依距離", "無法取得目前位置，請稍後再試。", "全聯福利中心", "好市多 內湖店", "新增商店", "取消")
-        assertNotShown("無法取得目前位置，請在系統設定中允許本 App 使用位置。")
+        compose.assertNotShown("無法取得目前位置，請在系統設定中允許本 App 使用位置。")
     }
 
     @Test
@@ -980,7 +921,7 @@ class RecordFormSheetsContentTest {
     fun theSheetOfThePastItemsDrawsTheFiveItemsWithTheirLatestPricesNewestFirstAndBringInIsOffUntilARowIsChecked() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m)
 
         assertShownInOrder(
@@ -994,7 +935,7 @@ class RecordFormSheetsContentTest {
     fun checkingTwoRowsTurnsBringInOnAndTheTapBringsThemInAsLineItems() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m)
 
         compose.onNode(hasClickAction() and hasText("鮮奶")).assertIsOff()
@@ -1020,7 +961,7 @@ class RecordFormSheetsContentTest {
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "取消", "帶入")
-        assertNotShown("鮮奶", "此商店尚無可帶入的品項。", "查詢失敗，請重新操作。")
+        compose.assertNotShown("鮮奶", "此商店尚無可帶入的品項。", "查詢失敗，請重新操作。")
         assertFalse(takesTap("帶入"))
     }
 
@@ -1029,7 +970,7 @@ class RecordFormSheetsContentTest {
         val m = withPastItems()
         world.transactionRepo.failItemsRead = true
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "查詢失敗，請重新操作。", "重試", "取消", "帶入")
@@ -1040,14 +981,14 @@ class RecordFormSheetsContentTest {
         compose.waitForIdle()
 
         assertShownInOrder("從過去品項帶入", "鮮奶", "NT$ 89", "取消", "帶入")
-        assertNotShown("查詢失敗，請重新操作。", "重試")
+        compose.assertNotShown("查詢失敗，請重新操作。", "重試")
     }
 
     @Test
     fun aStoreWithoutPastItemsDrawsTheEmptyTextAndBringInIsOff() {
         val m = withPastItems(records = false)
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "此商店尚無可帶入的品項。", "取消", "帶入")
@@ -1066,18 +1007,18 @@ class RecordFormSheetsContentTest {
         assertTrue(screen.openStorePicker(m))
         assertTrue(screen.tapStore(m, s.id))
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "雞蛋", "USD 2.62", "取消", "帶入")
-        assertNotShown("鮮奶", "NT$ 89")
+        compose.assertNotShown("鮮奶", "NT$ 89")
     }
 
     @Test
     fun thePastItemsSheetInTheDarkThemeDrawsTheSameTexts() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, direct) }
+        runBlocking { screen.loadPastItems(m, directRunner) }
         showSheets(m, dark = true)
 
         assertShownInOrder("從過去品項帶入", "鮮奶", "NT$ 89", "雞蛋", "NT$ 62", "取消", "帶入")
@@ -1089,15 +1030,10 @@ class RecordFormSheetsContentTest {
  * only"). `RecordScreens.kt` also holds the month page of `main`; two lines of its month text style are the only ones that the scan finds there.
  */
 class RecordFormFeeThemeOnlyTest {
-    private val monthTextStyleLines = setOf(
-        "import androidx.compose.ui.unit.TextUnit",
-        "val lineHeight: TextUnit get() = lineBox.value.sp",
-    )
-
     @Test
     fun theFilesOfTheFeeRowAndTheSheetsHoldNoLiteralColourFontSizeOrFontFamily() {
         val found = ThemeOnlyScan.literalsFoundIn(listOf("RecordScreens.kt", "RecordFormScreenState.kt", "RecordItemsAndStore.kt"))
-            .filterNot { line -> monthTextStyleLines.any { line.endsWith(it) } }
+            .filterNot { line -> ThemeOnlyScan.monthTextStyleLines.any { line.endsWith(it) } }
 
         assertEquals(emptyList(), found, "literal colour, font size, or font family in the record form files:\n${found.joinToString("\n")}")
     }

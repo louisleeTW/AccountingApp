@@ -577,31 +577,34 @@ internal fun RecordFormFields(
                 )
             }
         }
-        if (view.showsRate && view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
-        if (view.showsAmountIn) {
-            FormTextField(
-                value = form.amountInText,
-                onValueChange = { text -> edit { m.setAmountIn(text) } },
-                label = view.amountInLabel,
-                placeholder = view.amountInPlaceholder,
-                error = view.amountInError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                valueTransformation = ThousandsSeparatorTransformation,
-                suffix = view.amountInCurrencyCode,
-            )
-        }
-        recordFeeField(view)?.let { fee ->
-            // Frames `stage-4 新增紀錄 轉帳 手續費 ...`: after 匯率 and 轉入金額, before 備註; the unit is the currency code of the source account.
-            FormTextField(
-                value = fee.text,
-                onValueChange = { text -> edit { m.setFee(text) } },
-                label = fee.label,
-                placeholder = fee.placeholder,
-                error = fee.error,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                valueTransformation = ThousandsSeparatorTransformation,
-                suffix = fee.unit,
-            )
+        // The rows that follow 轉入帳戶 come from `recordTransferRows`, so the decision and the order that the unit tests assert are the ones drawn.
+        recordTransferRows(view).forEach { row ->
+            when (row) {
+                RecordTransferRow.Rate -> RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
+                RecordTransferRow.AmountIn -> FormTextField(
+                    value = form.amountInText,
+                    onValueChange = { text -> edit { m.setAmountIn(text) } },
+                    label = view.amountInLabel,
+                    placeholder = view.amountInPlaceholder,
+                    error = view.amountInError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    valueTransformation = ThousandsSeparatorTransformation,
+                    suffix = view.amountInCurrencyCode,
+                )
+                RecordTransferRow.Fee -> recordFeeField(view)?.let { fee ->
+                    // Frames `stage-4 新增紀錄 轉帳 手續費 ...`: after 匯率 and 轉入金額, before 備註; the unit is the currency code of the source account.
+                    FormTextField(
+                        value = fee.text,
+                        onValueChange = { text -> edit { m.setFee(text) } },
+                        label = fee.label,
+                        placeholder = fee.placeholder,
+                        error = fee.error,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        valueTransformation = ThousandsSeparatorTransformation,
+                        suffix = fee.unit,
+                    )
+                }
+            }
         }
         if (view.showsCategory) {
             FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {

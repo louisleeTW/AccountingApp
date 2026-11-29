@@ -6,11 +6,17 @@ import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /** A composition with no output: the tests of the redraw read the Compose state of a screen in it and count what it draws. */
 private object NoApplier : AbstractApplier<Unit>(Unit) {
@@ -47,4 +53,47 @@ internal fun withComposition(draw: @Composable () -> Unit, body: suspend (nextFr
     recomposer.cancel()
     running.cancelAndJoin()
     job.cancel()
+}
+
+/** A runner that runs the block at once on the calling thread: the tests of a screen state use it where the app uses its background runner. */
+internal val directRunner = object : BlockingRunner {
+    override suspend fun <T> run(block: () -> T): T = block()
+}
+
+/** The y offset that puts the value of a field after its label: the box of a value starts at the top of the field. */
+private const val EDITABLE_OFFSET = 15f
+
+/** What the screen shows from top to bottom: a text of a field, its value, its unit, its message. */
+internal fun ComposeTestRule.shownTexts(): List<String> =
+    onAllNodes(
+        SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes()
+        .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) EDITABLE_OFFSET else 0f }, { it.boundsInRoot.left }))
+        .flatMap { node ->
+            node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
+                ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+        }
+
+/** Asserts that [expected] are on the screen in this order from the top (other texts may lie between them). */
+internal fun ComposeTestRule.assertShownInOrder(vararg expected: String) {
+    val texts = shownTexts()
+    var from = 0
+    expected.forEach { text ->
+        val at = texts.drop(from).indexOf(text)
+        assertTrue(at >= 0, "the text [$text] is not on the screen after position $from. Texts: $texts")
+        from += at + 1
+    }
+}
+
+/** Asserts that none of [absent] is on the screen. */
+internal fun ComposeTestRule.assertNotShown(vararg absent: String) {
+    val texts = shownTexts()
+    absent.forEach { assertFalse(it in texts, "the text [$it] must not show. Texts: $texts") }
+}
+
+/** Runs [block] on the UI thread and waits until the screen is idle again. */
+internal fun ComposeTestRule.change(block: () -> Unit) {
+    runOnUiThread(block)
+    waitForIdle()
 }
