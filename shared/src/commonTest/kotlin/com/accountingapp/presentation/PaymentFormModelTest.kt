@@ -673,6 +673,32 @@ class PaymentFormModelTest {
     }
 
     @Test
+    fun anEmptyAmountThatTheFocusLeftWithoutTypingShowsTheRequiredMessageAndSaveStaysOff() {
+        val cardB = world.card(bank, "卡B")
+        val model = readyAdd(cardB)
+        assertNull(model.view().errors[PaymentField.Amount], "no message before the field was left")
+
+        model.touch(PaymentField.Note)
+        assertNull(model.view().errors[PaymentField.Amount], "leaving another field does not show the message of the amount")
+
+        model.touch(PaymentField.Amount)
+
+        assertEquals("請輸入繳款金額。", model.view().errors[PaymentField.Amount])
+        assertFalse(model.view().canSave)
+        assertEquals(SaveButtonLook.DISABLED, model.view().saveLook)
+    }
+
+    @Test
+    fun aFilledAmountThatTheFocusLeftShowsNoMessage() {
+        val model = readyAdd()
+
+        model.touch(PaymentField.Amount)
+
+        assertNull(model.view().errors[PaymentField.Amount])
+        assertTrue(model.view().canSave)
+    }
+
+    @Test
     fun anAmountOfZeroShowsTheRangeMessage() {
         val model = readyAdd()
 

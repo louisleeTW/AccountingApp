@@ -63,7 +63,7 @@ data class PaymentForm(
 /**
  * What the form holds. [entryLoading] is true while the payment of an edit is read (the form area shows the loading
  * indicator). [saving] is the mask over the form. [touched] are the fields whose required message may show: the amount
- * after the user typed in it, the account after the user opened it and left it without a choice. [message] is the
+ * after the user typed in it or left it, the account after the user opened it and left it without a choice. [message] is the
  * failure of the last save that kept the form open.
  */
 data class PaymentFormState(
@@ -496,7 +496,7 @@ class PaymentFormModel(
 
     fun setNote(text: String) = change(PaymentField.Note) { it.copy(note = text) }
 
-    /** The user opened a select and left it without a choice: its required message can show. */
+    /** The user left a field: the focus left the amount, or a select was opened and left without a choice. Its required message can show. */
     fun touch(field: PaymentField) {
         if (!editable) return
         state = state.copy(touched = state.touched + field)
@@ -525,7 +525,7 @@ class PaymentFormModel(
 
     /**
      * The message that the page draws under [field], or null. A message about a wrong value always shows; the required
-     * message of the amount shows after the user typed in the field, the one of the account after the user touched it.
+     * message of the amount shows after the user typed in the field or left it, the one of the account after the user touched it.
      */
     fun shownError(field: PaymentField): String? = when (field) {
         PaymentField.Amount -> when (val check = amountCheck(state.form.amountText)) {

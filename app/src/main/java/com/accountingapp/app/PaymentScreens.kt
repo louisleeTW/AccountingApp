@@ -230,6 +230,9 @@ internal class PaymentFormScreenActions(
 
     fun setAmount(text: String) = edit { setAmount(text) }
 
+    /** The focus left the amount field: its required message can show when it is empty. */
+    fun touchAmount() = edit { touch(PaymentField.Amount) }
+
     fun setDate(date: CalendarDate) = edit { setDate(date) }
 
     fun selectAccount(id: String) = edit { selectAccount(id) }
@@ -476,6 +479,7 @@ private fun PaymentFormFields(view: PaymentFormView, actions: PaymentFormScreenA
                     error = view.errors[PaymentField.Amount],
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     valueTransformation = ThousandsSeparatorTransformation,
+                    onFocusLeft = actions::touchAmount,
                 )
                 PaymentFormRow.Date -> DateField(
                     label = PaymentFormTexts.DATE_LABEL,

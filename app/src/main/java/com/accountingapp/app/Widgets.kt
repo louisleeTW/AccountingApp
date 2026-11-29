@@ -357,10 +357,18 @@ fun FormTextField(
     disabledTitle: String? = null,
     /** False draws the error border and label but not the message line (see [FieldFrame]). */
     showMessage: Boolean = true,
+    /** Called once each time the field loses the focus it had (the form then lets the required message of the field show). */
+    onFocusLeft: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
+    val currentOnFocusLeft by rememberUpdatedState(onFocusLeft)
+    var wasFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) {
+        if (wasFocused && !focused) currentOnFocusLeft?.invoke()
+        wasFocused = focused
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,

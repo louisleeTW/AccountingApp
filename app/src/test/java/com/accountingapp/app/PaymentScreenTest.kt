@@ -14,10 +14,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.layout.boundsInRoot
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.data.AccountingServices
@@ -1540,6 +1542,73 @@ class PaymentFormContentTest {
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
         assertEquals(listOf(PaymentFormLeave("新增成功，繳款已儲存。", false, PaymentFormOrigin.CardPage, reload = true)), leaves)
+    }
+
+    /** The text field with the label [label] (a field node holds its label, its value or placeholder, and its message). */
+    private fun field(label: String) = compose.onAllNodes(hasSetTextAction() and hasText(label)).onFirst()
+
+    @Test
+    fun aFocusOnTheEmptyAmountThatThenMovesToTheNoteShowsTheRequiredMessageUnderTheAmountAndSaveStaysOff() {
+        // Frame 202:627: the empty form shows no message before any tap. 卡C has nothing unpaid, so the amount opens empty.
+        val cardC = world.cards.create(CardDraft("卡C", world.esun.id, initialUnpaid = 0))
+        show(PaymentFormEntry.Add(cardC.id))
+        assertEquals(1, count("請輸入繳款金額"), "the empty amount shows its placeholder")
+        assertEquals(0, count("請輸入繳款金額。"), "no message before any tap")
+
+        field("金額 *").performClick()
+        compose.waitForIdle()
+        assertEquals(0, count("請輸入繳款金額。"), "a focus alone shows no message: the user is still in the field")
+
+        field("備註").performClick()
+        compose.waitForIdle()
+
+        assertEquals(1, count("請輸入繳款金額。"), "the focus left the empty amount: the message shows under it")
+        button("儲存").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aFocusOnTheNoteDoesNotShowTheRequiredMessageOfTheAmountAndAFilledAmountShowsNoneWhenTheFocusLeavesIt() {
+        val cardC = world.cards.create(CardDraft("卡C", world.esun.id, initialUnpaid = 0))
+        show(PaymentFormEntry.Add(cardC.id))
+
+        field("備註").performClick()
+        compose.waitForIdle()
+        field("金額 *").performClick()
+        compose.waitForIdle()
+        assertEquals(0, count("請輸入繳款金額。"), "the note was left, not the amount: the amount is in focus now")
+
+        field("金額 *").performTextReplacement("700")
+        compose.waitForIdle()
+        field("備註").performClick()
+        compose.waitForIdle()
+        assertEquals(0, count("請輸入繳款金額。"), "a filled amount that the focus leaves has no message")
+        button("儲存").assertIsEnabled()
+    }
+
+    @Test
+    fun theFormWithNoDeductAccountAndNoAmountDrawsBothRequiredMessagesEachUnderItsFieldAndSaveIsOff() {
+        // Frame 202:866: 金額 is empty after the user cleared it, 扣款帳戶 was cleared by a failed save and then opened and left; both messages show.
+        show()
+        compose.runOnUiThread { actions.selectAccount(world.cash.id) }
+        compose.waitForIdle()
+        world.accountStore.archive(world.cash)
+        compose.runOnUiThread { actions.save() }
+        compose.waitForIdle()
+        assertEquals(1, count("請選擇扣款帳戶"), "the failed save cleared 扣款帳戶 to its placeholder")
+        assertEquals(0, count("請選擇扣款帳戶。"), "and shows no required message right after the clear")
+
+        compose.runOnUiThread { actions.touchAccount() }
+        field("金額 *").performTextReplacement("")
+        compose.waitForIdle()
+
+        assertEquals(1, count("請選擇扣款帳戶。"), "the message of 扣款帳戶 is drawn")
+        assertEquals(1, count("請輸入繳款金額。"), "the message of 金額 is drawn")
+        button("儲存").assertIsNotEnabled()
+        fun top(text: String) = compose.onAllNodes(hasText(text)).onFirst().fetchSemanticsNode().boundsInRoot.top
+        fun bottom(text: String) = compose.onAllNodes(hasText(text)).onFirst().fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(top("請輸入繳款金額。") < top("日期 *"), "the message of 金額 is above the date field: it sits under the amount")
+        assertTrue(top("請選擇扣款帳戶。") > bottom("日期 *") - 1f && top("請選擇扣款帳戶。") < top("備註"), "the message of 扣款帳戶 sits between the date field and the note")
+        assertTrue(top("請輸入繳款金額。") < top("請選擇扣款帳戶。"), "金額 first, 扣款帳戶 below")
     }
 
     @Test
