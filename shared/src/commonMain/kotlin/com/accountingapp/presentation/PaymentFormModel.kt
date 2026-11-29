@@ -808,14 +808,14 @@ class PaymentFormModel(
      * the success. A delete shows no minimum balance dialog, because it raises the balance.
      */
     fun performDelete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome = try {
-        val reminder = if (reconciledConfirmed || reconciliation == null) {
+        val lines = if (reconciledConfirmed || reconciliation == null) {
             emptyList()
         } else {
             val stored = payments.get(id) ?: throw DomainException(DomainError.PaymentNotFound)
             reconciliation.reconciledByPayments(listOf(stored)).map(::reconciledLineOf)
         }
-        if (reminder.isNotEmpty()) {
-            PaymentDeleteOutcome.ConfirmReconciled(reminder)
+        if (lines.isNotEmpty()) {
+            PaymentDeleteOutcome.ConfirmReconciled(lines)
         } else {
             payments.delete(id)
             PaymentDeleteOutcome.Deleted(PaymentFormTexts.DELETE_SUCCESS, returnTo)

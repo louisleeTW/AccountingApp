@@ -63,9 +63,9 @@ class ReconciliationService(
     fun reconciledByRecords(records: List<Transaction>): List<ReconciledObject> =
         reconciledAmong(records.flatMapTo(linkedSetOf()) { tracker.keysOf(it) })
 
-    /** The same for [payments] (a payment touches its card and its deduct account). */
-    fun reconciledByPayments(payments: List<CardPayment>): List<ReconciledObject> =
-        reconciledAmong(payments.flatMapTo(linkedSetOf()) { tracker.keysOf(it) })
+    /** The same for [cardPayments] (a payment touches its card and its deduct account). */
+    fun reconciledByPayments(cardPayments: List<CardPayment>): List<ReconciledObject> =
+        reconciledAmong(cardPayments.flatMapTo(linkedSetOf()) { tracker.keysOf(it) })
 
     private fun reconciledAmong(keys: Set<ReconciliationKey>): List<ReconciledObject> = keys
         .filter { repository.get(it)?.status == ReconciliationStatus.RECONCILED }

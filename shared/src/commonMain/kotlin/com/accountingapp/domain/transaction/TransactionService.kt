@@ -91,7 +91,7 @@ class TransactionService(
     fun add(draft: TransactionDraft): Transaction {
         validate(draft, original = null)
         val outcome = rewards.decide(draft, original = null)
-        val transaction = draft.withReward(outcome, id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
+        val transaction = draft.toTransactionWithReward(outcome, id = newId(), createdOrder = nextCreatedOrder(), savedAt = nextSavedAt())
         val posting = rewards.plan(transaction, previous = null)
         atomic.run {
             repository.save(transaction)
@@ -112,7 +112,7 @@ class TransactionService(
         if (draft.type != original.type) fail(DomainError.TransactionTypeChanged)
         validate(draft, original)
         val outcome = rewards.decide(draft, original)
-        val transaction = draft.withReward(
+        val transaction = draft.toTransactionWithReward(
             outcome, id = id, createdOrder = original.createdOrder, recurring = original.recurring, savedAt = nextSavedAt(),
         )
         val posting = rewards.plan(transaction, previous = original)
@@ -137,7 +137,7 @@ class TransactionService(
         return drafts.mapIndexed { index, draft ->
             // A card expense gets the reward of the formula with the rate of its card now (the draft carries no value, so no manual mark).
             val outcome = rewards.decide(draft, original = null)
-            draft.withReward(outcome, id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
+            draft.toTransactionWithReward(outcome, id = newId(), createdOrder = firstOrder + index, recurring = true, savedAt = firstSavedAt + index)
         }
     }
 
@@ -193,7 +193,7 @@ class TransactionService(
             return emptyList()
         }
         val outcome = rewards.decide(draft, original)
-        val after = draft.withReward(outcome, id = id.orEmpty(), createdOrder = original?.createdOrder ?: 0)
+        val after = draft.toTransactionWithReward(outcome, id = id.orEmpty(), createdOrder = original?.createdOrder ?: 0)
         return listOfNotNull(original, id?.let(rewards::postedCashRecordOf), after, rewards.cashRecordAfter(after, original))
     }
 
@@ -410,7 +410,7 @@ class TransactionService(
  * The record that a draft makes with the reward that [outcome] decided. A save, a recurring record, and the preview of a save
  * (`recordsAffectedBySave`) all build the record here, so they cannot drift apart.
  */
-internal fun TransactionDraft.withReward(
+internal fun TransactionDraft.toTransactionWithReward(
     outcome: CardRewardPosting.Outcome,
     id: String,
     createdOrder: Long,
