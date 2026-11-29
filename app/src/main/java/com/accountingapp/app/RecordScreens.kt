@@ -250,7 +250,7 @@ fun TransactionFormScreen(
             val m = app.db {
                 RecordFormModel(
                     it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId,
-                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source,
+                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source, cards = it.cards,
                 )
             }
             m.open()
@@ -361,6 +361,7 @@ fun TransactionFormScreen(
                     },
                     onRetryStores = { retryStores(m) },
                     onOpenPastItems = { sheets.openPastItems(m) },
+                    card = sheets.cardHandlers(m),
                 )
                 FormButtonRow(
                     onCancel = ::cancel,
@@ -451,7 +452,7 @@ private fun RecurringMark() {
 
 /** The fields of the form in the order of the frames. They draw [view]; every edit goes to [m], then [onChange] runs. */
 @Composable
-private fun RecordFormFields(
+internal fun RecordFormFields(
     m: RecordFormModel,
     view: RecordFormView,
     modifier: Modifier,
@@ -462,8 +463,10 @@ private fun RecordFormFields(
     onOpenStorePicker: () -> Unit,
     onRetryStores: () -> Unit,
     onOpenPastItems: () -> Unit,
+    card: RecordCardHandlers,
 ) {
     val form = view.form
+    val cardRows = recordCardRows(view)
     fun edit(block: () -> Unit) {
         block()
         onChange()
@@ -518,7 +521,47 @@ private fun RecordFormFields(
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
+        if (RecordCardRow.PaymentMethod in cardRows) {
+            // Frame `stage-4 新增紀錄 付款方式 底部 Sheet`: 帳戶扣款 first, then the cards of the account by name. Off while 取得匯率 runs.
+            RecordOptionPicker(
+                label = view.paymentMethodLabel,
+                placeholder = "",
+                selectedId = view.paymentMethodId,
+                options = pairs(view.paymentMethodOptions),
+                look = FieldLook.Normal,
+                fieldsEnabled = view.paymentMethodEnabled,
+                error = null,
+                sheetTitle = view.paymentMethodSheetTitle,
+                onPick = card.onPaymentMethod,
+            )
+        }
+        if (RecordCardRow.ConsumptionCurrency in cardRows) {
+            // Frame `stage-4 新增紀錄 消費幣別 底部 Sheet`: 新台幣 and the ten currencies in one list.
+            RecordOptionPicker(
+                label = view.consumptionCurrencyLabel,
+                placeholder = "",
+                selectedId = view.consumptionCurrency.name,
+                options = pairs(view.consumptionCurrencyOptions),
+                look = FieldLook.Normal,
+                fieldsEnabled = view.consumptionCurrencyEnabled,
+                error = null,
+                sheetTitle = view.consumptionCurrencySheetTitle,
+                onPick = card.onConsumptionCurrency,
+            )
+        }
         if (view.showsRate && !view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
+        if (RecordCardRow.Credited in cardRows) {
+            FormTextField(
+                value = form.creditedText,
+                onValueChange = card.onCredited,
+                label = view.creditedLabel,
+                placeholder = view.creditedPlaceholder,
+                error = view.creditedError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                valueTransformation = ThousandsSeparatorTransformation,
+                suffix = view.creditedCurrencyCode,
+            )
+        }
         if (view.showsToAccount) {
             FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
                 RecordOptionPicker(
@@ -561,6 +604,22 @@ private fun RecordFormFields(
                     onPick = { id -> edit { m.selectCategory(id) } },
                 )
             }
+        }
+        if (RecordCardRow.Reward in cardRows) {
+            FormTextField(
+                value = view.rewardText,
+                onValueChange = card.onReward,
+                label = view.rewardLabel,
+                placeholder = view.rewardPlaceholder,
+                error = view.rewardError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                valueTransformation = ThousandsSeparatorTransformation,
+                suffix = recordRewardUnit(view),
+            )
+        }
+        if (RecordCardRow.Recalculate in cardRows) {
+            val look = recalculateLook(view)
+            PillButton(look.label, enabled = look.enabled, onClick = card.onRecalculate, disabledTitle = look.disabledTitle)
         }
         if (view.showsStore) {
             StoreFieldBlock(view, onOpen = onOpenStorePicker, onClear = { edit { m.tapClearStore() } }, onRetry = onRetryStores)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import com.accountingapp.presentation.PastItemsState
 import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.RecordFormView
+import com.accountingapp.presentation.RecordRewardTexts
 import com.accountingapp.presentation.StoreFormModel
 import com.accountingapp.presentation.StoreFormState
 import com.accountingapp.presentation.StorePickerState
@@ -13,6 +14,38 @@ import com.accountingapp.presentation.StoreSort
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+
+/**
+ * The rows of the card parts of the record form, in the order that the frames draw them (`stage-4 新增紀錄 刷卡支出 外幣 已填寫`): 付款方式
+ * and 消費幣別 after 帳戶, 入帳金額 after 匯率 and 取得匯率, 回饋 and 重新計算 after 分類. The rule of each row (which account, type,
+ * card, and category show it) lives in [RecordFormView]; the screen only draws the rows that the view says show.
+ */
+internal enum class RecordCardRow { PaymentMethod, ConsumptionCurrency, Credited, Reward, Recalculate }
+
+/** The card rows that [view] shows, in drawing order. */
+internal fun recordCardRows(view: RecordFormView): List<RecordCardRow> = buildList {
+    if (view.showsPaymentMethod) add(RecordCardRow.PaymentMethod)
+    if (view.showsConsumptionCurrency) add(RecordCardRow.ConsumptionCurrency)
+    if (view.showsCredited) add(RecordCardRow.Credited)
+    if (view.showsReward) add(RecordCardRow.Reward)
+    if (view.showsRecalculate) add(RecordCardRow.Recalculate)
+}
+
+/**
+ * What 重新計算 does and says (the frames `stage-4 新增紀錄 刷卡支出 外幣 已填寫` and `stage-4 編輯紀錄 已入帳回饋 該卡沒有回饋率`): it takes a
+ * tap only when the view says so, and the title of a button that is off is the state description that the view holds (none while the
+ * card has a rate and 入帳金額 is not valid).
+ */
+internal data class RecalculateLook(val label: String, val enabled: Boolean, val disabledTitle: String?)
+
+internal fun recalculateLook(view: RecordFormView) =
+    RecalculateLook(view.recalculateLabel, view.recalculateEnabled, view.recalculateDisabledTitle.takeUnless { view.recalculateEnabled })
+
+/**
+ * The unit drawn at the end of the reward field: the unit of the reward account of the card, and `TWD` while the view holds none (frame
+ * `stage-4 編輯紀錄 已入帳回饋 該卡沒有回饋率` draws `TWD` for the saved reward of a card that lost its rate and its reward account).
+ */
+internal fun recordRewardUnit(view: RecordFormView): String = view.rewardUnit ?: RecordRewardTexts.CASH_UNIT
 
 /**
  * What the record form screen draws: the form, the open dialogs, and the add store dialog, each an immutable value that a model hands

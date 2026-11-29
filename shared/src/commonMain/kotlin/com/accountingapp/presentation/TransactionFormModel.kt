@@ -242,8 +242,8 @@ object RecordPaymentTexts {
     const val CREDITED_SUBJECT = "入帳金額"
 
     /** The titles of the bottom sheets of the two drop-downs on a narrow screen. */
-    const val PAYMENT_METHOD_SHEET_TITLE = "選擇付款方式"
-    const val CONSUMPTION_CURRENCY_SHEET_TITLE = "選擇消費幣別"
+    const val PAYMENT_METHOD_SHEET_TITLE = "付款方式"
+    const val CONSUMPTION_CURRENCY_SHEET_TITLE = "消費幣別"
 
     /** The message of a save with a card that was archived after it was selected; [name] is the card name. */
     fun cardArchivedMessage(name: String) = "儲存失敗，信用卡($name)已封存，請重新選擇。"
