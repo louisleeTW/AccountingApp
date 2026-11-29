@@ -10,11 +10,17 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.Transaction
+import com.accountingapp.domain.transaction.TransactionRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -56,8 +62,27 @@ internal fun withComposition(draw: @Composable () -> Unit, body: suspend (nextFr
 }
 
 /** A runner that runs the block at once on the calling thread: the tests of a screen state use it where the app uses its background runner. */
-internal val directRunner = object : BlockingRunner {
+internal val inlineRunner = object : BlockingRunner {
     override suspend fun <T> run(block: () -> T): T = block()
+}
+
+/** The actions of the record form on [screen]; the coroutines of the handlers start at once, on the calling thread. */
+internal fun actionsOf(screen: RecordFormScreenState, runner: BlockingRunner = inlineRunner) =
+    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner, io = EmptyCoroutineContext)
+
+/** A record repository that can be told to fail the read of the records with their line items (the failed read of 從過去品項帶入). */
+internal class ItemsReadFailingRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
+    var failItemsRead = false
+
+    override fun get(id: String): Transaction? = inner.get(id)
+    override fun getAll(): List<Transaction> = inner.getAll()
+    override fun getAllWithItems(): List<Transaction> {
+        if (failItemsRead) throw IllegalStateException("read failed")
+        return inner.getAllWithItems()
+    }
+
+    override fun save(transaction: Transaction) = inner.save(transaction)
+    override fun delete(id: String) = inner.delete(id)
 }
 
 /** The y offset that puts the value of a field after its label: the box of a value starts at the top of the field. */

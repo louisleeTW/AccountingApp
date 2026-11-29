@@ -47,12 +47,9 @@ import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreDraft
 import com.accountingapp.domain.store.StoreService
-import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.LineItems
-import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
-import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.RecordFormModel
@@ -60,16 +57,12 @@ import com.accountingapp.presentation.RecordFormView
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.SaveOutcome
 import com.accountingapp.presentation.StoreSort
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -77,21 +70,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
-/** A record repository that can be told to fail the read of the records with their line items (the failed read of 從過去品項帶入). */
-private class FeeItemsReadFailingRepository(private val inner: TransactionRepository = InMemoryTransactionRepository()) : TransactionRepository {
-    var failItemsRead = false
-
-    override fun get(id: String): Transaction? = inner.get(id)
-    override fun getAll(): List<Transaction> = inner.getAll()
-    override fun getAllWithItems(): List<Transaction> {
-        if (failItemsRead) throw IllegalStateException("read failed")
-        return inner.getAllWithItems()
-    }
-
-    override fun save(transaction: Transaction) = inner.save(transaction)
-    override fun delete(id: String) = inner.delete(id)
-}
 
 /** A place on the earth `metres` north of [from] (one degree of latitude is 111,195 m), for the distance texts of the distance order. */
 private fun north(from: GeoPoint, metres: Double) = GeoPoint(from.latitude + metres / 111_195.0, from.longitude)
@@ -101,10 +79,10 @@ private fun north(from: GeoPoint, metres: Double) = GeoPoint(from.latitude + met
  * (`stage-4 新增紀錄 轉帳 手續費 ...`): 活存帳戶 with NT$ 3,000 and a minimum balance of NT$ 1,000, 現金, 美元帳戶 and 美元定存 (USD),
  * today 2026/11/25, the stores and past items of the frames of the sheets.
  */
-private class FeeWorld {
+private class RecordFormWorld {
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
-    val transactionRepo = FeeItemsReadFailingRepository()
+    val transactionRepo = ItemsReadFailingRepository()
     val storeRepo = InMemoryStoreRepository()
     val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     val categories = CategoryService(categoryRepo)
@@ -191,16 +169,13 @@ private val unavailableSource = object : LocationSource {
     override suspend fun positionOrNull(): GeoPoint? = null
 }
 
-private fun actionsOf(screen: RecordFormScreenState) =
-    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), directRunner, io = EmptyCoroutineContext)
-
 /**
  * What the record form screen decides about the fee of a transfer (收支紀錄-新增編輯.md 表單 欄位「手續費」「匯率」, 情境「修改手續費」「變更帳戶」;
  * frames `stage-4 新增紀錄 轉帳 手續費 ...` of `transaction-record/design/figma.json`; decisions D-96, D-97, D-114). The rules are asserted in `:shared`
  * (`RecordFormTransferFeeTest`); here the screen takes them and decides which rows it draws, in which order, and what each row says.
  */
 class RecordFormFeeScreenTest {
-    private val world = FeeWorld()
+    private val world = RecordFormWorld()
     private val screen = RecordFormScreenState()
 
     private fun shown(m: RecordFormModel): RecordFormView {
@@ -480,7 +455,7 @@ class RecordFormFeeContentTest {
     @get:Rule(order = 1)
     val compose = createComposeRule()
 
-    private val world = FeeWorld()
+    private val world = RecordFormWorld()
     private val screen = RecordFormScreenState()
     private val actions = actionsOf(screen)
 
@@ -737,14 +712,12 @@ class RecordFormFeeContentTest {
         assertEquals(emptyList(), world.transactionRepo.getAll())
     }
 
-    private fun shownLabels(): List<String> = compose.shownTexts()
-
     @Test
     fun theSheetsAreNotPartOfTheFeeFields() {
         show(world.transferForm())
 
         compose.assertNotShown("選擇商店", "從過去品項帶入")
-        assertTrue(shownLabels().isNotEmpty())
+        assertTrue(compose.shownTexts().isNotEmpty())
     }
 }
 
@@ -763,7 +736,7 @@ class RecordFormSheetsContentTest {
     @get:Rule(order = 1)
     val compose = createComposeRule()
 
-    private val world = FeeWorld()
+    private val world = RecordFormWorld()
     private val screen = RecordFormScreenState()
     private val actions = actionsOf(screen)
     private val here = GeoPoint(25.0, 121.5)
@@ -941,7 +914,7 @@ class RecordFormSheetsContentTest {
     fun theSheetOfThePastItemsDrawsTheFiveItemsWithTheirLatestPricesNewestFirstAndBringInIsOffUntilARowIsChecked() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m)
 
         assertShownInOrder(
@@ -955,7 +928,7 @@ class RecordFormSheetsContentTest {
     fun checkingTwoRowsTurnsBringInOnAndTheTapBringsThemInAsLineItems() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m)
 
         compose.onNode(hasClickAction() and hasText("鮮奶")).assertIsOff()
@@ -990,7 +963,7 @@ class RecordFormSheetsContentTest {
         val m = withPastItems()
         world.transactionRepo.failItemsRead = true
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "查詢失敗，請重新操作。", "重試", "取消", "帶入")
@@ -1008,7 +981,7 @@ class RecordFormSheetsContentTest {
     fun aStoreWithoutPastItemsDrawsTheEmptyTextAndBringInIsOff() {
         val m = withPastItems(records = false)
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "此商店尚無可帶入的品項。", "取消", "帶入")
@@ -1027,7 +1000,7 @@ class RecordFormSheetsContentTest {
         assertTrue(screen.openStorePicker(m))
         assertTrue(screen.tapStore(m, s.id))
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m)
 
         assertShownInOrder("從過去品項帶入", "雞蛋", "USD 2.62", "取消", "帶入")
@@ -1038,7 +1011,7 @@ class RecordFormSheetsContentTest {
     fun thePastItemsSheetInTheDarkThemeDrawsTheSameTexts() {
         val m = withPastItems()
         assertTrue(screen.openPastItems(m))
-        runBlocking { screen.loadPastItems(m, directRunner) }
+        runBlocking { screen.loadPastItems(m, inlineRunner) }
         showSheets(m, dark = true)
 
         assertShownInOrder("從過去品項帶入", "鮮奶", "NT$ 89", "雞蛋", "NT$ 62", "取消", "帶入")

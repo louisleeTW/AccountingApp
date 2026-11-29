@@ -60,15 +60,11 @@ import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.RecordFormView
 import com.accountingapp.presentation.SaveOutcome
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -176,9 +172,6 @@ private class CardScreenWorld {
     /** The saved record that is not a posted reward. */
     fun savedRecord(): Transaction = transactionRepo.getAll().first { !it.isPostedReward }
 }
-
-private fun actionsOf(screen: RecordFormScreenState) =
-    RecordFormSheetActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), directRunner, io = EmptyCoroutineContext)
 
 private fun RecordFormView.cardRows(): List<RecordCardRow> = recordCardRows(this)
 
