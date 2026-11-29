@@ -23,6 +23,7 @@ import com.accountingapp.domain.store.StoreService
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
+import com.accountingapp.domain.transaction.toTransaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -798,14 +799,26 @@ class ReconciledReminderTest {
     // 收支紀錄-新增編輯.md 刪除 Dialog 情境: record gone, reminder, write.
     // 信用卡-繳款.md 點擊儲存: payment gone, card archived (add), deduct account archived, minimum balance, reminder, write.
     // 信用卡-繳款.md 刪除 Dialog 情境: payment gone, reminder, write.
-    // Each case makes two checks hold in one save or delete (each adjacent pair, each check against the minimum balance block and against the
-    // reminder block, and each check again after 仍要儲存 or 仍要刪除) and expects the outcome of the earlier check. Each case has a world of its own.
+    // Each case makes two checks hold in one save or delete (each adjacent pair, each check against the minimum balance block, each check
+    // against the reminder block where the pair can be seen, and each check again after 仍要儲存 or 仍要刪除) and expects the outcome of the
+    // earlier check. Before it saves or deletes, each case proves its conditions with `must`: the dialog would show for this input, and the
+    // earlier row would refuse this input. In a case "after the reminder" the reminder shows for the input first, and the object turns
+    // invalid or gone after that. Each case has a world of its own.
+    // A check of the record save (validation, record gone, archived account or card, disabled category or store) and the reminder never hold
+    // together: with the record gone, or with a draft that the save refuses, the reminder has no line (TransactionService.kt
+    // recordsAffectedBySave, recordsAffectedByDelete), so the order of those pairs cannot be seen and has no case. The same is true for the
+    // record delete (record gone) and the payment delete (payment gone: no stored payment, no line for the reminder). For the payment save
+    // the gone row and the reminder hold together only when the status is set after the payment that the case adds (an add resets it).
 
     private class OrderCase<T>(val name: String, val expected: T, val run: () -> T)
 
     private fun <T> assertOrder(cases: List<OrderCase<T>>) {
         val failures = cases.mapNotNull { case ->
-            val actual = case.run()
+            val actual = try {
+                case.run()
+            } catch (e: AssertionError) {
+                return@mapNotNull "${case.name}: ${e.message}"
+            }
             if (actual == case.expected) null else "${case.name}: expected ${case.expected}, got $actual"
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
@@ -838,31 +851,41 @@ class ReconciledReminderTest {
 
         fun reconcileLow() = w.reconcile(low, month(2026, 10))
 
-        /** 封存戶 (initial 3,000, minimum balance 1,000), archived: an amount of 2,600 on it takes it to 400. */
+        /** 封存戶 (initial 3,000, minimum balance 1,000), still open: an amount of 2,600 on it takes it to 400. */
+        fun newAccount(): Account = w.accounts.create("封存戶", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+
         fun archivedAccount(): String {
-            val account = w.accounts.create("封存戶", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+            val account = newAccount()
             w.archive(account)
             return account.id
         }
 
+        fun newCategory(type: CategoryType = CategoryType.EXPENSE): String = w.categories.add(type, "交通").id
+
         fun disabledCategory(type: CategoryType = CategoryType.EXPENSE): String {
-            val category = w.categories.add(type, "交通")
-            w.categories.disable(category.id)
-            return category.id
+            val id = newCategory(type)
+            w.categories.disable(id)
+            return id
         }
 
-        /** 卡A, bound to 低餘額, archived. */
-        fun withArchivedCard(form: TransactionForm): TransactionForm {
+        /** 卡A, bound to 低餘額, chosen as the payment method of [form]. */
+        fun withCard(form: TransactionForm): Pair<TransactionForm, Card> {
             val card = w.card(low, "卡A")
-            val next = RecordFormRules.selectPaymentMethod(form, card.id, currencyOf)
+            return RecordFormRules.selectPaymentMethod(form, card.id, currencyOf) to card
+        }
+
+        fun withArchivedCard(form: TransactionForm): TransactionForm {
+            val (next, card) = withCard(form)
             w.archive(card)
             return next
         }
 
+        fun newStore(): String = stores.add(StoreDraft("全聯")).id
+
         fun disabledStore(): String {
-            val store = stores.add(StoreDraft("全聯"))
-            stores.disable(store.id)
-            return store.id
+            val id = newStore()
+            stores.disable(id)
+            return id
         }
 
         fun disableOwnCategory() = w.categories.disable(w.food.id)
@@ -874,6 +897,48 @@ class ReconciledReminderTest {
         fun failStatusWrite() {
             w.entryRepo.failOnSave = true
         }
+
+        // The conditions of the cases, asked of the data and the services, not of the model that the case tests.
+        private fun stored(id: String?): Transaction? = id?.let(w.transactionRepo::get)
+
+        private fun draftOf(form: TransactionForm) = RecordFormRules.draftOf(form, currencyOf)
+
+        fun invalid(form: TransactionForm): Boolean = !RecordFormRules.validate(form, currencyOf).canSave
+
+        fun isGone(id: String): Boolean = stored(id) == null
+
+        /** The account of [form] is archived and is not an account of the stored record. */
+        fun accountRefused(form: TransactionForm, id: String): Boolean {
+            val own = setOfNotNull(stored(id)?.accountId, stored(id)?.toAccountId)
+            return listOf(form.accountId, form.toAccountId).any { account -> account != null && w.accounts.get(account)?.archived == true && account !in own }
+        }
+
+        fun categoryRefused(form: TransactionForm, id: String): Boolean =
+            form.categoryId?.let(w.categories::get)?.let { !it.enabled && it.id != stored(id)?.categoryId } == true
+
+        fun cardRefused(form: TransactionForm, id: String): Boolean =
+            form.cardId?.let(w.cards::get)?.let { it.archived && it.id != stored(id)?.cardId } == true
+
+        fun storeRefused(form: TransactionForm, id: String): Boolean =
+            form.storeId?.let(stores::get)?.let { !it.enabled && it.id != stored(id)?.storeId } == true
+
+        /** The minimum balance dialog would show for [form]: the save takes an account below its minimum balance. */
+        fun minimumShown(form: TransactionForm, id: String): Boolean {
+            val original = stored(id)
+            val replacement = draftOf(form).toTransaction(id = id, createdOrder = original?.createdOrder ?: 0)
+            return w.balances.minimumBalanceBreaches(original, replacement).isNotEmpty()
+        }
+
+        /** The reminder would show for [form]: the save touches an object of a reconciled month. */
+        fun reminderShown(form: TransactionForm, id: String): Boolean =
+            w.reconciliation.reconciledByRecords(w.transactions.recordsAffectedBySave(id, draftOf(form))).isNotEmpty()
+
+        /** The reminder would show for the delete of the record. */
+        fun deleteReminderShown(id: String): Boolean = w.reconciliation.reconciledByRecords(w.transactions.recordsAffectedByDelete(id)).isNotEmpty()
+
+        fun writeWouldFail(): Boolean = w.flakyTransactions.failNextSave
+
+        fun statusWriteWouldFail(): Boolean = w.entryRepo.failOnSave
     }
 
     private val tooLongNote = "備".repeat(101)
@@ -897,67 +962,72 @@ class ReconciledReminderTest {
             listOf(
                 // adjacent pairs
                 recordCase("validation before record gone", invalidMessage) {
-                    val r = expense(); val f = form(r).copy(note = tooLongNote); gone(r); save(f, r.id)
+                    val r = expense(); val f = form(r).copy(note = tooLongNote); gone(r)
+                    must("the validation refuses the input", invalid(f)); must("the record is gone", isGone(r.id))
+                    save(f, r.id)
                 },
                 recordCase("record gone before account archived", goneMessage) {
-                    val r = expense(); val f = form(r).copy(accountId = archivedAccount()); gone(r); save(f, r.id)
+                    val r = expense(); val f = form(r).copy(accountId = archivedAccount()); gone(r)
+                    must("the record is gone", isGone(r.id)); must("the account row would refuse the input", accountRefused(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("account archived before category disabled", accountMessage) {
-                    val r = expense(); save(form(r).copy(accountId = archivedAccount(), categoryId = disabledCategory()), r.id)
+                    val r = expense(); val f = form(r).copy(accountId = archivedAccount(), categoryId = disabledCategory())
+                    must("the account row refuses the input", accountRefused(f, r.id)); must("the category row would refuse the input", categoryRefused(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("category disabled before card archived", categoryMessage) {
-                    val r = expense(); save(withArchivedCard(form(r)).copy(categoryId = disabledCategory()), r.id)
+                    val r = expense(); val f = withArchivedCard(form(r)).copy(categoryId = disabledCategory())
+                    must("the category row refuses the input", categoryRefused(f, r.id)); must("the card row would refuse the input", cardRefused(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("card archived before store disabled", cardMessage) {
-                    val r = expense(); save(withArchivedCard(form(r)).copy(storeId = disabledStore()), r.id)
+                    val r = expense(); val f = withArchivedCard(form(r)).copy(storeId = disabledStore())
+                    must("the card row refuses the input", cardRefused(f, r.id)); must("the store row would refuse the input", storeRefused(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("store disabled before minimum balance", storeMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", storeId = disabledStore()), r.id)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", storeId = disabledStore())
+                    must("the store row refuses the input", storeRefused(f, r.id)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("minimum balance before reminder", SaveOutcome.ConfirmMinimum(emptyList())) {
-                    val r = expense(); reconcileLow()
-                    save(form(r).copy(amountText = "2600"), r.id).let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "2600")
+                    must("the minimum balance dialog shows", minimumShown(f, r.id)); must("the reminder would show", reminderShown(f, r.id))
+                    save(f, r.id).let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
                 },
                 recordCase("reminder before write", SaveOutcome.ConfirmReconciled(emptyList())) {
-                    val r = expense(); reconcileLow(); failNextWrite()
-                    save(form(r).copy(amountText = "600"), r.id).let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
+                    val r = expense(); reconcileLow(); failNextWrite(); val f = form(r).copy(amountText = "600")
+                    must("the reminder shows", reminderShown(f, r.id)); must("the write would fail", writeWouldFail())
+                    save(f, r.id).let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
                 },
                 // each check against the minimum balance block
                 recordCase("validation before minimum balance", invalidMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", note = tooLongNote), r.id)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", note = tooLongNote)
+                    must("the validation refuses the input", invalid(f)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("record gone before minimum balance", goneMessage) {
-                    val r = expense(); val f = form(r).copy(amountText = "2600"); gone(r); save(f, r.id)
+                    val r = expense(); val f = form(r).copy(amountText = "2600"); gone(r)
+                    must("the record is gone", isGone(r.id)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("account archived before minimum balance", accountMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", accountId = archivedAccount()), r.id)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", accountId = archivedAccount())
+                    must("the account row refuses the input", accountRefused(f, r.id)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("category disabled before minimum balance", categoryMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", categoryId = disabledCategory()), r.id)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", categoryId = disabledCategory())
+                    must("the category row refuses the input", categoryRefused(f, r.id)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
                 recordCase("card archived before minimum balance", cardMessage) {
                     // A card record has no effect on an account: an income of 2,000 that becomes a card refund lowers 低餘額 from 1,500 to -500.
                     val r = w.income(low, 2_000, day(2026, 10, 10)); w.expense(low, 3_500, day(2026, 10, 11))
-                    save(withArchivedCard(form(r)), r.id)
-                },
-                // each check against the reminder block (低餘額 reconciled for 2026/10, the month of the record)
-                recordCase("validation before reminder", invalidMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(note = tooLongNote), r.id)
-                },
-                recordCase("record gone before reminder", goneMessage) {
-                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "600"); gone(r); save(f, r.id)
-                },
-                recordCase("account archived before reminder", accountMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(accountId = archivedAccount()), r.id)
-                },
-                recordCase("category disabled before reminder", categoryMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(categoryId = disabledCategory()), r.id)
-                },
-                recordCase("card archived before reminder", cardMessage) {
-                    val r = expense(); reconcileLow(); save(withArchivedCard(form(r)), r.id)
-                },
-                recordCase("store disabled before reminder", storeMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(storeId = disabledStore()), r.id)
+                    val f = withArchivedCard(form(r))
+                    must("the card row refuses the input", cardRefused(f, r.id)); must("the minimum balance dialog would show", minimumShown(f, r.id))
+                    save(f, r.id)
                 },
             ),
         )
@@ -970,48 +1040,78 @@ class ReconciledReminderTest {
                 // after 仍要儲存 of the minimum balance dialog (the amount of 2,600 still breaks the minimum balance)
                 recordCase("record gone after the minimum balance dialog", goneMessage) {
                     // The own category of the record is disabled: without the row of the gone record, the category row would stop the save.
-                    val r = expense(); val f = form(r).copy(amountText = "2600"); disableOwnCategory(); gone(r)
+                    val r = expense(); val f = form(r).copy(amountText = "2600")
+                    must("the minimum balance dialog showed", minimumShown(f, r.id))
+                    disableOwnCategory(); gone(r)
+                    must("the record is gone", isGone(r.id)); must("the category row would refuse the input", categoryRefused(f, r.id))
                     save(f, r.id, minimumConfirmed = true)
                 },
                 recordCase("account archived after the minimum balance dialog", accountMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", accountId = archivedAccount()), r.id, minimumConfirmed = true)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", accountId = archivedAccount())
+                    must("the minimum balance dialog showed", minimumShown(f, r.id)); must("the account row refuses the input", accountRefused(f, r.id))
+                    save(f, r.id, minimumConfirmed = true)
                 },
                 recordCase("category disabled after the minimum balance dialog", categoryMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", categoryId = disabledCategory()), r.id, minimumConfirmed = true)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", categoryId = disabledCategory())
+                    must("the minimum balance dialog showed", minimumShown(f, r.id)); must("the category row refuses the input", categoryRefused(f, r.id))
+                    save(f, r.id, minimumConfirmed = true)
                 },
                 recordCase("card archived after the minimum balance dialog", cardMessage) {
                     val r = w.income(low, 2_000, day(2026, 10, 10)); w.expense(low, 3_500, day(2026, 10, 11))
-                    save(withArchivedCard(form(r)), r.id, minimumConfirmed = true)
+                    val f = withArchivedCard(form(r))
+                    must("the minimum balance dialog showed", minimumShown(f, r.id)); must("the card row refuses the input", cardRefused(f, r.id))
+                    save(f, r.id, minimumConfirmed = true)
                 },
                 recordCase("store disabled after the minimum balance dialog", storeMessage) {
-                    val r = expense(); save(form(r).copy(amountText = "2600", storeId = disabledStore()), r.id, minimumConfirmed = true)
+                    val r = expense(); val f = form(r).copy(amountText = "2600", storeId = disabledStore())
+                    must("the minimum balance dialog showed", minimumShown(f, r.id)); must("the store row refuses the input", storeRefused(f, r.id))
+                    save(f, r.id, minimumConfirmed = true)
                 },
                 recordCase("reminder after the minimum balance dialog", SaveOutcome.ConfirmReconciled(emptyList())) {
-                    val r = expense(); reconcileLow()
-                    save(form(r).copy(amountText = "2600"), r.id, minimumConfirmed = true)
-                        .let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "2600")
+                    must("the minimum balance dialog showed", minimumShown(f, r.id)); must("the reminder shows", reminderShown(f, r.id))
+                    save(f, r.id, minimumConfirmed = true).let { if (isReminder(it)) SaveOutcome.ConfirmReconciled(emptyList()) else it }
                 },
-                // after 仍要儲存 of the reminder (低餘額 reconciled for 2026/10)
+                // after 仍要儲存 of the reminder (低餘額 reconciled for 2026/10): the reminder shows for the input first, then the object turns invalid
                 recordCase("record gone after the reminder", goneMessage) {
-                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "600"); disableOwnCategory(); gone(r)
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "600")
+                    must("the reminder showed", reminderShown(f, r.id))
+                    disableOwnCategory(); gone(r)
+                    must("the record is gone", isGone(r.id)); must("the category row would refuse the input", categoryRefused(f, r.id))
                     save(f, r.id, reconciledConfirmed = true)
                 },
                 recordCase("account archived after the reminder", accountMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(accountId = archivedAccount()), r.id, reconciledConfirmed = true)
+                    val r = expense(); reconcileLow(); val account = newAccount(); val f = form(r).copy(accountId = account.id)
+                    must("the reminder showed", reminderShown(f, r.id))
+                    w.archive(account)
+                    must("the account row refuses the input", accountRefused(f, r.id))
+                    save(f, r.id, reconciledConfirmed = true)
                 },
                 recordCase("category disabled after the reminder", categoryMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(categoryId = disabledCategory()), r.id, reconciledConfirmed = true)
+                    val r = expense(); reconcileLow(); val category = newCategory(); val f = form(r).copy(categoryId = category)
+                    must("the reminder showed", reminderShown(f, r.id))
+                    w.categories.disable(category)
+                    must("the category row refuses the input", categoryRefused(f, r.id))
+                    save(f, r.id, reconciledConfirmed = true)
                 },
                 recordCase("card archived after the reminder", cardMessage) {
-                    val r = expense(); reconcileLow(); save(withArchivedCard(form(r)), r.id, reconciledConfirmed = true)
+                    val r = expense(); reconcileLow(); val (f, card) = withCard(form(r))
+                    must("the reminder showed", reminderShown(f, r.id))
+                    w.archive(card)
+                    must("the card row refuses the input", cardRefused(f, r.id))
+                    save(f, r.id, reconciledConfirmed = true)
                 },
                 recordCase("store disabled after the reminder", storeMessage) {
-                    val r = expense(); reconcileLow(); save(form(r).copy(storeId = disabledStore()), r.id, reconciledConfirmed = true)
+                    val r = expense(); reconcileLow(); val store = newStore(); val f = form(r).copy(storeId = store)
+                    must("the reminder showed", reminderShown(f, r.id))
+                    stores.disable(store)
+                    must("the store row refuses the input", storeRefused(f, r.id))
+                    save(f, r.id, reconciledConfirmed = true)
                 },
                 recordCase("minimum balance after the reminder", SaveOutcome.ConfirmMinimum(emptyList())) {
-                    val r = expense(); reconcileLow()
-                    save(form(r).copy(amountText = "2600"), r.id, reconciledConfirmed = true)
-                        .let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
+                    val r = expense(); reconcileLow(); val f = form(r).copy(amountText = "2600")
+                    must("the reminder showed", reminderShown(f, r.id)); must("the minimum balance dialog shows", minimumShown(f, r.id))
+                    save(f, r.id, reconciledConfirmed = true).let { if (isMinimum(it)) SaveOutcome.ConfirmMinimum(emptyList()) else it }
                 },
             ),
         )
@@ -1023,12 +1123,18 @@ class ReconciledReminderTest {
         fun case(name: String, expected: DeleteOutcome, block: RecordOrderWorld.() -> DeleteOutcome) = OrderCase(name, expected) { RecordOrderWorld().block() }
         assertOrder(
             listOf(
-                case("record gone before reminder", goneDelete) { val r = expense(); reconcileLow(); gone(r); delete(r.id) },
                 case("reminder before write", DeleteOutcome.ConfirmReconciled(emptyList())) {
                     val r = expense(); reconcileLow(); failStatusWrite()
+                    must("the reminder shows", deleteReminderShown(r.id)); must("the write would fail", statusWriteWouldFail())
                     delete(r.id).let { if (it is DeleteOutcome.ConfirmReconciled) DeleteOutcome.ConfirmReconciled(emptyList()) else it }
                 },
-                case("record gone after the reminder", goneDelete) { val r = expense(); reconcileLow(); gone(r); delete(r.id, reconciledConfirmed = true) },
+                case("record gone after the reminder", goneDelete) {
+                    val r = expense(); reconcileLow()
+                    must("the reminder showed", deleteReminderShown(r.id))
+                    gone(r)
+                    must("the record is gone", isGone(r.id))
+                    delete(r.id, reconciledConfirmed = true)
+                },
             ),
         )
     }
@@ -1060,10 +1166,12 @@ class ReconciledReminderTest {
         fun add(amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false) =
             save(PaymentFormEntry.Add(card.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
 
-        fun goneEdit(amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false): PaymentSaveOutcome {
-            val p = payment()
-            w.paymentRepo.delete(p.id)
-            return save(PaymentFormEntry.Edit(p.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
+        fun edit(payment: CardPayment, amount: Long, accountId: String = low.id, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false) =
+            save(PaymentFormEntry.Edit(payment.id), amount, accountId, minimumConfirmed, reconciledConfirmed)
+
+        /** The payment is deleted from the repository after the form was opened on it. */
+        fun vanish(payment: CardPayment) {
+            w.paymentRepo.delete(payment.id)
         }
 
         fun delete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome =
@@ -1083,6 +1191,27 @@ class ReconciledReminderTest {
         fun failStatusWrite() {
             w.entryRepo.failOnSave = true
         }
+
+        // The conditions of the cases, asked of the data and the services, not of the model that the case tests.
+        fun isGone(payment: CardPayment): Boolean = w.paymentRepo.get(payment.id) == null
+
+        /** The card row applies to an add only: the card is archived and [original] is null. */
+        fun cardRefused(original: CardPayment?): Boolean = original == null && w.cards.get(card.id)?.archived == true
+
+        fun accountRefused(accountId: String, original: CardPayment?): Boolean =
+            w.accounts.get(accountId)?.archived == true && accountId != original?.accountId
+
+        fun minimumShown(original: CardPayment?, accountId: String, amount: Long): Boolean =
+            w.balances.minimumBalanceBreachesOfPayment(original, accountId, amount).isNotEmpty()
+
+        fun reminderShown(original: CardPayment?, accountId: String, amount: Long): Boolean {
+            val after = CardPayment(original?.id.orEmpty(), card.id, amount, october20, accountId, "", createdOrder = 0, savedAt = 0)
+            return w.reconciliation.reconciledByPayments(listOfNotNull(original, after)).isNotEmpty()
+        }
+
+        fun deleteReminderShown(payment: CardPayment): Boolean = w.reconciliation.reconciledByPayments(listOf(payment)).isNotEmpty()
+
+        fun statusWriteWouldFail(): Boolean = w.entryRepo.failOnSave
     }
 
     @Test
@@ -1102,47 +1231,128 @@ class ReconciledReminderTest {
         assertOrder(
             listOf(
                 // adjacent pairs (the card row is only for an add, the gone row only for an edit: they never hold together)
-                case("payment gone before deduct account archived", gone) { goneEdit(500, archivedAccount()) },
-                case("card archived before deduct account archived", cardArchived) { val a = archivedAccount(); archiveCard(); add(500, a) },
-                case("deduct account archived before minimum balance", accountArchived) { add(2_600, archivedAccount()) },
-                case("minimum balance before reminder", minimum) { reconcileCard(); add(2_600) },
-                case("reminder before write", reminder) { reconcileCard(); failStatusWrite(); add(500) },
+                case("payment gone before deduct account archived", gone) {
+                    val p = payment(); vanish(p); val a = archivedAccount()
+                    must("the payment is gone", isGone(p)); must("the account row would refuse the input", accountRefused(a, null))
+                    edit(p, 500, a)
+                },
+                case("card archived before deduct account archived", cardArchived) {
+                    val a = archivedAccount(); archiveCard()
+                    must("the card row refuses the input", cardRefused(null)); must("the account row would refuse the input", accountRefused(a, null))
+                    add(500, a)
+                },
+                case("deduct account archived before minimum balance", accountArchived) {
+                    val a = archivedAccount()
+                    must("the account row refuses the input", accountRefused(a, null)); must("the minimum balance dialog would show", minimumShown(null, a, 2_600))
+                    add(2_600, a)
+                },
+                case("minimum balance before reminder", minimum) {
+                    reconcileCard()
+                    must("the minimum balance dialog shows", minimumShown(null, low.id, 2_600)); must("the reminder would show", reminderShown(null, low.id, 2_600))
+                    add(2_600)
+                },
+                case("reminder before write", reminder) {
+                    reconcileCard(); failStatusWrite()
+                    must("the reminder shows", reminderShown(null, low.id, 500)); must("the write would fail", statusWriteWouldFail())
+                    add(500)
+                },
                 // each check against the minimum balance block
-                case("payment gone before minimum balance", gone) { goneEdit(2_600) },
-                case("card archived before minimum balance", cardArchived) { archiveCard(); add(2_600) },
-                // each check against the reminder block (卡A reconciled for 2026/10)
-                case("payment gone before reminder", gone) { reconcileCard(); goneEdit(500) },
+                case("payment gone before minimum balance", gone) {
+                    val p = payment(); vanish(p)
+                    must("the payment is gone", isGone(p)); must("the minimum balance dialog would show", minimumShown(null, low.id, 2_600))
+                    edit(p, 2_600)
+                },
+                case("card archived before minimum balance", cardArchived) {
+                    archiveCard()
+                    must("the card row refuses the input", cardRefused(null)); must("the minimum balance dialog would show", minimumShown(null, low.id, 2_600))
+                    add(2_600)
+                },
+                // each check against the reminder block (the reminder lines of an edit of a payment that is gone are those of an add)
                 case("payment gone before the reminder of the deduct account", gone) {
-                    val p = payment(); w.reconcile(low, month(2026, 10)); w.paymentRepo.delete(p.id); save(PaymentFormEntry.Edit(p.id), 500)
+                    val p = payment(); w.reconcile(low, month(2026, 10)); vanish(p)
+                    must("the payment is gone", isGone(p)); must("the reminder would show", reminderShown(null, low.id, 500))
+                    edit(p, 500)
                 },
-                case("card archived before reminder", cardArchived) { reconcileCard(); archiveCard(); add(500) },
-                case("deduct account archived before reminder", accountArchived) { reconcileCard(); add(500, archivedAccount()) },
+                case("card archived before reminder", cardArchived) {
+                    reconcileCard(); archiveCard()
+                    must("the card row refuses the input", cardRefused(null)); must("the reminder would show", reminderShown(null, low.id, 500))
+                    add(500)
+                },
+                case("deduct account archived before reminder", accountArchived) {
+                    reconcileCard(); val a = archivedAccount()
+                    must("the account row refuses the input", accountRefused(a, null)); must("the reminder would show", reminderShown(null, a, 500))
+                    add(500, a)
+                },
                 // after 仍要儲存 of the minimum balance dialog
-                case("payment gone after the minimum balance dialog", gone) { goneEdit(2_600, minimumConfirmed = true) },
-                case("card archived after the minimum balance dialog", cardArchived) { archiveCard(); add(2_600, minimumConfirmed = true) },
+                case("payment gone after the minimum balance dialog", gone) {
+                    val p = payment()
+                    must("the minimum balance dialog showed", minimumShown(p, low.id, 2_600))
+                    vanish(p)
+                    must("the payment is gone", isGone(p))
+                    edit(p, 2_600, minimumConfirmed = true)
+                },
+                case("card archived after the minimum balance dialog", cardArchived) {
+                    archiveCard()
+                    must("the minimum balance dialog showed", minimumShown(null, low.id, 2_600)); must("the card row refuses the input", cardRefused(null))
+                    add(2_600, minimumConfirmed = true)
+                },
                 case("deduct account archived after the minimum balance dialog", accountArchived) {
-                    add(2_600, archivedAccount(), minimumConfirmed = true)
+                    val a = archivedAccount()
+                    must("the minimum balance dialog showed", minimumShown(null, a, 2_600)); must("the account row refuses the input", accountRefused(a, null))
+                    add(2_600, a, minimumConfirmed = true)
                 },
-                case("reminder after the minimum balance dialog", reminder) { reconcileCard(); add(2_600, minimumConfirmed = true) },
-                // after 仍要儲存 of the reminder
-                case("payment gone after the reminder", gone) { reconcileCard(); goneEdit(500, reconciledConfirmed = true) },
-                case("card archived after the reminder", cardArchived) { reconcileCard(); archiveCard(); add(500, reconciledConfirmed = true) },
+                case("reminder after the minimum balance dialog", reminder) {
+                    reconcileCard()
+                    must("the minimum balance dialog showed", minimumShown(null, low.id, 2_600)); must("the reminder shows", reminderShown(null, low.id, 2_600))
+                    add(2_600, minimumConfirmed = true)
+                },
+                // after 仍要儲存 of the reminder: the reminder shows for the stored payment first, then the payment is gone
+                case("payment gone after the reminder", gone) {
+                    val p = payment(); reconcileCard()
+                    must("the reminder showed", reminderShown(p, low.id, 500))
+                    vanish(p)
+                    must("the payment is gone", isGone(p))
+                    edit(p, 500, reconciledConfirmed = true)
+                },
+                case("card archived after the reminder", cardArchived) {
+                    reconcileCard(); archiveCard()
+                    must("the reminder showed", reminderShown(null, low.id, 500)); must("the card row refuses the input", cardRefused(null))
+                    add(500, reconciledConfirmed = true)
+                },
                 case("deduct account archived after the reminder", accountArchived) {
-                    reconcileCard(); add(500, archivedAccount(), reconciledConfirmed = true)
+                    reconcileCard(); val a = archivedAccount()
+                    must("the reminder showed", reminderShown(null, a, 500)); must("the account row refuses the input", accountRefused(a, null))
+                    add(500, a, reconciledConfirmed = true)
                 },
-                case("minimum balance after the reminder", minimum) { reconcileCard(); add(2_600, reconciledConfirmed = true) },
+                case("minimum balance after the reminder", minimum) {
+                    reconcileCard()
+                    must("the reminder showed", reminderShown(null, low.id, 2_600)); must("the minimum balance dialog shows", minimumShown(null, low.id, 2_600))
+                    add(2_600, reconciledConfirmed = true)
+                },
                 // the checks of the service again after one dialog while the other dialog would also show: the check decides, not the dialog
                 case("card archived after the minimum balance dialog, before the reminder", cardArchived) {
-                    reconcileCard(); archiveCard(); add(2_600, minimumConfirmed = true)
+                    reconcileCard(); archiveCard()
+                    must("the minimum balance dialog showed", minimumShown(null, low.id, 2_600)); must("the reminder would show", reminderShown(null, low.id, 2_600))
+                    must("the card row refuses the input", cardRefused(null))
+                    add(2_600, minimumConfirmed = true)
                 },
                 case("deduct account archived after the minimum balance dialog, before the reminder", accountArchived) {
-                    reconcileCard(); add(2_600, archivedAccount(), minimumConfirmed = true)
+                    reconcileCard(); val a = archivedAccount()
+                    must("the minimum balance dialog showed", minimumShown(null, a, 2_600)); must("the reminder would show", reminderShown(null, a, 2_600))
+                    must("the account row refuses the input", accountRefused(a, null))
+                    add(2_600, a, minimumConfirmed = true)
                 },
                 case("card archived after the reminder, before the minimum balance dialog", cardArchived) {
-                    reconcileCard(); archiveCard(); add(2_600, reconciledConfirmed = true)
+                    reconcileCard(); archiveCard()
+                    must("the reminder showed", reminderShown(null, low.id, 2_600)); must("the minimum balance dialog would show", minimumShown(null, low.id, 2_600))
+                    must("the card row refuses the input", cardRefused(null))
+                    add(2_600, reconciledConfirmed = true)
                 },
                 case("deduct account archived after the reminder, before the minimum balance dialog", accountArchived) {
-                    reconcileCard(); add(2_600, archivedAccount(), reconciledConfirmed = true)
+                    reconcileCard(); val a = archivedAccount()
+                    must("the reminder showed", reminderShown(null, a, 2_600)); must("the minimum balance dialog would show", minimumShown(null, a, 2_600))
+                    must("the account row refuses the input", accountRefused(a, null))
+                    add(2_600, a, reconciledConfirmed = true)
                 },
             ),
         )
@@ -1156,10 +1366,17 @@ class ReconciledReminderTest {
             OrderCase(name, expected) { PaymentOrderWorld().block().let { if (it is PaymentDeleteOutcome.ConfirmReconciled) reminder else it } }
         assertOrder(
             listOf(
-                case("payment gone before reminder", gone) { val p = payment(); reconcileCard(); w.paymentRepo.delete(p.id); delete(p.id) },
-                case("reminder before write", reminder) { val p = payment(); reconcileCard(); failStatusWrite(); delete(p.id) },
+                case("reminder before write", reminder) {
+                    val p = payment(); reconcileCard(); failStatusWrite()
+                    must("the reminder shows", deleteReminderShown(p)); must("the write would fail", statusWriteWouldFail())
+                    delete(p.id)
+                },
                 case("payment gone after the reminder", gone) {
-                    val p = payment(); reconcileCard(); w.paymentRepo.delete(p.id); delete(p.id, reconciledConfirmed = true)
+                    val p = payment(); reconcileCard()
+                    must("the reminder showed", deleteReminderShown(p))
+                    vanish(p)
+                    must("the payment is gone", isGone(p))
+                    delete(p.id, reconciledConfirmed = true)
                 },
             ),
         )
@@ -2470,6 +2687,9 @@ class ReconciledReminderTest {
     }
 
     private companion object {
+        /** Fails the case (by name, in `assertOrder`) when a condition that the case claims does not hold for its input. */
+        fun must(what: String, holds: Boolean) = assertTrue(holds, "the condition does not hold for this input: $what")
+
         const val DELETE_BODY_OF_A_PLAIN_RECORD = "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。"
     }
 }
