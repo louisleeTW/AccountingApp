@@ -2,8 +2,8 @@ package com.accountingapp.domain.monthly
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.ListPayments
-import com.accountingapp.domain.ListTransactions
+import com.accountingapp.domain.ReadOnlyCardPaymentRepository
+import com.accountingapp.domain.ReadOnlyTransactionRepository
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.balance.BalanceService
@@ -146,7 +146,7 @@ class MonthlyChartsService(
     fun load(month: YearMonth): MonthlyChartData {
         val records = transactions.getAll()
         val paid = payments.getAll()
-        val monthly = MonthlyService(ListTransactions(records), categories, accounts, InMemoryStoreRepository())
+        val monthly = MonthlyService(ReadOnlyTransactionRepository(records), categories, accounts, InMemoryStoreRepository())
         val months = windowEndingWith(month)
         val totals = months.associateWith { Totals(monthly.categoryTotals(it, CategoryType.EXPENSE), monthly.categoryTotals(it, CategoryType.INCOME)) }
         val selected = totals.getValue(month)
@@ -178,8 +178,8 @@ class MonthlyChartsService(
 
     private fun netAssetsAtTheEndOf(month: YearMonth, records: List<Transaction>, paid: List<CardPayment>): NetAssetPoint {
         val lastDay = CalendarDate(month.year, month.month, month.lengthInDays())
-        val upTo = ListTransactions(records.filter { it.date <= lastDay })
-        val paidUpTo = ListPayments(paid.filter { it.date <= lastDay })
+        val upTo = ReadOnlyTransactionRepository(records.filter { it.date <= lastDay })
+        val paidUpTo = ReadOnlyCardPaymentRepository(paid.filter { it.date <= lastDay })
         val totalAssets = BalanceService(accounts, upTo, pointsRecords, paidUpTo).totalAssets()
         val cardUnpaid = TwdSum.of(CardUnpaidService(cards, upTo, paidUpTo).all(lastDay).filter { !it.card.archived }.map { it.unpaid })
         return NetAssetPoint(month, totalAssets, cardUnpaid, minus(totalAssets, cardUnpaid))

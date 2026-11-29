@@ -2,8 +2,8 @@ package com.accountingapp.domain.reconciliation
 
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
-import com.accountingapp.domain.ListPayments
-import com.accountingapp.domain.ListTransactions
+import com.accountingapp.domain.ReadOnlyCardPaymentRepository
+import com.accountingapp.domain.ReadOnlyTransactionRepository
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
@@ -232,8 +232,8 @@ class ReconciliationService(
             is Subject.OfAccount -> lastDay
             is Subject.OfCard -> subject.card.closingDay?.let { CardStatementDates.dayOf(month, it) } ?: lastDay
         }
-        val upTo = ListTransactions(records.filter { it.date <= compareDate })
-        val paidUpTo = ListPayments(paid.filter { it.date <= compareDate })
+        val upTo = ReadOnlyTransactionRepository(records.filter { it.date <= compareDate })
+        val paidUpTo = ReadOnlyCardPaymentRepository(paid.filter { it.date <= compareDate })
         val (book, kind) = when (subject) {
             is Subject.OfAccount ->
                 BalanceService(accounts, upTo, pointsRecords, paidUpTo).balanceOf(subject.account.id) to ReconciliationAmountKind.ACCOUNT_BALANCE

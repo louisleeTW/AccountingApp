@@ -12,7 +12,7 @@ class ReadOnlyListsTest {
     @Test
     fun theRecordListGivesTheRecordsOfTheListByIdAndAll() {
         val records = fx.transactionRepo.getAll()
-        val list = ListTransactions(records.take(3))
+        val list = ReadOnlyTransactionRepository(records.take(3))
 
         assertEquals(records.take(3), list.getAll())
         assertEquals(records.take(3), list.getAllWithItems())
@@ -24,7 +24,7 @@ class ReadOnlyListsTest {
     @Test
     fun theRecordListCannotSaveOrDelete() {
         val records = fx.transactionRepo.getAll()
-        val list = ListTransactions(records)
+        val list = ReadOnlyTransactionRepository(records)
 
         assertFailsWith<UnsupportedOperationException> { list.save(records.first()) }
         assertFailsWith<UnsupportedOperationException> { list.delete(records.first().id) }
@@ -34,7 +34,7 @@ class ReadOnlyListsTest {
     @Test
     fun thePaymentListGivesThePaymentsOfTheListByIdAllAndCard() {
         val paid = fx.paymentRepo.getAll()
-        val list = ListPayments(paid)
+        val list = ReadOnlyCardPaymentRepository(paid)
 
         assertEquals(1, paid.size)
         assertEquals(paid, list.getAll())
@@ -42,13 +42,13 @@ class ReadOnlyListsTest {
         assertNull(list.get("missing"))
         assertEquals(paid, list.getOf(paid.first().cardId))
         assertEquals(emptyList(), list.getOf("other card"))
-        assertEquals(emptyList(), ListPayments(emptyList()).getAll())
+        assertEquals(emptyList(), ReadOnlyCardPaymentRepository(emptyList()).getAll())
     }
 
     @Test
     fun thePaymentListCannotSaveOrDelete() {
         val paid = fx.paymentRepo.getAll()
-        val list = ListPayments(paid)
+        val list = ReadOnlyCardPaymentRepository(paid)
 
         assertFailsWith<UnsupportedOperationException> { list.save(paid.first()) }
         assertFailsWith<UnsupportedOperationException> { list.delete(paid.first().id) }
