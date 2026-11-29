@@ -580,7 +580,7 @@ class BudgetStage4ContentTest {
         compose.waitForIdle()
     }
 
-    private val dialogTexts get() = texts.map { it.config[SemanticsProperties.Text].joinToString("") { part -> part.text } }
+    private val allTexts get() = texts.map { it.config[SemanticsProperties.Text].joinToString("") { part -> part.text } }
 
     @Test
     fun theRowFeeOpensTheDialogWithItsNameAndMonthAndTheFrameTexts() {
@@ -589,7 +589,7 @@ class BudgetStage4ContentTest {
         openDialogOf("手續費")
 
         listOf("設定預算", "手續費（2026/11）", "預算金額", "此變更也會套用到之後沒有自己金額的月份", "不設限", "取消", "儲存").forEach {
-            assertTrue(dialogTexts.any { text -> text == it }, "the dialog of frame 255:350 draws [$it]; texts: $dialogTexts")
+            assertTrue(allTexts.any { text -> text == it }, "the dialog of frame 255:350 draws [$it]; texts: $allTexts")
         }
         assertEquals("100", compose.fieldText(), "the amount in effect (frame 255:350 draws 100)")
     }
@@ -600,7 +600,7 @@ class BudgetStage4ContentTest {
 
         openDialogOf("對帳調整")
 
-        assertTrue(dialogTexts.any { it == "對帳調整（2026/11）" }, "the subject line of frame 255:554; texts: $dialogTexts")
+        assertTrue(allTexts.any { it == "對帳調整（2026/11）" }, "the subject line of frame 255:554; texts: $allTexts")
         assertEquals("1,000", compose.fieldText(), "frame 255:554 draws the amount 1,000 with its separator")
         assertEquals("1000", dialogState!!.text, "the text of the model stays digits")
     }
@@ -612,7 +612,7 @@ class BudgetStage4ContentTest {
         openDialogOf("對帳調整")
 
         listOf("設定預算", "對帳調整（2026/11）", "預算金額", "此變更也會套用到之後沒有自己金額的月份", "不設限", "取消", "儲存").forEach {
-            assertTrue(dialogTexts.any { text -> text == it }, "[$it] in the dark dialog")
+            assertTrue(allTexts.any { text -> text == it }, "[$it] in the dark dialog")
         }
         assertEquals("1,000", compose.fieldText())
     }
