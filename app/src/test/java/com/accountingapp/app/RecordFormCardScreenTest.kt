@@ -313,23 +313,37 @@ class RecordFormCardScreenTest {
 
     @Test
     fun theRewardUnitIsTwdForACashRewardAndTheUnitOfThePointsAccountForAPointsReward() {
-        assertEquals("TWD", recordRewardUnit(shown(world.twdCardForm())))
+        assertEquals("TWD", shown(world.twdCardForm()).rewardUnit)
         val points = world.accounts.create("點數A", AccountType.POINTS, 0, pointsUnit = "點", initialPoints = 0)
         val pointsCard = world.cardService.create(CardDraft("點數卡", world.checking.id, rewardRate = RewardRate.parse("1"), rewardAccountId = points.id))
 
-        assertEquals("點", recordRewardUnit(shown(world.twdCardForm(pointsCard))))
+        assertEquals("點", shown(world.twdCardForm(pointsCard)).rewardUnit)
     }
 
     @Test
-    fun theRewardUnitIsTwdForTheSavedRewardOfACardThatLostItsRewardAccount() {
+    fun theRewardUnitIsTwdForTheSavedCashRewardOfACardThatLostItsRewardAccount() {
         world.save(world.twdCardForm())
         val id = world.savedRecord().id
         world.cardService.update(world.cardA.id, CardDraft(world.cardA.name, world.checking.id))
 
         val view = shown(world.opened(id))
 
-        assertNull(view.rewardUnit, "the view holds no unit")
-        assertEquals("TWD", recordRewardUnit(view))
+        assertEquals("TWD", view.rewardUnit)
+    }
+
+    @Test
+    fun theRewardUnitIsTheUnitOfThePointsAccountForTheSavedPointsRewardOfACardThatLostItsRewardAccount() {
+        val points = world.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        val travelCard = world.cardService.create(CardDraft("旅遊卡", world.checking.id, rewardRate = RewardRate.parse("1"), rewardAccountId = points.id))
+        world.save(world.twdCardForm(travelCard))
+        val id = world.savedRecord().id
+        world.cardService.update(travelCard.id, CardDraft(travelCard.name, world.checking.id))
+
+        val view = shown(world.opened(id))
+
+        assertTrue(view.showsReward)
+        assertEquals("10", view.rewardText)
+        assertEquals("哩", view.rewardUnit)
     }
 
     // --- 重新計算 (frames 228-105, 228-460, 274-186) ---
@@ -984,6 +998,19 @@ class RecordFormCardContentTest {
         val button = compose.onAllNodes(hasText("重新計算")).fetchSemanticsNodes().single()
         assertTrue(button.config.contains(SemanticsProperties.Disabled), "the button takes no tap")
         assertEquals("此信用卡沒有回饋率", button.config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
+    @Test
+    fun theEditOfASavedPointsRewardOfACardWithoutARateDrawsTheUnitOfThePointsAccount() {
+        val points = world.accounts.create("航空哩程", AccountType.POINTS, 0, pointsUnit = "哩", initialPoints = 0)
+        val travelCard = world.cardService.create(CardDraft("旅遊卡", world.checking.id, rewardRate = RewardRate.parse("1"), rewardAccountId = points.id))
+        world.save(world.twdCardForm(travelCard))
+        val id = world.savedRecord().id
+        world.cardService.update(travelCard.id, CardDraft(travelCard.name, world.checking.id))
+        val m = world.opened(id)
+        show(m)
+
+        assertShownInOrder("回饋 *", "10", "哩", "重新計算")
     }
 
     @Test

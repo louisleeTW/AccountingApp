@@ -614,7 +614,7 @@ internal fun RecordFormFields(
                 error = view.rewardError,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 valueTransformation = ThousandsSeparatorTransformation,
-                suffix = recordRewardUnit(view),
+                suffix = view.rewardUnit.orEmpty(),
             )
         }
         if (RecordCardRow.Recalculate in cardRows) {

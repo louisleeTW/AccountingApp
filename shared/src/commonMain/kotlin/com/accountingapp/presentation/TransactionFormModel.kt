@@ -1555,7 +1555,10 @@ data class RecordFormView(
     val rewardPlaceholder: String = RecordRewardTexts.REWARD_PLACEHOLDER,
     /** The text of the field: an integer, empty while 入帳金額 is not valid. */
     val rewardText: String = "",
-    /** The unit of the reward: `TWD` for a cash reward, the unit of the points account for a points reward; null when the card has no reward account. */
+    /**
+     * The unit of the reward: `TWD` for a cash reward, the unit of the points account for a points reward. It is the unit of the reward
+     * account of the card, or of the account that holds the saved reward of the record when the card has none; null while the field is hidden.
+     */
     val rewardUnit: String? = null,
     val rewardError: String? = null,
     /** 重新計算 shows with the reward field. */
@@ -1601,6 +1604,8 @@ sealed class RecordRead {
         val toCurrency: Currency? = null,
         /** The store of the record (disabled or not), so that the field shows its name before the store options are read. */
         val store: Store? = null,
+        /** The account that holds the reward posted for the record, so that the reward field shows the unit of that account when the card has no reward account any more. */
+        val postedRewardAccountId: String? = null,
     ) : RecordRead()
 
     /** The record does not exist any more. */
@@ -1671,6 +1676,7 @@ class RecordFormModel(
     private val transactions = transactions
     private val gate = ActionGate()
     private var original: Transaction? = null
+    private var postedRewardAccountId: String? = null
     private var initialForm = TransactionForm.empty(today())
     private var snapshot: RecordOptionsRead.Loaded? = null
     private val categoriesService = categories
@@ -1884,7 +1890,9 @@ class RecordFormModel(
         get() {
             if (!state.form.rewardShown) return null
             val card = state.form.cardId?.let { id -> snapshot?.cards?.firstOrNull { it.id == id } }
-            val account = card?.rewardAccountId?.let { id -> snapshot?.accounts?.firstOrNull { it.id == id } } ?: return null
+            // A card that lost its rate has no reward account, and the reward that was posted before stays in the account that holds it.
+            val accountId = card?.rewardAccountId ?: postedRewardAccountId
+            val account = accountId?.let { id -> snapshot?.accounts?.firstOrNull { it.id == id } } ?: return null
             return if (account.isPoints) account.pointsUnit else RecordRewardTexts.CASH_UNIT
         }
 
@@ -1929,6 +1937,7 @@ class RecordFormModel(
                     fromCurrency = accounts.get(it.accountId)?.currency ?: Currency.TWD,
                     toCurrency = it.toAccountId?.let(accounts::get)?.currency,
                     store = it.storeId?.let { storeId -> stores?.get(storeId) },
+                    postedRewardAccountId = transactions.postedRewardAccountIdOf(it.id),
                 )
             } ?: RecordRead.Gone
         } catch (e: Exception) {
@@ -1951,6 +1960,7 @@ class RecordFormModel(
             read.store?.let { knownStores[it.id] = it }
             record.toAccountId?.let { id -> read.toCurrency?.let { knownCurrencies[id] = it } }
             original = record
+            postedRewardAccountId = read.postedRewardAccountId
             initialForm = form
             state = state.copy(recordLoad = LoadState.READY, form = form)
             alignReward()

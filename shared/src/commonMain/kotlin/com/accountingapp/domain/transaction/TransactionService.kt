@@ -71,6 +71,9 @@ class TransactionService(
 
     fun get(id: String): Transaction? = repository.get(id)
 
+    /** The account that holds the reward posted for the card expense [id] (the account of the cash income record, or of the points record), or null. */
+    fun postedRewardAccountIdOf(id: String): String? = rewards.postedAccountIdOf(id)
+
     /** The records that are paid with the card (card expenses and card refunds) of every date, without their line items, in the order of adding. */
     fun listOfCard(cardId: String): List<Transaction> = repository.getAll().filter { it.cardId == cardId }
 

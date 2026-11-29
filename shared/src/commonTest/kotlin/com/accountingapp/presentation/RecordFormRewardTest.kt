@@ -1329,13 +1329,40 @@ class RecordFormRewardTest {
     }
 
     @Test
-    fun theRewardUnitOfARecordWhoseCardLostItsRateIsEmptyBecauseTheCardHasNoRewardAccount() {
+    fun theRewardUnitOfARecordWhoseCardLostItsRateIsTwdWhenTheSavedRewardWasPostedAsCash() {
         val saved = f.savedExpense(cardA, 1_000)
         f.setRate(cardA, null)
 
         val m = f.opened(saved.id)
 
         assertTrue(m.view().showsReward)
+        assertEquals("10", m.view().rewardText)
+        assertEquals("TWD", m.view().rewardUnit)
+    }
+
+    @Test
+    fun theRewardUnitOfARecordWhoseCardLostItsRateIsTheUnitOfThePointsAccountWhenTheSavedRewardWasPostedAsPoints() {
+        val pointsCard = f.card("點數卡", "1", f.pointsAccount)
+        val saved = f.savedExpense(pointsCard, 700)
+        f.setRate(pointsCard, null)
+
+        val m = f.opened(saved.id)
+
+        assertTrue(m.view().showsReward)
+        assertEquals("7", m.view().rewardText)
+        assertEquals("點", m.view().rewardUnit)
+    }
+
+    @Test
+    fun theRewardUnitOfARecordWhoseCardLostItsRateIsNullAfterTheRewardFieldGoesAway() {
+        val pointsCard = f.card("點數卡", "1", f.pointsAccount)
+        val saved = f.savedExpense(pointsCard, 700)
+        f.setRate(pointsCard, null)
+        val m = f.opened(saved.id)
+
+        m.selectPaymentMethod(cardB.id)
+
+        assertFalse(m.view().showsReward)
         assertNull(m.view().rewardUnit)
     }
 

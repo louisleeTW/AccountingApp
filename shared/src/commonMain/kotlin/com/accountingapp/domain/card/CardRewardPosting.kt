@@ -160,6 +160,13 @@ internal class CardRewardPosting(
         )
     }
 
+    /** The account that holds the posted reward of the card expense [purchaseId] (a cash income record or a points record), or null when it has none. */
+    fun postedAccountIdOf(purchaseId: String): String? = when (val posted = findPosted(purchaseId)) {
+        is Posted.Cash -> posted.record.accountId
+        is Posted.Points -> posted.record.accountId
+        null -> null
+    }
+
     /** The deletion of the posted reward of a record that is deleted. It does nothing when the record has none. */
     fun removeFor(purchaseId: String) {
         findPosted(purchaseId)?.let { remover(it)() }

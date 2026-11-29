@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import com.accountingapp.presentation.PastItemsState
 import com.accountingapp.presentation.RecordFormModel
 import com.accountingapp.presentation.RecordFormView
-import com.accountingapp.presentation.RecordRewardTexts
 import com.accountingapp.presentation.StoreFormModel
 import com.accountingapp.presentation.StoreFormState
 import com.accountingapp.presentation.StorePickerState
@@ -40,12 +39,6 @@ internal data class RecalculateLook(val label: String, val enabled: Boolean, val
 
 internal fun recalculateLook(view: RecordFormView) =
     RecalculateLook(view.recalculateLabel, view.recalculateEnabled, view.recalculateDisabledTitle.takeUnless { view.recalculateEnabled })
-
-/**
- * The unit drawn at the end of the reward field: the unit of the reward account of the card, and `TWD` while the view holds none (frame
- * `stage-4 編輯紀錄 已入帳回饋 該卡沒有回饋率` draws `TWD` for the saved reward of a card that lost its rate and its reward account).
- */
-internal fun recordRewardUnit(view: RecordFormView): String = view.rewardUnit ?: RecordRewardTexts.CASH_UNIT
 
 /**
  * What the record form screen draws: the form, the open dialogs, and the add store dialog, each an immutable value that a model hands
