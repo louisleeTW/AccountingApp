@@ -217,11 +217,11 @@ class MonthlyStage4Test {
     fun theRecordOfNovemberDoesNotCountInTheTotalsOfOctober() {
         addExampleTwo()
 
-        val october = monthly.load(october)
-        val november = monthly.load(november)
+        val octoberState = monthly.load(october)
+        val novemberState = monthly.load(november)
 
-        assertEquals("630", october.expense.single { it.label == "交通" }.amountText)
-        assertEquals(listOf("交通" to "320", "合計" to "320"), november.expenseRows())
+        assertEquals("630", octoberState.expense.single { it.label == "交通" }.amountText)
+        assertEquals(listOf("交通" to "320", "合計" to "320"), novemberState.expenseRows())
     }
 
     @Test
