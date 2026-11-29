@@ -63,7 +63,9 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val categories = CategoryService(categoryRepository, beforeEnable = { recurring.onCategoryEnabled(it, today()) })
     val balances = BalanceService(accountRepository, transactionRepository, pointsRecordRepository, cardPaymentRepository)
     val points = PointsService(pointsRecordRepository, accountRepository)
-    val monthly = MonthlyService(transactionRepository, categoryRepository, accountRepository, storeRepository)
+    val monthly = MonthlyService(
+        transactionRepository, categoryRepository, accountRepository, storeRepository, cards = cardRepository, payments = cardPaymentRepository,
+    )
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
     val stores = StoreService(storeRepository, transactionRepository)
     val reconciliation = ReconciliationService(

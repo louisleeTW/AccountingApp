@@ -9,6 +9,8 @@ import com.accountingapp.domain.reconciliation.ReconciliationService
 import com.accountingapp.domain.reconciliation.ReconciliationStatus
 import com.accountingapp.domain.systemToday
 import com.accountingapp.domain.monthly.CategoryTotals
+import com.accountingapp.domain.monthly.MonthData
+import com.accountingapp.domain.monthly.MonthPayment
 import com.accountingapp.domain.monthly.MonthRecord
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
@@ -30,12 +32,24 @@ object MonthlyScreenTexts {
     const val AMOUNT_HEADER = "金額"
     const val RECORDS = "紀錄清單"
 
+    /** The word before the fee of a transfer: `手續費 NT$ 15`. */
+    const val FEE_LABEL = "手續費"
+
+    /** The type of a payment row. */
+    const val PAYMENT_TYPE = "繳款"
+
+    /** The message of a tap on a cash reward row (月度檢視-月份清單 情境: 點擊紀錄列; the text is an assumption of the specification). */
+    const val CARD_REWARD_TAP_MESSAGE = "此筆為信用卡回饋，請至消費紀錄修改。"
+
     /** The tag of a record that has items: 明細 and the count. */
     fun itemCountTag(itemCountText: String): String = "明細 $itemCountText"
 
     /** The last summary line of a record card (frames 102:2, 102:186): the separator is U+00B7, not the full-width U+30FB of screens.json. */
     fun storeNoteSummary(storeText: String, noteText: String): String = "商店 $storeText \u00B7 備註 $noteText"
 }
+
+/** What a row of the record list is: a record (income, expense, or transfer) or a payment (繳款) of a card. */
+enum class MonthRowKind { RECORD, PAYMENT }
 
 /**
  * One row of the record list (月度檢視-月份清單, 紀錄清單). [amountText] is the first line of the amount column and
@@ -58,7 +72,16 @@ data class RecordItem(
     val amountText: String,
     val secondAmountText: String?,
     val noteText: String,
+    /**
+     * The type of the record. A payment has no type of its own: it is drawn like a transfer (the title is `扣款帳戶 → 信用卡名稱`, no
+     * account in the summary), so it carries [TransactionType.TRANSFER]; [rowKind] tells the two apart.
+     */
     val type: TransactionType,
+    /** The line after the amount of a transfer with a fee: `手續費 NT$ 15`, `手續費 USD 1.50`; null for every other row. */
+    val feeText: String? = null,
+    val rowKind: MonthRowKind = MonthRowKind.RECORD,
+    /** True for the income record that a cash reward posted: a tap on it shows a message and opens nothing. */
+    val isCashReward: Boolean = false,
 ) {
     /** True when the record has line items: the card shows the item count tag. */
     val hasItems: Boolean get() = itemCount > 0
@@ -92,9 +115,44 @@ class MonthlyViewModel(private val monthly: MonthlyService) {
             monthText = monthText(month),
             expense = table(data.expense),
             income = table(data.income),
-            records = data.records.map(::recordItem),
+            records = rows(data),
         )
     }
+
+    /**
+     * The records and the payments of the month in one list: date descending, then created order descending, then save time
+     * descending, then a payment before a record (the order of the card page, so the two kinds of one date have one fixed order).
+     */
+    private fun rows(data: MonthData): List<RecordItem> {
+        val ofRecords = data.records.map { SortRow(it.transaction.date, it.transaction.createdOrder, it.transaction.savedAt, false, recordItem(it)) }
+        val ofPayments = data.payments.map { SortRow(it.payment.date, it.payment.createdOrder, it.payment.savedAt, true, paymentItem(it)) }
+        return (ofRecords + ofPayments)
+            .sortedWith(
+                compareByDescending<SortRow> { it.date }
+                    .thenByDescending { it.createdOrder }
+                    .thenByDescending { it.savedAt }
+                    .thenByDescending { it.isPayment },
+            )
+            .map { it.item }
+    }
+
+    private class SortRow(val date: CalendarDate, val createdOrder: Long, val savedAt: Long, val isPayment: Boolean, val item: RecordItem)
+
+    private fun paymentItem(row: MonthPayment): RecordItem = RecordItem(
+        id = row.payment.id,
+        dateText = formatDate(row.payment.date),
+        typeLabel = MonthlyScreenTexts.PAYMENT_TYPE,
+        categoryText = "-",
+        accountText = "${row.account.name} → ${row.card.name}",
+        storeText = "-",
+        itemCountText = "-",
+        itemCount = 0,
+        amountText = TwdFormat.twd(row.payment.amount),
+        secondAmountText = null,
+        noteText = row.payment.note.ifEmpty { "-" },
+        type = TransactionType.TRANSFER,
+        rowKind = MonthRowKind.PAYMENT,
+    )
 
     private fun recordItem(record: MonthRecord): RecordItem {
         val transaction = record.transaction
@@ -109,7 +167,7 @@ class MonthlyViewModel(private val monthly: MonthlyService) {
                 TransactionType.TRANSFER -> "轉帳"
             },
             categoryText = record.category?.name ?: "-",
-            accountText = if (transfer) "${record.account.name} → ${record.toAccount?.name ?: "-"}" else record.account.name,
+            accountText = if (transfer) "${record.account.name} → ${record.toAccount?.name ?: "-"}" else record.card?.name ?: record.account.name,
             storeText = record.storeName ?: "-",
             itemCountText = if (record.itemCount > 0) record.itemCount.toString() else "-",
             itemCount = record.itemCount,
@@ -117,17 +175,23 @@ class MonthlyViewModel(private val monthly: MonthlyService) {
             secondAmountText = amounts.getOrNull(1),
             noteText = transaction.note.ifEmpty { "-" },
             type = transaction.type,
+            feeText = if (transfer && transaction.fee > 0) "${MonthlyScreenTexts.FEE_LABEL} ${MoneyFormat.format(transaction.fee, record.account.currency)}" else null,
+            isCashReward = transaction.isPostedReward,
         )
     }
 
-    /** The lines of the amount column: one, or two for a foreign record and for a transfer between a TWD and a foreign account. */
+    /**
+     * The lines of the amount column: one, or two for a foreign record (also a foreign card record: the foreign amount, then
+     * 入帳金額) and for a transfer between a TWD and a foreign account. The fee of a transfer is a line of its own ([RecordItem.feeText]).
+     */
     private fun amountLines(record: MonthRecord): List<String> {
         val transaction = record.transaction
-        val amount = MoneyFormat.format(transaction.amount, record.account.currency)
+        val currency = transaction.recordCurrency(record.account.currency)
+        val amount = MoneyFormat.format(transaction.amount, currency)
         return when {
             transaction.type == TransactionType.TRANSFER ->
                 listOfNotNull(amount, transaction.amountIn?.let { MoneyFormat.format(it, requireNotNull(record.toAccount).currency) })
-            record.account.currency == Currency.TWD -> listOf(amount)
+            currency == Currency.TWD -> listOf(amount)
             else -> listOf(amount, TwdFormat.twd(requireNotNull(record.twdValue)))
         }
     }
@@ -221,6 +285,22 @@ class MonthlyPageModel(
         return state
     }
 
+    private var lastTapMessage: UserMessage? = null
+
+    /**
+     * What a tap on a row does (月度檢視-月份清單 情境: 點擊紀錄列). A record opens its edit and a payment opens the payment edit; both
+     * return to the month in view. The cash reward row opens nothing and gives a message. A tap while a month loads does nothing.
+     */
+    fun tap(row: RecordItem): MonthTap {
+        if (state.loading) return MonthTap.Ignored
+        val month = state.month
+        return when {
+            row.rowKind == MonthRowKind.PAYMENT -> MonthTap.OpenPayment(row.id, month)
+            row.isCashReward -> MonthTap.Message(nextMessage(lastTapMessage, MonthlyScreenTexts.CARD_REWARD_TAP_MESSAGE, isError = false).also { lastTapMessage = it })
+            else -> MonthTap.OpenRecord(row.id, month)
+        }
+    }
+
     private fun startLoad(month: YearMonth): MonthlyPageState {
         generation++
         pendingMonth = month
@@ -229,6 +309,73 @@ class MonthlyPageModel(
     }
 
     private fun loadingState(month: YearMonth) = MonthlyPageState(month, loading = true, content = null, message = null)
+}
+
+/** What a tap on a row of the month list does; [month] is the month that the page shows again when the edit returns. */
+sealed class MonthTap {
+    data class OpenRecord(val id: String, val month: YearMonth) : MonthTap()
+
+    data class OpenPayment(val id: String, val month: YearMonth) : MonthTap()
+
+    /** The page stays where it is and shows the message. */
+    data class Message(val message: UserMessage) : MonthTap()
+
+    /** The tap starts nothing (the month is loading). */
+    data object Ignored : MonthTap()
+}
+
+/** The two views of the month page (篩選: 檢視). */
+enum class MonthlyView(val label: String) {
+    LIST("清單"),
+    CHARTS("圖表"),
+}
+
+/** [loading] holds the views whose area shows Loading; [month] is the month that both views share. */
+data class MonthlyViewSwitchState(val view: MonthlyView, val month: YearMonth, val loading: Set<MonthlyView>) {
+    val monthText: String get() = MonthlyViewModel.monthText(month)
+
+    /** True while the shown view loads. */
+    val isLoading: Boolean get() = view in loading
+}
+
+/**
+ * The state of the switch 清單 / 圖表 (月度檢視-月份清單 篩選: 檢視). The page opens on 清單 and the current month by the device date.
+ * Both views share the month: a view switch keeps it, and a month switch reloads only the view that is shown. The view that is shown
+ * newly starts with Loading. The screen starts the load of each view that is in [MonthlyViewSwitchState.loading] and ends it with [settle].
+ */
+class MonthlyViewSwitch(private val today: () -> CalendarDate) {
+    var state: MonthlyViewSwitchState = entry()
+        private set
+
+    /** Enter the page: 清單, the current month, loading. */
+    fun open(): MonthlyViewSwitchState = entry().also { state = it }
+
+    /** Shows [view] with the same month and Loading; the view that is shown already does not reload. */
+    fun select(view: MonthlyView): MonthlyViewSwitchState {
+        if (view == state.view) return state
+        state = state.copy(view = view, loading = state.loading + view)
+        return state
+    }
+
+    fun previousMonth(): MonthlyViewSwitchState = moveTo(state.month.previous())
+
+    fun nextMonth(): MonthlyViewSwitchState = moveTo(state.month.next())
+
+    /**
+     * Ends the load of [view]. [month] is the month that the load ended on: the month asked for, or the last month that loaded after a
+     * failed query. The switcher takes it when [view] is the view that is shown; the end of another view changes only its loading.
+     */
+    fun settle(view: MonthlyView, month: YearMonth): MonthlyViewSwitchState {
+        state = state.copy(month = if (view == state.view) month else state.month, loading = state.loading - view)
+        return state
+    }
+
+    private fun moveTo(month: YearMonth): MonthlyViewSwitchState {
+        state = state.copy(month = month, loading = state.loading + state.view)
+        return state
+    }
+
+    private fun entry() = MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, setOf(MonthlyView.LIST))
 }
 
 /**

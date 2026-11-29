@@ -729,6 +729,7 @@ class TransferFeeTest {
 
     @Test
     fun theAmountOfATransferWithAFeeCountsInNoMonthlyTotal() {
+        categories.ensureFixedCategories()
         val from = twd("活存", 10_000)
         val to = twd("現金", 0)
         transactions.add(transfer(from, to, 1_000, fee = 15))
@@ -736,7 +737,8 @@ class TransferFeeTest {
         val expense = monthly.categoryTotals(YearMonth(2026, 11), CategoryType.EXPENSE).total
         val income = monthly.categoryTotals(YearMonth(2026, 11), CategoryType.INCOME).total
 
-        assertEquals(0L, expense)
+        // Stage 4 (D-96): only the fee of 15 counts, as an expense of 手續費; the amount of 1,000 counts nowhere.
+        assertEquals(15L, expense)
         assertEquals(0L, income)
     }
 
