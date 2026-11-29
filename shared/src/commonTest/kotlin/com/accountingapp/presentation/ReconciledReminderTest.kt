@@ -721,8 +721,10 @@ class ReconciledReminderTest {
         val m = opened(record.id)
         m.setAmount("")
 
+        val started = m.beginSave()
+
         assertFalse(m.view().canSave)
-        assertNull(m.beginSave())
+        assertNull(started)
         assertNull(m.view().reconciledDialog)
         assertNull(m.view().minimumDialog)
         assertEquals(500, stored(record)?.amount)
@@ -934,21 +936,26 @@ class ReconciledReminderTest {
 
         fun form(record: Transaction): TransactionForm = assertNotNull(base.load(record.id))
 
+        /** Saves the form. A case that expects a refusal first has 低餘額 reconciled (see [reconcileWhenARefusalIsExpectedThen]). */
         fun save(form: TransactionForm, editId: String?, minimumConfirmed: Boolean = false, reconciledConfirmed: Boolean = false): SaveOutcome =
-            keepingTheStatusOfARefusal { model.performSave(RecordSaveRequest(form, editId, minimumConfirmed, reconciledConfirmed)) }
+            reconcileWhenARefusalIsExpectedThen { model.performSave(RecordSaveRequest(form, editId, minimumConfirmed, reconciledConfirmed)) }
 
+        /** Deletes the record. A case that expects a refusal first has 低餘額 reconciled (see [reconcileWhenARefusalIsExpectedThen]). */
         fun delete(id: String, reconciledConfirmed: Boolean = false): DeleteOutcome =
-            keepingTheStatusOfARefusal { model.performDelete(id, reconciledConfirmed) }
+            reconcileWhenARefusalIsExpectedThen { model.performDelete(id, reconciledConfirmed) }
 
         /**
-         * A case that expects a refusal has 低餘額 reconciled for 2026/10 when it saves or deletes (the reminder would show if the refusal did
-         * not come first), and the status of 低餘額 is still 已對帳 after the refusal.
+         * A case that expects a refusal has 低餘額 reconciled for 2026/10 when it saves or deletes, so that the reminder would show if the
+         * refusal did not come first. Any other case runs [run] as it is.
          */
-        private fun <T> keepingTheStatusOfARefusal(run: () -> T): T {
+        private fun <T> reconcileWhenARefusalIsExpectedThen(run: () -> T): T {
             if (refusal && w.status(low, month(2026, 10)) != ReconciliationStatus.RECONCILED) reconcileLow()
-            val outcome = run()
+            return run()
+        }
+
+        /** The assertion step of a case that expects a refusal: the status of 低餘額 is still 已對帳 after the refusal. */
+        fun assertTheStatusIsKeptWhenARefusalIsExpected() {
             if (refusal) assertEquals(ReconciliationStatus.RECONCILED, w.status(low, month(2026, 10)), "the status of 低餘額 after the refusal")
-            return outcome
         }
 
         fun gone(record: Transaction) {
@@ -1056,7 +1063,12 @@ class ReconciledReminderTest {
     private val storeMessage = SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store))
 
     private fun recordCase(name: String, expected: SaveOutcome, block: RecordOrderWorld.() -> SaveOutcome) =
-        OrderCase(name, expected) { RecordOrderWorld(refusal = expected is SaveOutcome.Stay || expected is SaveOutcome.GoBack).block() }
+        OrderCase(name, expected) {
+            val world = RecordOrderWorld(refusal = expected is SaveOutcome.Stay || expected is SaveOutcome.GoBack)
+            val outcome = world.block()
+            world.assertTheStatusIsKeptWhenARefusalIsExpected()
+            outcome
+        }
 
     private fun isMinimum(outcome: SaveOutcome) = outcome is SaveOutcome.ConfirmMinimum
 
@@ -1227,7 +1239,12 @@ class ReconciledReminderTest {
     fun eachCheckOfTheRecordDeleteComesBeforeTheNextCheckAndRunsAgainAfterDeleteAnyway() {
         val goneDelete = DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。")
         fun case(name: String, expected: DeleteOutcome, block: RecordOrderWorld.() -> DeleteOutcome) =
-            OrderCase(name, expected) { RecordOrderWorld(refusal = expected is DeleteOutcome.GoBack).block() }
+            OrderCase(name, expected) {
+                val world = RecordOrderWorld(refusal = expected is DeleteOutcome.GoBack)
+                val outcome = world.block()
+                world.assertTheStatusIsKeptWhenARefusalIsExpected()
+                outcome
+            }
         assertOrder(
             listOf(
                 case("reminder before write", DeleteOutcome.ConfirmReconciled(emptyList())) {
@@ -1266,7 +1283,7 @@ class ReconciledReminderTest {
             accountId: String = low.id,
             minimumConfirmed: Boolean = false,
             reconciledConfirmed: Boolean = false,
-        ): PaymentSaveOutcome = keepingTheStatusOfARefusal {
+        ): PaymentSaveOutcome = reconcileWhenARefusalIsExpectedThen {
             model(entry).performSave(
                 PaymentSaveRequest(PaymentForm(amount.toString(), october20, accountId, ""), entry, amount, minimumConfirmed, reconciledConfirmed),
             )
@@ -1284,35 +1301,37 @@ class ReconciledReminderTest {
         }
 
         fun delete(id: String, reconciledConfirmed: Boolean = false): PaymentDeleteOutcome =
-            keepingTheStatusOfARefusal { model(PaymentFormEntry.Edit(id)).performDelete(id, reconciledConfirmed) }
+            reconcileWhenARefusalIsExpectedThen { model(PaymentFormEntry.Edit(id)).performDelete(id, reconciledConfirmed) }
 
         /**
-         * A case that expects a refusal has 卡A and 低餘額 reconciled for 2026/10 when it saves or deletes (the reminder would show if the
-         * refusal did not come first), and both are still 已對帳 after the refusal.
+         * A case that expects a refusal has 卡A and 低餘額 reconciled for 2026/10 when it saves or deletes, so that the reminder would show if
+         * the refusal did not come first. Any other case reconciles nothing.
          */
-        private fun reconcileObjectsOfARefusal() {
+        private fun reconcileWhenARefusalIsExpected() {
             val october = month(2026, 10)
             if (!refusal) return
             if (w.cards.get(card.id)?.archived != true && w.status(card, october) != ReconciliationStatus.RECONCILED) w.reconcile(card, october)
             if (w.status(low, october) != ReconciliationStatus.RECONCILED) w.reconcile(low, october)
         }
 
-        private fun <T> keepingTheStatusOfARefusal(run: () -> T): T {
+        private fun <T> reconcileWhenARefusalIsExpectedThen(run: () -> T): T {
+            reconcileWhenARefusalIsExpected()
+            return run()
+        }
+
+        /** The assertion step of a case that expects a refusal: 卡A and 低餘額 are still 已對帳 after the refusal. */
+        fun assertTheStatusIsKeptWhenARefusalIsExpected() {
+            if (!refusal) return
             val october = month(2026, 10)
-            reconcileObjectsOfARefusal()
-            val outcome = run()
-            if (refusal) {
-                assertEquals(ReconciliationStatus.RECONCILED, w.status(card, october), "the status of 卡A after the refusal")
-                assertEquals(ReconciliationStatus.RECONCILED, w.status(low, october), "the status of 低餘額 after the refusal")
-            }
-            return outcome
+            assertEquals(ReconciliationStatus.RECONCILED, w.status(card, october), "the status of 卡A after the refusal")
+            assertEquals(ReconciliationStatus.RECONCILED, w.status(low, october), "the status of 低餘額 after the refusal")
         }
 
         fun reconcileCard() = w.reconcile(card, month(2026, 10))
 
         /** An archived card takes no reconciliation, so a case that expects a refusal reconciles its objects before the card is archived. */
-        fun archiveCard() {
-            reconcileObjectsOfARefusal()
+        fun reconcileWhenARefusalIsExpectedThenArchiveCard() {
+            reconcileWhenARefusalIsExpected()
             w.archive(card)
         }
 
@@ -1363,7 +1382,10 @@ class ReconciledReminderTest {
         }
         fun case(name: String, expected: PaymentSaveOutcome, block: PaymentOrderWorld.() -> PaymentSaveOutcome) =
             OrderCase(name, expected) {
-                PaymentOrderWorld(refusal = expected is PaymentSaveOutcome.Stay || expected is PaymentSaveOutcome.GoBack).block().kind()
+                val world = PaymentOrderWorld(refusal = expected is PaymentSaveOutcome.Stay || expected is PaymentSaveOutcome.GoBack)
+                val outcome = world.block()
+                world.assertTheStatusIsKeptWhenARefusalIsExpected()
+                outcome.kind()
             }
         assertOrder(
             listOf(
@@ -1374,7 +1396,7 @@ class ReconciledReminderTest {
                     edit(p, 500, a)
                 },
                 case("card archived before deduct account archived", cardArchived) {
-                    val a = archivedAccount(); archiveCard()
+                    val a = archivedAccount(); reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the card row refuses the input", cardRefused(null)); must("the account row would refuse the input", accountRefused(a, null))
                     add(500, a)
                 },
@@ -1400,7 +1422,7 @@ class ReconciledReminderTest {
                     edit(p, 2_600)
                 },
                 case("card archived before minimum balance", cardArchived) {
-                    archiveCard()
+                    reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the card row refuses the input", cardRefused(null)); must("the minimum balance dialog would show", minimumShown(null, low.id, 2_600))
                     add(2_600)
                 },
@@ -1411,7 +1433,7 @@ class ReconciledReminderTest {
                     edit(p, 500)
                 },
                 case("card archived before reminder", cardArchived) {
-                    reconcileCard(); archiveCard()
+                    reconcileCard(); reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the card row refuses the input", cardRefused(null)); must("the reminder would show", reminderShown(null, low.id, 500))
                     add(500)
                 },
@@ -1429,7 +1451,7 @@ class ReconciledReminderTest {
                     edit(p, 2_600, minimumConfirmed = true)
                 },
                 case("card archived after the minimum balance dialog", cardArchived) {
-                    archiveCard()
+                    reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the minimum balance dialog showed", minimumShown(null, low.id, 2_600)); must("the card row refuses the input", cardRefused(null))
                     add(2_600, minimumConfirmed = true)
                 },
@@ -1452,7 +1474,7 @@ class ReconciledReminderTest {
                     edit(p, 500, reconciledConfirmed = true)
                 },
                 case("card archived after the reminder", cardArchived) {
-                    reconcileCard(); archiveCard()
+                    reconcileCard(); reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the reminder showed", reminderShown(null, low.id, 500)); must("the card row refuses the input", cardRefused(null))
                     add(500, reconciledConfirmed = true)
                 },
@@ -1468,7 +1490,7 @@ class ReconciledReminderTest {
                 },
                 // the checks of the service again after one dialog while the other dialog would also show: the check decides, not the dialog
                 case("card archived after the minimum balance dialog, before the reminder", cardArchived) {
-                    reconcileCard(); archiveCard()
+                    reconcileCard(); reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the minimum balance dialog showed", minimumShown(null, low.id, 2_600)); must("the reminder would show", reminderShown(null, low.id, 2_600))
                     must("the card row refuses the input", cardRefused(null))
                     add(2_600, minimumConfirmed = true)
@@ -1480,7 +1502,7 @@ class ReconciledReminderTest {
                     add(2_600, a, minimumConfirmed = true)
                 },
                 case("card archived after the reminder, before the minimum balance dialog", cardArchived) {
-                    reconcileCard(); archiveCard()
+                    reconcileCard(); reconcileWhenARefusalIsExpectedThenArchiveCard()
                     must("the reminder showed", reminderShown(null, low.id, 2_600)); must("the minimum balance dialog would show", minimumShown(null, low.id, 2_600))
                     must("the card row refuses the input", cardRefused(null))
                     add(2_600, reconciledConfirmed = true)
@@ -1501,7 +1523,10 @@ class ReconciledReminderTest {
         val reminder = PaymentDeleteOutcome.ConfirmReconciled(emptyList())
         fun case(name: String, expected: PaymentDeleteOutcome, block: PaymentOrderWorld.() -> PaymentDeleteOutcome) =
             OrderCase(name, expected) {
-                PaymentOrderWorld(refusal = expected is PaymentDeleteOutcome.GoBack).block().let { if (it is PaymentDeleteOutcome.ConfirmReconciled) reminder else it }
+                val world = PaymentOrderWorld(refusal = expected is PaymentDeleteOutcome.GoBack)
+                val outcome = world.block()
+                world.assertTheStatusIsKeptWhenARefusalIsExpected()
+                if (outcome is PaymentDeleteOutcome.ConfirmReconciled) reminder else outcome
             }
         assertOrder(
             listOf(
