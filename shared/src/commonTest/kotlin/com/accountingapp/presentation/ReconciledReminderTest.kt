@@ -477,6 +477,28 @@ class ReconciledReminderTest {
     }
 
     @Test
+    fun backOnTheMinimumBalanceDialogOfASaveInAReconciledMonthShowsNoReminderAndKeepsTheInput() {
+        val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        val record = world.expense(low, 500, day(2026, 10, 10))
+        world.reconcile(low, october)
+        val m = opened(record.id)
+        m.setAmount("2600")
+        assertIs<SaveOutcome.ConfirmMinimum>(save(m))
+        val formBefore = m.state.form
+
+        m.tapKeepEditing()
+
+        assertNull(m.view().minimumDialog)
+        assertNull(m.view().reconciledDialog)
+        assertEquals("2600", m.view().form.amountText)
+        assertEquals(formBefore, m.state.form)
+        assertFalse(m.state.saving)
+        assertTrue(m.view().canSave)
+        assertEquals(500, stored(record)?.amount)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(low))
+    }
+
+    @Test
     fun theSaveAfterTheReminderThatFollowedTheMinimumBalanceDialogSavesTheRecord() {
         val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
         val record = world.expense(low, 500, day(2026, 10, 10))
@@ -613,6 +635,8 @@ class ReconciledReminderTest {
         world.transactionRepo.delete(record.id)
 
         assertEquals(SaveOutcome.GoBack("儲存失敗，此紀錄已不存在。"), save(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -627,6 +651,9 @@ class ReconciledReminderTest {
         val outcome = save(m)
 
         assertEquals(SaveOutcome.Stay("儲存失敗，帳戶(現金)已封存，請重新選擇。", setOf(FormField.Account)), outcome)
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(cash))
     }
 
     @Test
@@ -641,6 +668,8 @@ class ReconciledReminderTest {
         val outcome = save(m)
 
         assertEquals(SaveOutcome.Stay("儲存失敗，分類(交通)已停用，請重新選擇。", setOf(FormField.Category)), outcome)
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -655,6 +684,8 @@ class ReconciledReminderTest {
         val outcome = save(m)
 
         assertEquals(SaveOutcome.Stay(RecordPaymentTexts.cardArchivedMessage("卡A"), setOf(FormField.Card)), outcome)
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -677,6 +708,23 @@ class ReconciledReminderTest {
         val outcome = save(m)
 
         assertEquals(SaveOutcome.Stay(RecordStoreTexts.storeDisabledMessage("全聯"), setOf(FormField.Store)), outcome)
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+    }
+
+    @Test
+    fun aSaveThatDoesNotStartForAnEmptyAmountShowsNoReminderAndKeepsTheStatus() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val m = opened(record.id)
+        m.setAmount("")
+
+        assertFalse(m.view().canSave)
+        assertNull(m.beginSave())
+        assertNull(m.view().reconciledDialog)
+        assertNull(m.view().minimumDialog)
+        assertEquals(500, stored(record)?.amount)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -1831,6 +1879,8 @@ class ReconciledReminderTest {
         world.transactionRepo.delete(record.id)
 
         assertEquals(DeleteOutcome.GoBack("刪除失敗，此紀錄已不存在。"), deleteOf(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
@@ -2356,6 +2406,31 @@ class ReconciledReminderTest {
     }
 
     @Test
+    fun backOnTheMinimumBalanceDialogOfAPaymentSaveInAReconciledMonthShowsNoReminderAndKeepsTheInput() {
+        val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
+        val lowCard = world.card(low, "低卡")
+        world.reconcile(lowCard, october)
+        world.reconcile(low, october)
+        val m = openedPay(PaymentFormEntry.Add(lowCard.id))
+        m.setDate(day(2026, 10, 20))
+        m.setAmount("2600")
+        assertIs<PaymentSaveOutcome.ConfirmMinimum>(paySave(m))
+        val formBefore = m.state.form
+
+        m.tapMinimumBack()
+
+        assertNull(m.view().minimumDialog)
+        assertNull(m.view().reconciledDialog)
+        assertEquals("2600", m.view().form.amountText)
+        assertEquals(formBefore, m.state.form)
+        assertFalse(m.state.saving)
+        assertTrue(m.view().canSave)
+        assertTrue(world.paymentRepo.getAll().isEmpty())
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(lowCard))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(low))
+    }
+
+    @Test
     fun theSaveAfterTheReminderThatFollowedTheMinimumBalanceDialogOfAPaymentSavesThePayment() {
         val low = world.accounts.create("低餘額", AccountType.CURRENT, 3_000, minimumBalance = 1_000)
         val lowCard = world.card(low, "低卡")
@@ -2478,20 +2553,29 @@ class ReconciledReminderTest {
     fun aPaymentThatIsGoneIsReportedBeforeTheReminderOfASave() {
         val payment = world.pay(payCard, 500, day(2026, 10, 10), bank)
         world.reconcile(payCard, october)
+        world.reconcile(bank, october)
         val m = openedPay(PaymentFormEntry.Edit(payment.id))
         m.setAmount("600")
         world.paymentRepo.delete(payment.id)
 
         assertEquals(PaymentSaveOutcome.GoBack("儲存失敗，此繳款已不存在。", PaymentFormOrigin.CardPage), paySave(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(payCard))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
     fun anArchivedCardOfAnAddIsReportedBeforeTheReminder() {
         world.reconcile(payCard, october)
+        world.reconcile(bank, october)
         val m = payAdd(day(2026, 10, 20))
         world.archive(payCard)
 
         assertEquals(PaymentSaveOutcome.GoBack("儲存失敗，此信用卡(卡A)已封存，無法繳款。", PaymentFormOrigin.CardPage), paySave(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(payCard))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+        assertTrue(world.paymentRepo.getAll().isEmpty())
     }
 
     @Test
@@ -2503,6 +2587,10 @@ class ReconciledReminderTest {
         world.archive(cash)
 
         assertEquals(PaymentSaveOutcome.Stay("儲存失敗，帳戶(現金)已封存，請重新選擇。", setOf(PaymentField.Account)), paySave(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(payCard))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(cash))
+        assertTrue(world.paymentRepo.getAll().isEmpty())
     }
 
     @Test
@@ -2779,10 +2867,14 @@ class ReconciledReminderTest {
     fun aPaymentThatIsGoneIsReportedBeforeTheReminderOfADelete() {
         val payment = world.pay(payCard, 500, day(2026, 10, 10), bank)
         world.reconcile(payCard, october)
+        world.reconcile(bank, october)
         val m = openedPay(PaymentFormEntry.Edit(payment.id))
         world.paymentRepo.delete(payment.id)
 
         assertEquals(PaymentDeleteOutcome.GoBack("刪除失敗，此繳款已不存在。", PaymentFormOrigin.CardPage), payDelete(m))
+        assertNull(m.view().reconciledDialog)
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(payCard))
+        assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
     @Test
