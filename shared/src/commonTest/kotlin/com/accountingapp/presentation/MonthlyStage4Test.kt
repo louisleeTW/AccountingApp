@@ -166,6 +166,9 @@ class MonthlyStage4Test {
     /** The end of the newest started load of [view]: the normal end that a screen reports. */
     private fun MonthlyViewSwitch.settle(view: MonthlyView, month: YearMonth) = settle(view, month, ticketOf(view))
 
+    /** The ticket of the newest load of [view], as the screen reads it from the state when it starts that load. */
+    private fun MonthlyViewSwitch.ticketOf(view: MonthlyView): Int = state.loads.getValue(view)
+
     private class CountingCategories(private val inner: CategoryRepository) : CategoryRepository by inner {
         var reads = 0
 
@@ -1039,5 +1042,253 @@ class MonthlyStage4Test {
 
         assertEquals(october, late.month)
         assertEquals(setOf(MonthlyView.LIST), late.loading)
+    }
+
+    // ---- layer 2, round 2: the state machine of the view switch ----
+    // States: (view, month, loads: view -> ticket of its newest load). Events: E1 open, E2 select the shown view, E3 select the other
+    // view, E4 month switch, E5 end of the newest load (success or failed query), E6 end of a stale or already ended load.
+
+    @Test
+    fun e1OpenFromAnyStateGivesTheListTheCurrentMonthAndOneNewLoadOfTheList() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val first = switch.state
+        switch.select(MonthlyView.CHARTS)
+        switch.previousMonth()
+
+        val state = switch.open()
+
+        assertEquals(MonthlyView.LIST, state.view)
+        assertEquals(october, state.month)
+        assertEquals(setOf(MonthlyView.LIST), state.loads.keys)
+        assertTrue(state != first)
+    }
+
+    @Test
+    fun e1OpenMakesTheRunningLoadsOfBothViewsStale() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val list = switch.ticketOf(MonthlyView.LIST)
+        switch.select(MonthlyView.CHARTS)
+        val charts = switch.ticketOf(MonthlyView.CHARTS)
+        val opened = switch.open()
+
+        val afterList = switch.settle(MonthlyView.LIST, YearMonth(2020, 1), list)
+        val afterCharts = switch.settle(MonthlyView.CHARTS, YearMonth(2020, 1), charts)
+
+        assertEquals(opened, afterList)
+        assertEquals(opened, afterCharts)
+        assertTrue(afterCharts.isLoading)
+    }
+
+    @Test
+    fun e2SelectTheShownViewWhileItLoadsChangesNothing() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val before = switch.state
+
+        val state = switch.select(MonthlyView.LIST)
+
+        assertEquals(before, state)
+    }
+
+    @Test
+    fun e3SelectTheOtherViewWhileNothingLoadsKeepsTheMonthAndLoadsOnlyThatView() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.settle(MonthlyView.LIST, october)
+
+        val state = switch.select(MonthlyView.CHARTS)
+
+        assertEquals(MonthlyView.CHARTS, state.view)
+        assertEquals(october, state.month)
+        assertEquals(setOf(MonthlyView.CHARTS), state.loads.keys)
+        assertTrue(state.isLoading)
+    }
+
+    @Test
+    fun e3SelectTheOtherViewWhileTheShownViewLoadsKeepsThatLoadValid() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val list = switch.ticketOf(MonthlyView.LIST)
+
+        val toCharts = switch.select(MonthlyView.CHARTS)
+
+        assertEquals(list, toCharts.loads[MonthlyView.LIST])
+        assertEquals(setOf(MonthlyView.LIST, MonthlyView.CHARTS), toCharts.loads.keys)
+    }
+
+    @Test
+    fun e3SelectBackToAViewThatStillLoadsStartsANewLoadThatTheStateShows() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val first = switch.ticketOf(MonthlyView.LIST)
+        val afterCharts = switch.select(MonthlyView.CHARTS)
+
+        val afterList = switch.select(MonthlyView.LIST)
+
+        assertTrue(afterList.loads.getValue(MonthlyView.LIST) != first)
+        assertTrue(afterList != afterCharts.copy(view = MonthlyView.LIST))
+        val afterOld = switch.settle(MonthlyView.LIST, october, first)
+        assertTrue(afterOld.isLoading)
+        val afterNew = switch.settle(MonthlyView.LIST, october, afterList.loads.getValue(MonthlyView.LIST))
+        assertFalse(afterNew.isLoading)
+    }
+
+    @Test
+    fun e4MonthSwitchWhileNothingLoadsLoadsOnlyTheShownView() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.settle(MonthlyView.LIST, october)
+
+        val state = switch.previousMonth()
+
+        assertEquals(YearMonth(2026, 9), state.month)
+        assertEquals(setOf(MonthlyView.LIST), state.loads.keys)
+    }
+
+    @Test
+    fun e4MonthRoundTripWhileTheShownViewLoadsGivesADifferentStateAndANewLoad() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val atEntry = switch.state
+        val first = switch.ticketOf(MonthlyView.LIST)
+
+        switch.previousMonth()
+        val back = switch.nextMonth()
+
+        assertEquals(atEntry.month, back.month)
+        assertTrue(back != atEntry)
+        assertTrue(switch.settle(MonthlyView.LIST, october, first).isLoading)
+        assertFalse(switch.settle(MonthlyView.LIST, october, back.loads.getValue(MonthlyView.LIST)).isLoading)
+    }
+
+    @Test
+    fun e4MonthSwitchKeepsTheRunningLoadOfTheHiddenView() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val list = switch.ticketOf(MonthlyView.LIST)
+        switch.select(MonthlyView.CHARTS)
+
+        val state = switch.previousMonth()
+
+        assertEquals(list, state.loads[MonthlyView.LIST])
+        val afterList = switch.settle(MonthlyView.LIST, october, list)
+        assertEquals(YearMonth(2026, 9), afterList.month)
+        assertEquals(setOf(MonthlyView.CHARTS), afterList.loads.keys)
+    }
+
+    @Test
+    fun e5EndOfTheNewestLoadOfTheShownViewTakesItsMonthAndEndsTheLoading() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.nextMonth()
+
+        val state = switch.settle(MonthlyView.LIST, november, switch.ticketOf(MonthlyView.LIST))
+
+        assertEquals(november, state.month)
+        assertTrue(state.loads.isEmpty())
+    }
+
+    @Test
+    fun e5EndOfTheNewestLoadOfTheShownViewAfterAFailedQueryTakesTheLastLoadedMonth() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        switch.settle(MonthlyView.LIST, october)
+        switch.nextMonth()
+
+        val state = switch.settle(MonthlyView.LIST, october, switch.ticketOf(MonthlyView.LIST))
+
+        assertEquals(october, state.month)
+        assertFalse(state.isLoading)
+    }
+
+    @Test
+    fun e5EndOfTheNewestLoadOfTheHiddenViewEndsOnlyItsLoadingAndKeepsTheMonth() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val list = switch.ticketOf(MonthlyView.LIST)
+        switch.select(MonthlyView.CHARTS)
+
+        val state = switch.settle(MonthlyView.LIST, YearMonth(2020, 1), list)
+
+        assertEquals(MonthlyView.CHARTS, state.view)
+        assertEquals(october, state.month)
+        assertEquals(setOf(MonthlyView.CHARTS), state.loads.keys)
+    }
+
+    @Test
+    fun e6ASecondEndOfALoadThatEndedAlreadyChangesNothing() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val first = switch.ticketOf(MonthlyView.LIST)
+        val ended = switch.settle(MonthlyView.LIST, october, first)
+
+        val again = switch.settle(MonthlyView.LIST, YearMonth(2026, 9), first)
+
+        assertEquals(ended, again)
+        assertEquals(october, again.month)
+    }
+
+    @Test
+    fun e6AnEndWithTheTicketOfTheOtherViewChangesNothing() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val before = switch.select(MonthlyView.CHARTS)
+
+        val state = switch.settle(MonthlyView.LIST, YearMonth(2020, 1), switch.ticketOf(MonthlyView.CHARTS))
+
+        assertEquals(before, state)
+    }
+
+    @Test
+    fun twoLoadsOfTheShownViewThatEndOldestFirstShowTheNewestMonth() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val second = switch.nextMonth().loads.getValue(MonthlyView.LIST)
+        val third = switch.nextMonth().loads.getValue(MonthlyView.LIST)
+
+        val afterOld = switch.settle(MonthlyView.LIST, november, second)
+        val afterNew = switch.settle(MonthlyView.LIST, YearMonth(2026, 12), third)
+
+        assertEquals(YearMonth(2026, 12), afterOld.month)
+        assertTrue(afterOld.isLoading)
+        assertEquals(YearMonth(2026, 12), afterNew.month)
+        assertFalse(afterNew.isLoading)
+    }
+
+    @Test
+    fun twoLoadsOfTheShownViewThatEndNewestFirstShowTheNewestMonth() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val second = switch.nextMonth().loads.getValue(MonthlyView.LIST)
+        val third = switch.nextMonth().loads.getValue(MonthlyView.LIST)
+
+        val afterNew = switch.settle(MonthlyView.LIST, YearMonth(2026, 12), third)
+        val afterOld = switch.settle(MonthlyView.LIST, november, second)
+
+        assertEquals(afterNew, afterOld)
+        assertEquals(YearMonth(2026, 12), afterOld.month)
+        assertFalse(afterOld.isLoading)
+    }
+
+    @Test
+    fun aViewSwitchDuringALoadThenBothEndsGiveTheSwitchedViewWithTheSameMonthAndNoLoading() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val list = switch.ticketOf(MonthlyView.LIST)
+        val charts = switch.select(MonthlyView.CHARTS).loads.getValue(MonthlyView.CHARTS)
+
+        val afterList = switch.settle(MonthlyView.LIST, october, list)
+        val afterCharts = switch.settle(MonthlyView.CHARTS, october, charts)
+
+        assertTrue(afterList.isLoading)
+        assertEquals(MonthlyView.CHARTS, afterCharts.view)
+        assertEquals(october, afterCharts.month)
+        assertTrue(afterCharts.loads.isEmpty())
+    }
+
+    @Test
+    fun eachCallThatStartsALoadGivesAStateThatDiffersFromTheStateBefore() {
+        val switch = MonthlyViewSwitch { deviceToday }
+        val calls = listOf<() -> MonthlyViewSwitchState>(
+            { switch.select(MonthlyView.CHARTS) },
+            { switch.select(MonthlyView.LIST) },
+            { switch.previousMonth() },
+            { switch.nextMonth() },
+            { switch.select(MonthlyView.CHARTS) },
+            { switch.previousMonth() },
+            { switch.nextMonth() },
+            { switch.open() },
+        )
+
+        calls.forEachIndexed { index, call ->
+            val before = switch.state
+            val after = call()
+            assertTrue(after != before, "call $index")
+        }
     }
 }

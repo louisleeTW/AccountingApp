@@ -330,22 +330,40 @@ enum class MonthlyView(val label: String) {
     CHARTS("圖表"),
 }
 
-/** [loading] holds the views whose area shows Loading; [month] is the month that both views share. */
-data class MonthlyViewSwitchState(val view: MonthlyView, val month: YearMonth, val loading: Set<MonthlyView>) {
+/**
+ * [month] is the month that both views share. [loads] holds, for each view whose area shows Loading, the ticket of its newest load.
+ * Each new load has a new ticket, so each call that starts a load gives a state that differs from the state before it.
+ */
+data class MonthlyViewSwitchState(val view: MonthlyView, val month: YearMonth, val loads: Map<MonthlyView, Int>) {
     val monthText: String get() = MonthlyViewModel.monthText(month)
 
+    /** The views whose area shows Loading. */
+    val loading: Set<MonthlyView> get() = loads.keys
+
     /** True while the shown view loads. */
-    val isLoading: Boolean get() = view in loading
+    val isLoading: Boolean get() = view in loads
 }
 
 /**
  * The state of the switch 清單 / 圖表 (月度檢視-月份清單 篩選: 檢視). The page opens on 清單 and the current month by the device date.
  * Both views share the month: a view switch keeps it, and a month switch reloads only the view that is shown. The view that is shown
- * newly starts with Loading. The screen starts the load of each view that is in [MonthlyViewSwitchState.loading] and ends it with [settle].
+ * newly starts with Loading.
+ *
+ * Contract for the screen: after each call, for each entry (view, ticket) of [MonthlyViewSwitchState.loads] whose ticket is not the
+ * ticket of a load that already runs for that view, start a load of that view for [MonthlyViewSwitchState.month] with that ticket.
+ * When a load ends, call [settle] with its view, its ticket, and the month that it ended on. A load whose ticket is not in
+ * [MonthlyViewSwitchState.loads] any more is stale: its end changes nothing.
+ *
+ * Transitions (each starts a load with a new ticket where it says "load"):
+ * - [open] (and the constructor): view 清單, the current month, load 清單; every earlier load is stale.
+ * - [select] the shown view: no change. [select] the other view: show it, same month, load it; a running load of it is stale.
+ * - [previousMonth] / [nextMonth]: the month changes, load the shown view; a running load of it is stale; the other view is unchanged.
+ * - [settle] with the newest ticket of a view: that view stops loading; the shown view takes the month of the end (on a failed query,
+ *   the last month that loaded), and the other view keeps the month. [settle] with any other ticket: no change.
  */
 class MonthlyViewSwitch(private val today: () -> CalendarDate) {
-    /** The ticket of the newest started load of each view; a ticket only grows, so no old load matches a new one. */
-    private val tickets = mutableMapOf<MonthlyView, Int>()
+    /** The last ticket given out; a ticket only grows, so no old load matches a new one. */
+    private var lastTicket = 0
 
     var state: MonthlyViewSwitchState = entry()
         private set
@@ -353,17 +371,10 @@ class MonthlyViewSwitch(private val today: () -> CalendarDate) {
     /** Enter the page: 清單, the current month, loading. A load that started before is stale from now on. */
     fun open(): MonthlyViewSwitchState = entry().also { state = it }
 
-    /**
-     * The ticket of the newest load of [view]. The screen reads it when it starts a load of [view] and gives it back to [settle] when
-     * that load ends.
-     */
-    fun ticketOf(view: MonthlyView): Int = tickets[view] ?: 0
-
     /** Shows [view] with the same month and Loading; the view that is shown already does not reload. */
     fun select(view: MonthlyView): MonthlyViewSwitchState {
         if (view == state.view) return state
-        started(view)
-        state = state.copy(view = view, loading = state.loading + view)
+        state = state.copy(view = view, loads = state.loads + (view to newTicket()))
         return state
     }
 
@@ -372,31 +383,26 @@ class MonthlyViewSwitch(private val today: () -> CalendarDate) {
     fun nextMonth(): MonthlyViewSwitchState = moveTo(state.month.next())
 
     /**
-     * Ends the load of [view] that has [ticket] (the value of [ticketOf] when the load started). A load that is not the newest of its
-     * view any more (a month switch, a view switch, or a new entry came after it) changes nothing: the newest load decides. [month] is the
-     * month that the load ended on: the month asked for, or the last month that loaded after a failed query. The switcher takes it when
-     * [view] is the view that is shown; the end of another view changes only its loading.
+     * Ends the load of [view] that has [ticket] (its value in [MonthlyViewSwitchState.loads] when the load started). A load that is not
+     * the newest of its view any more (a month switch, a view switch, or a new entry came after it), or that ended already, changes
+     * nothing. [month] is the month that the load ended on: the month asked for, or the last month that loaded after a failed query.
+     * The switcher takes it when [view] is the view that is shown; the end of another view changes only its loading.
      */
     fun settle(view: MonthlyView, month: YearMonth, ticket: Int): MonthlyViewSwitchState {
-        if (ticket != ticketOf(view)) return state
-        state = state.copy(month = if (view == state.view) month else state.month, loading = state.loading - view)
+        if (state.loads[view] != ticket) return state
+        state = state.copy(month = if (view == state.view) month else state.month, loads = state.loads - view)
         return state
     }
 
-    private fun started(view: MonthlyView) {
-        tickets[view] = ticketOf(view) + 1
-    }
+    private fun newTicket(): Int = ++lastTicket
 
     private fun moveTo(month: YearMonth): MonthlyViewSwitchState {
-        started(state.view)
-        state = state.copy(month = month, loading = state.loading + state.view)
+        state = state.copy(month = month, loads = state.loads + (state.view to newTicket()))
         return state
     }
 
-    private fun entry(): MonthlyViewSwitchState {
-        MonthlyView.entries.forEach(::started)
-        return MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, setOf(MonthlyView.LIST))
-    }
+    private fun entry(): MonthlyViewSwitchState =
+        MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, mapOf(MonthlyView.LIST to newTicket()))
 }
 
 /**
