@@ -95,6 +95,8 @@ internal sealed class Page {
      * opened it. It has no bottom bar (frames 202:584 and the others).
      */
     data class PaymentForm(val cardId: String, val entry: PaymentFormEntry, val origin: PaymentFormOrigin) : Page()
+    /** The reconciliation page, opened by the button 對帳 of the home page; it has no bottom bar (frames 260:3 and the others). */
+    data object Reconciliation : Page()
 }
 
 /** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
@@ -116,6 +118,9 @@ internal fun Page.kind(): PageKind = when (this) {
     is Page.CardPage -> PageKind.CardPage
     is Page.CardForm -> PageKind.CardForm
     is Page.PaymentForm -> paymentFormPageKind(entry)
+    // A page of the account area with no bottom bar and no text field of its own: it takes the snackbar 16 above the screen bottom, the
+    // reload after a catch-up, and no keyboard inset, as the card page does.
+    Page.Reconciliation -> PageKind.CardPage
 }
 
 /**
@@ -235,6 +240,8 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.StoreList) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    // The system back key of the reconciliation page returns to the home page, as `arrow_back` does; the home page reads again.
+    if (current is Page.Reconciliation) BackHandler { page = Page.Main(Tab.Home); reload++ }
     // The system back key of the points account page returns to the account list, as `arrow_back` does.
     if (current is Page.PointsAccount) BackHandler { back(null, false) }
     // The system back key of the card page returns to the account list, as `arrow_back` does.
@@ -281,6 +288,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
                                 onOpenRecurring = { page = Page.RecurringList },
                                 onOpenStores = { page = Page.StoreList },
+                                onOpenReconciliation = { page = Page.Reconciliation },
                             )
                             Tab.Accounts -> AccountListScreen(
                                 app, reload, ::say,
@@ -298,6 +306,10 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
                         is Page.StoreList -> StoreListScreen(
+                            app, ::say, ::dialogChanged,
+                            onBack = { page = Page.Main(Tab.Home); reload++ },
+                        )
+                        is Page.Reconciliation -> ReconciliationScreen(
                             app, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },
                         )

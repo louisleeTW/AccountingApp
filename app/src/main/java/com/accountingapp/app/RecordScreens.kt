@@ -750,6 +750,7 @@ fun HomeScreen(
     onAddRecord: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenStores: () -> Unit,
+    onOpenReconciliation: () -> Unit,
 ) {
     val pageModel = remember { HomePageModel() }
     var page by remember { mutableStateOf(pageModel.state) }
@@ -773,7 +774,7 @@ fun HomeScreen(
     val view = page.view(holdLoading)
     val sections = homeSections(view.body)
     Column(Modifier.fillMaxSize()) {
-        PageTopBar("首頁", endContent = { HomeActionButtons(onOpenRecurring, onOpenStores) })
+        PageTopBar("首頁", endItems = homeActionButtons(onOpenRecurring, onOpenStores, onOpenReconciliation))
         PullToRefreshBox(
             isRefreshing = pulled && page.loading,
             onRefresh = {
@@ -822,14 +823,19 @@ fun HomeScreen(
     }
 }
 
-/** The buttons at the end of the top bar (frame 97:80): 週期紀錄 and 商店, 8 apart. */
-@Composable
-private fun HomeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TonalPillButton(TealFinanceIcons.Repeat, "週期紀錄", onOpenRecurring)
-        TonalPillButton(TealFinanceIcons.Store, "商店", onOpenStores)
-    }
-}
+/**
+ * The buttons at the end of the top bar (frames 97:80, 244:5): 週期紀錄 and 商店 together, and 對帳 after them, 8 apart. They are two parts of the
+ * bar, so with less room (a narrow phone, a larger system font) 對帳 goes to the next line while 週期紀錄 and 商店 stay together.
+ */
+private fun homeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit, onOpenReconciliation: () -> Unit): List<@Composable () -> Unit> = listOf(
+    {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TonalPillButton(TealFinanceIcons.Repeat, "週期紀錄", onOpenRecurring)
+            TonalPillButton(TealFinanceIcons.Store, "商店", onOpenStores)
+        }
+    },
+    { TonalPillButton(TealFinanceIcons.FactCheck, "對帳", onOpenReconciliation) },
+)
 
 /** A button of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
 @Composable

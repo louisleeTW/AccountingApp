@@ -1818,10 +1818,21 @@ fun PageTopBar(
     ellipsizeTitle: Boolean = false,
     /** The space after the last part of the bar: 16 on every page, 8 on the card page whose icon buttons have their own 8 (frame 198:30). */
     endPadding: Dp = 16.dp,
+    /**
+     * Parts at the end of the bar, 8 apart, that wrap one by one: they stand at the end of the line of the title, and a part that has no
+     * room there goes to the next line (the home page: 週期紀錄 with 商店, then 對帳, frame 244:5). Each is a part of the bar of its own,
+     * unlike [endContent], which is one part that moves as a whole.
+     */
+    endItems: List<@Composable () -> Unit> = emptyList(),
 ) {
+    val grouped = endItems.isNotEmpty()
     FlowRow(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(start = 16.dp, end = endPadding),
-        horizontalArrangement = if (endContent != null) Arrangement.SpaceBetween else Arrangement.spacedBy(16.dp),
+        horizontalArrangement = when {
+            grouped -> Arrangement.spacedBy(PAGE_TOP_BAR_ITEM_GAP)
+            endContent != null -> Arrangement.SpaceBetween
+            else -> Arrangement.spacedBy(16.dp)
+        },
         verticalArrangement = Arrangement.spacedBy(PAGE_TOP_BAR_LINE_GAP, Alignment.CenterVertically),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1836,11 +1847,17 @@ fun PageTopBar(
         }
         trailing?.invoke()
         endContent?.invoke()
+        // A part with no width of its own that takes what the line has left, so the buttons stand at the end of the line of the title.
+        if (grouped) Spacer(Modifier.weight(1f))
+        endItems.forEach { it() }
     }
 }
 
 /** The space between the two lines of a page top bar whose parts do not fit on one line. */
 private val PAGE_TOP_BAR_LINE_GAP = 4.dp
+
+/** The space between two [endItems] of a page top bar (frame node 244:5). */
+private val PAGE_TOP_BAR_ITEM_GAP = 8.dp
 
 /** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
 @Composable
