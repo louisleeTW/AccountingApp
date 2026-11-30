@@ -47,11 +47,17 @@ internal class GuardedLaunch(private val scope: CoroutineScope, private val onFa
         }
     }
 
-    /** Starts [run] when no tap runs and the model [accepts] taps; [working] is true until it ends. */
-    fun tap(accepts: Boolean, run: suspend () -> Unit) {
+    /** Starts [run] when no tap runs and the model [accepts] taps; [working] is true until it ends, and then [after] runs. */
+    fun tap(accepts: Boolean, after: () -> Unit = {}, run: suspend () -> Unit) {
         if (working || !accepts) return
         working = true
-        launch(after = { working = false }, block = run)
+        launch(
+            after = {
+                working = false
+                after()
+            },
+            block = run,
+        )
     }
 }
 

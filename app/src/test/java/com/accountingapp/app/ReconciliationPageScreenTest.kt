@@ -87,6 +87,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -210,6 +211,22 @@ class ReconciliationPageScreenTest {
             calls++
             gate?.await()
             return block()
+        }
+    }
+
+    /**
+     * Runs each block at once and then holds its result while [hold] is not complete: the read of the action is done, and a record that
+     * the test saves meanwhile lands after it, so only a later read can show it.
+     */
+    private class HeldRunner : InlineRunner() {
+        var hold: CompletableDeferred<Unit>? = null
+        var calls = 0
+
+        override suspend fun <T> run(block: () -> T): T {
+            calls++
+            val result = block()
+            hold?.await()
+            return result
         }
     }
 
@@ -438,6 +455,184 @@ class ReconciliationPageScreenTest {
         actions.reloadAfterCatchUp()
 
         assertEquals(entering, screen.page)
+        assertEquals(emptyList(), shown)
+    }
+
+    // ---- a reload that is asked while an action runs is remembered and read once when the action ends ----
+    // The pairs of {reload} with: the first load, a tap on a card (edit, 建立調整紀錄, undo), a month switch, the cancel write (it ends
+    // well, or it fails and the dialog is cancelled), an earlier reload, and the page left. The input save is not on this page until
+    // subtask 33; its pair is asserted in `ReconciliationPageModelTest` of `:shared`.
+
+    /** Starts [act] with the read of the action held, saves the record of a catch-up of 50 on 活存 in October, asks a reload, and ends the hold. */
+    private fun Harness.reloadWhile(held: HeldRunner, act: () -> Unit) {
+        held.hold = CompletableDeferred()
+        act()
+        world.income(world.current, 50)
+        actions.reloadAfterCatchUp()
+        held.hold!!.complete(Unit)
+    }
+
+    @Test
+    fun aReloadAskedWhileTheFirstLoadRunsIsReadWhenTheLoadEnds() {
+        val held = HeldRunner().apply { hold = CompletableDeferred() }
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
+        val actions = ReconciliationScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), held)
+        val entering = launchNow { actions.enter { world.model() } }
+
+        world.income(world.current, 50)
+        actions.reloadAfterCatchUp()
+        val whileLoading = screen.page
+        val callsWhileLoading = held.calls
+        held.hold!!.complete(Unit)
+        runBlocking { entering.join() }
+
+        assertTrue(whileLoading.loading)
+        assertEquals(1, callsWhileLoading, "no read starts beside the first load")
+        assertEquals("NT$ 11,750", screen.page.rows.first { it.name == "活存" }.bookAmountText)
+        assertEquals(2, held.calls)
+        assertEquals(emptyList(), shown)
+    }
+
+    @Test
+    fun aReloadAskedWhileTheTapOnEditRunsIsReadWhenTheTapEnds() {
+        val held = HeldRunner()
+        val h = harness(held)
+
+        h.reloadWhile(held) { h.actions.edit(h.row("活存").key) }
+
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals(emptyList(), h.shown)
+    }
+
+    @Test
+    fun aReloadAskedWhileTheTapOnTheAdjustmentButtonRunsIsReadWhenTheTapEnds() {
+        world.saveActual(world.current, 11_600)
+        val held = HeldRunner()
+        val h = harness(held)
+
+        h.reloadWhile(held) { h.actions.adjust(h.row("活存").key) }
+
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals("-NT$ 150", h.row("活存").differenceText)
+    }
+
+    @Test
+    fun aReloadAskedWhileTheTapOnUndoRunsWaitsForTheDialogAndIsReadWhenTheDialogIsCancelled() {
+        world.saveActual(world.current, 11_700)
+        val held = HeldRunner()
+        val h = harness(held)
+
+        h.reloadWhile(held) { h.actions.undo(h.row("活存").key) }
+        val withTheDialog = h.state
+        h.actions.cancelUndo()
+
+        assertNotNull(withTheDialog.cancelDialog)
+        assertEquals("已對帳", withTheDialog.rows.first { it.name == "活存" }.statusText)
+        assertNull(h.state.cancelDialog)
+        assertEquals("未對帳", h.row("活存").statusText)
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadAskedWhileAMonthSwitchLoadsIsReadWhenTheSwitchEnds() {
+        val held = HeldRunner()
+        val h = harness(held)
+        held.hold = CompletableDeferred()
+        h.actions.previousMonth()
+        world.income(world.current, 25, CalendarDate(2026, 9, 10))
+
+        h.actions.reloadAfterCatchUp()
+        held.hold!!.complete(Unit)
+
+        assertEquals("2026/09", h.state.monthText)
+        assertEquals("NT$ 11,725", h.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadAskedWhileTheCancelWriteRunsIsReadWhenTheWriteEndsAndTheCancelIsKept() {
+        world.saveActual(world.current, 11_700)
+        val held = HeldRunner()
+        val h = harness(held)
+        h.actions.undo(h.row("活存").key)
+        val callsBefore = held.calls
+        var callsWhileWriting = 0
+
+        h.reloadWhile(held) {
+            h.actions.confirmUndo()
+            h.actions.reloadAfterCatchUp()
+            callsWhileWriting = held.calls
+        }
+
+        assertEquals(callsBefore + 1, callsWhileWriting, "no read starts beside the cancel write")
+        assertEquals(callsBefore + 2, held.calls)
+        assertNull(h.state.cancelDialog)
+        assertEquals("未對帳", h.row("活存").statusText)
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals(listOf("取消成功，此對象(活存)已改為未對帳。" to false), h.shown)
+        assertEquals(ReconciliationStatus.UNRECONCILED, world.reconciliation.rowOf(world.target(world.current), world.october).status)
+    }
+
+    @Test
+    fun aReloadAskedWhileACancelWriteFailsWaitsWhileTheDialogStaysAndIsReadWhenItIsCancelled() {
+        world.saveActual(world.current, 11_700)
+        val held = HeldRunner()
+        val h = harness(held)
+        h.actions.undo(h.row("活存").key)
+        world.entries.failSaves = true
+
+        h.reloadWhile(held) {
+            h.actions.confirmUndo()
+            // The write has failed; the record of the catch-up is saved next.
+            world.entries.failSaves = false
+        }
+        val afterTheFailure = h.state
+        val callsWithTheDialog = held.calls
+        h.actions.cancelUndo()
+
+        assertNotNull(afterTheFailure.cancelDialog)
+        assertEquals("NT$ 11,700", afterTheFailure.rows.first { it.name == "活存" }.bookAmountText)
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals(callsWithTheDialog + 1, held.calls)
+    }
+
+    @Test
+    fun manyReloadsAskedWhileAReloadRunsGiveOneMoreRead() {
+        val held = HeldRunner()
+        val h = harness(held)
+        val callsBefore = held.calls
+        held.hold = CompletableDeferred()
+        h.actions.reloadAfterCatchUp()
+        world.income(world.current, 50)
+
+        h.actions.reloadAfterCatchUp()
+        h.actions.reloadAfterCatchUp()
+        held.hold!!.complete(Unit)
+
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals(callsBefore + 2, held.calls)
+    }
+
+    @Test
+    fun aReloadAskedAfterThePageIsLeftWhileATapRunsReadsNothing() {
+        val held = HeldRunner()
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
+        val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
+        val actions = ReconciliationScreenActions(screen, scope, held)
+        runBlocking { actions.enter { world.model() } }
+        held.hold = CompletableDeferred()
+        actions.edit(screen.page.rows.first { it.name == "活存" }.key)
+        val callsBefore = held.calls
+
+        // The page leaves the composition: its scope is cancelled.
+        scope.cancel()
+        world.income(world.current, 50)
+        actions.reloadAfterCatchUp()
+        held.hold!!.complete(Unit)
+
+        assertEquals(callsBefore, held.calls)
+        assertEquals("NT$ 11,700", screen.page.rows.first { it.name == "活存" }.bookAmountText)
         assertEquals(emptyList(), shown)
     }
 
@@ -1977,8 +2172,9 @@ class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         saveActual(s, ReconciliationTarget.OfAccount(usd), 0)
         val warning = s.accounts.create(Longest.ACCOUNT_DEPOSIT, AccountType.CURRENT, Longest.MAX_TWD).id
         saveActual(s, ReconciliationTarget.OfAccount(warning), Longest.MAX_TWD)
-        // The initial balance changes after the reconcile: the month stays reconciled and its difference is not 0.
-        s.accounts.update(warning, Longest.ACCOUNT_DEPOSIT, 0)
+        // The initial balance changes after the reconcile: the month stays reconciled and its difference is not 0. The book amount 1
+        // gives the difference NT$ 999,999,998, which no other card draws.
+        s.accounts.update(warning, Longest.ACCOUNT_DEPOSIT, 1)
         val card = s.cards.create(CardDraft(Longest.EXPENSE, warning, closingDay = 15, initialUnpaid = Longest.MAX_TWD)).id
         saveActual(s, ReconciliationTarget.OfCard(card), 0)
     }
@@ -2045,7 +2241,28 @@ class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertTrue("USD 9,999,999.99" in texts, "the foreign amount. Texts: $texts")
         assertTrue("-NT$ 1,999,999,998" in texts, "the difference above 999,999,999. Texts: $texts")
         assertTrue("-USD 9,999,999.99" in texts, "the foreign difference. Texts: $texts")
-        assertTrue("NT$ 999,999,999" in texts, "the warning difference of the reconciled object. Texts: $texts")
+        val reconciledDifferences = differencesAfterTheReconciledTag()
+        assertEquals(setOf("NT$ 999,999,998"), reconciledDifferences, "the warning difference of the reconciled object. Texts: $texts")
+    }
+
+    /**
+     * The value of the row 差額 of the card with the tag 已對帳, at each scroll position where that card shows: the texts of a page are in
+     * the order of the page, and in a card the tag comes before its data rows, so the first 差額 after the tag is the one of that card.
+     */
+    private fun differencesAfterTheReconciledTag(): Set<String> {
+        val found = mutableSetOf<String>()
+        var steps = 0
+        do {
+            val texts = audit().texts.map { it.text }
+            val tag = texts.indexOf(ReconciliationPageTexts.STATUS_RECONCILED)
+            if (tag >= 0) {
+                val label = texts.subList(tag, texts.size).indexOf("差額")
+                if (label >= 0 && tag + label + 1 < texts.size) found += texts[tag + label + 1]
+            }
+        } while (steps++ < MAX_STEPS && scrollDown())
+        steps = 0
+        while (steps++ < MAX_STEPS && scrollUp()) Unit
+        return found
     }
 
     @Test

@@ -341,12 +341,38 @@ class ReconciliationPageModel(
      * reconciled month back to not reconciled, so the page reads that month again (call it off the main thread). The month stays, the
      * rows stay on the screen while the read runs, and no message is posted; a failed read keeps the rows of the last read with the
      * query failure. Refused (the state is returned as it is) while the page loads or a dialog is open: a dialog keeps its input, a
-     * running save, cancel, or create is not disturbed, and the app root asks again when the dialog closes.
+     * running save, cancel, or create is not disturbed. A refused reload is not lost: it waits ([takeWaitingReload]) until the running
+     * action ends. A reload that reads takes a reload that waited.
      */
     fun reloadAfterCatchUp(): ReconciliationPageState {
-        if (!acceptsTaps) return state
+        if (!acceptsTaps) {
+            reloadWaiting = true
+            return state
+        }
+        reloadWaiting = false
         reload(null, isError = false)
         return state
+    }
+
+    /** True while a reload was asked and is not read yet. One flag: many asks give one reload. */
+    @Volatile private var reloadWaiting = false
+
+    /**
+     * A reload is asked while the screen runs a tap that reads first (the screen does not call the model while that read runs): it waits
+     * until [takeWaitingReload].
+     */
+    fun askReload() {
+        reloadWaiting = true
+    }
+
+    /**
+     * The end of an action (a load, a tap, a write, a dialog that closes): true when a reload waits and the page takes taps now. The
+     * reload is then taken, and the caller reads with [reloadAfterCatchUp]; false keeps it waiting.
+     */
+    fun takeWaitingReload(): Boolean {
+        if (!reloadWaiting || !acceptsTaps) return false
+        reloadWaiting = false
+        return true
     }
 
     /** The tap on `arrow_back` or the system back key: the user returns to the home page, in every situation. */

@@ -3315,4 +3315,174 @@ class ReconciliationPageModelTest {
 
         assertEquals(before, w.state)
     }
+
+    // ================= a reload that is asked while an action runs waits for its end and is never lost =================
+    // The pairs of {reload} with each action of the page: the first load, a month switch, the input save, the adjustment create, the
+    // cancel write, an open dialog that is closed, a tap that reads first (the screen asks the model to remember), and an earlier reload.
+
+    @Test
+    fun aReloadAskedWhileTheFirstLoadRunsWaitsAndIsTakenOnceAfterTheLoad() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.page.open()
+
+        w.page.reloadAfterCatchUp()
+        val whileLoading = w.page.takeWaitingReload()
+        w.page.load()
+        val afterTheLoad = w.page.takeWaitingReload()
+        val again = w.page.takeWaitingReload()
+
+        assertFalse(whileLoading)
+        assertTrue(afterTheLoad)
+        assertFalse(again)
+    }
+
+    @Test
+    fun aReloadAskedWhileAMonthSwitchLoadsWaitsUntilTheSwitchEnds() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        w.page.tapPreviousMonth()
+
+        w.page.reloadAfterCatchUp()
+        val whileLoading = w.page.takeWaitingReload()
+        w.page.load()
+
+        assertFalse(whileLoading)
+        assertTrue(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun aReloadAskedWhileTheInputSaveRunsWaitsAndReadsTheRecordOfTheCatchUpAfterTheSave() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.dialogWith("活存", "11,600")
+        assertTrue(w.page.beginSave())
+
+        w.page.reloadAfterCatchUp()
+        val whileSaving = w.page.takeWaitingReload()
+        val saved = w.page.save()
+        // The record of the catch-up lands after the read of the save.
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+        val taken = w.page.takeWaitingReload()
+        w.page.reloadAfterCatchUp()
+
+        assertFalse(whileSaving)
+        assertEquals("儲存成功，此對象(活存)的實際金額已儲存。", assertNotNull(saved.message).text)
+        assertEquals(11_600L, w.world.rowOf(ex.bank, w.october).actualAmount)
+        assertTrue(taken)
+        assertEquals("NT$ 11,750", w.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadAskedWhileAFailedInputSaveRunsWaitsUntilTheDialogCloses() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        w.dialogWith("活存", "11,600")
+        assertTrue(w.page.beginSave())
+        w.failTheNextWrites()
+
+        w.page.reloadAfterCatchUp()
+        val failed = w.page.save()
+        val withTheDialogOpen = w.page.takeWaitingReload()
+        w.page.dismissInput()
+
+        assertEquals("儲存失敗，請重新操作。", assertNotNull(assertNotNull(failed.inputDialog).message).text)
+        assertFalse(withTheDialogOpen)
+        assertTrue(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun aReloadAskedWhileTheAdjustmentCreateRunsWaitsUntilTheCreateEnds() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_600)
+        w.enter()
+        w.adjustmentDialogOf("活存")
+        assertTrue(w.page.beginAdjust())
+
+        w.page.reloadAfterCatchUp()
+        val whileCreating = w.page.takeWaitingReload()
+        w.page.adjust()
+
+        assertFalse(whileCreating)
+        assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.bank, w.october))
+        assertTrue(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun aReloadAskedWhileTheCancelWriteRunsWaitsUntilTheWriteEnds() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        w.cancelDialogOf("活存")
+        assertTrue(w.page.beginUndo())
+
+        w.page.reloadAfterCatchUp()
+        val whileCancelling = w.page.takeWaitingReload()
+        w.page.undo()
+
+        assertFalse(whileCancelling)
+        assertEquals(ReconciliationStatus.UNRECONCILED, w.world.status(ex.bank, w.october))
+        assertTrue(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun aReloadAskedWhileTheCancelDialogIsOpenWaitsUntilTheDialogIsCancelled() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        w.cancelDialogOf("活存")
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        w.page.reloadAfterCatchUp()
+        val withTheDialogOpen = w.page.takeWaitingReload()
+        w.page.dismissCancel()
+        val taken = w.page.takeWaitingReload()
+        w.page.reloadAfterCatchUp()
+
+        assertFalse(withTheDialogOpen)
+        assertTrue(taken)
+        assertEquals("未對帳", w.row("活存").statusText)
+        assertEquals("NT$ 11,750", w.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadThatTheScreenAsksToRememberWhileATapRunsIsTakenOnceForManyAsks() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        w.page.askReload()
+        w.page.askReload()
+        w.page.askReload()
+
+        assertTrue(w.page.takeWaitingReload())
+        assertFalse(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun aReloadThatReadsTakesTheReloadThatWaited() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        w.page.askReload()
+
+        w.page.reloadAfterCatchUp()
+
+        assertFalse(w.page.takeWaitingReload())
+    }
+
+    @Test
+    fun noReloadWaitsWhenNoneWasAsked() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+
+        assertFalse(w.page.takeWaitingReload())
+    }
 }

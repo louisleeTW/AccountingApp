@@ -260,11 +260,15 @@ internal class ReconciliationScreenActions(
     /** The guarded launches of the page; an error that no model caught shows the query failure and ends the loading. */
     private val guard = GuardedLaunch(scope) { screen.failed() }
 
+    /** True while the entry reads or the cancel write runs: a reload that is asked meanwhile waits for its end. */
+    private var running = false
+
     /**
      * Enters the page: [create] makes the model on the first call (it opens the database), then the page shows the loading state on the
      * month before the month of today and reads it. A later call (the page is entered again) goes back to that month.
      */
     suspend fun enter(create: suspend () -> ReconciliationPageModel) {
+        running = true
         try {
             val m = model ?: create().also { model = it }
             screen.showPage(m.open())
@@ -272,13 +276,16 @@ internal class ReconciliationScreenActions(
         } catch (e: Exception) {
             rethrowCancellation(e)
             guard.failed()
+        } finally {
+            running = false
         }
+        readWaitingReload()
     }
 
     /** A tap on a month icon: the page shows the new month and the loading state, then the rows of the month. */
     private fun switchMonth(call: ReconciliationPageModel.() -> ReconciliationPageState) {
         val m = model ?: return
-        guard.tap(m.acceptsTaps) {
+        guard.tap(m.acceptsTaps, after = ::readWaitingReload) {
             screen.showPage(m.call())
             if (m.needsLoad) screen.showPage(runner.run { m.load() })
         }
@@ -291,7 +298,7 @@ internal class ReconciliationScreenActions(
     /** A tap that reads first (the object is read again before the tap acts): runs only while the page takes taps and no such tap runs. */
     private fun go(call: ReconciliationPageModel.() -> Unit) {
         val m = model ?: return
-        guard.tap(m.acceptsTaps) {
+        guard.tap(m.acceptsTaps, after = ::readWaitingReload) {
             runner.run { m.call() }
             screen.showPage(m.state)
         }
@@ -315,22 +322,43 @@ internal class ReconciliationScreenActions(
     fun undo(key: String) = go { tapUndo(key) }
 
     /**
-     * The end of a catch-up that made records: the page reads its month again, off the main thread. The model refuses it while the page
-     * loads or a dialog is open (the app root asks again when the dialog closes); a tap that runs makes [go] refuse it too, and that tap
-     * reads the object again before it acts.
+     * The end of a catch-up that made records: the page reads its month again, off the main thread. A reload that comes while an action
+     * runs (the entry read, a tap, a month switch, the cancel write, an earlier reload) or while a dialog is open is never lost and never
+     * stops that action: the model remembers it, and it is read once when the action ends or the dialog closes. Many asks give one read.
      */
-    fun reloadAfterCatchUp() = go { reloadAfterCatchUp() }
+    fun reloadAfterCatchUp() {
+        val m = model ?: return
+        m.askReload()
+        readWaitingReload()
+    }
+
+    /** The end of an action: a reload that waits is read now, unless another action still runs or a dialog is open. */
+    private fun readWaitingReload() {
+        val m = model ?: return
+        if (running || guard.working || !m.takeWaitingReload()) return
+        guard.tap(accepts = true, after = ::readWaitingReload) {
+            runner.run { m.reloadAfterCatchUp() }
+            screen.showPage(m.state)
+        }
+    }
 
     fun cancelUndo() {
         val m = model ?: return
         screen.showPage(m.dismissCancel())
+        readWaitingReload()
     }
 
     fun confirmUndo() {
         val m = model ?: return
         if (!m.beginUndo()) return
         screen.showPage(m.state)
-        guard.launch { screen.showPage(runner.run { m.undo() }) }
+        running = true
+        guard.launch(
+            after = {
+                running = false
+                readWaitingReload()
+            },
+        ) { screen.showPage(runner.run { m.undo() }) }
     }
 
     fun handlers(onBack: () -> Unit): ReconciliationPageHandlers = ReconciliationPageHandlers(
