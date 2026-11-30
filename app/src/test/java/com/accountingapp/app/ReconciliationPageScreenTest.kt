@@ -496,24 +496,34 @@ class ReconciliationPageScreenTest {
     }
 
     @Test
-    fun aReloadAskedWhileTheTapOnEditRunsIsReadWhenTheTapEnds() {
+    fun aReloadAskedWhileTheTapOnEditRunsWaitsForTheInputDialogAndIsReadWhenTheDialogIsCancelled() {
         val held = HeldRunner()
         val h = harness(held)
 
         h.reloadWhile(held) { h.actions.edit(h.row("活存").key) }
+        val withTheDialog = h.state
+        h.actions.cancelInput()
 
+        assertNotNull(withTheDialog.inputDialog)
+        assertEquals("NT$ 11,700", withTheDialog.rows.first { it.name == "活存" }.bookAmountText)
+        assertNull(h.state.inputDialog)
         assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
         assertEquals(emptyList(), h.shown)
     }
 
     @Test
-    fun aReloadAskedWhileTheTapOnTheAdjustmentButtonRunsIsReadWhenTheTapEnds() {
+    fun aReloadAskedWhileTheTapOnTheAdjustmentButtonRunsWaitsForTheAdjustmentDialogAndIsReadWhenTheDialogIsCancelled() {
         world.saveActual(world.current, 11_600)
         val held = HeldRunner()
         val h = harness(held)
 
         h.reloadWhile(held) { h.actions.adjust(h.row("活存").key) }
+        val withTheDialog = h.state
+        h.actions.cancelAdjust()
 
+        assertNotNull(withTheDialog.adjustmentDialog)
+        assertEquals("NT$ 11,700", withTheDialog.rows.first { it.name == "活存" }.bookAmountText)
+        assertNull(h.state.adjustmentDialog)
         assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
         assertEquals("-NT$ 150", h.row("活存").differenceText)
     }
@@ -1056,19 +1066,20 @@ class ReconciliationPageScreenTest {
         assertEquals(scheme.onSurface, reconciliationValueColor(ReconciliationValueRole.Normal, scheme, extra))
     }
 
-    // ---- the taps of the row: edit and the adjustment button (the dialogs of both are drawn by subtask 33) ----
+    // ---- the taps of the row: edit and the adjustment button (the dialogs of both are asserted in ReconciliationDialogsScreenTest) ----
 
     @Test
-    fun theTapOnEditOfAnActiveObjectLeavesThePageUsableWhileNoDialogIsDrawn() {
+    fun theTapOnEditOfAnActiveObjectOpensTheInputDialogAndAMonthIconStartsNothingWhileItIsOpen() {
         val h = harness()
 
         h.actions.edit(h.row("活存").key)
         val afterEdit = h.state
         h.actions.previousMonth()
 
-        assertNull(afterEdit.inputDialog)
+        assertNotNull(afterEdit.inputDialog)
         assertFalse(afterEdit.loading)
-        assertEquals("2026/09", h.state.monthText)
+        assertEquals("2026/10", h.state.monthText)
+        assertNotNull(h.state.inputDialog)
     }
 
     @Test
@@ -1083,7 +1094,7 @@ class ReconciliationPageScreenTest {
     }
 
     @Test
-    fun theTapOnTheAdjustmentButtonOfAnObjectThatHasADifferenceLeavesThePageUsable() {
+    fun theTapOnTheAdjustmentButtonOfAnObjectThatHasADifferenceOpensTheAdjustmentDialogAndAMonthIconStartsNothingWhileItIsOpen() {
         world.saveActual(world.esun, 3_300)
         val h = harness()
 
@@ -1091,8 +1102,9 @@ class ReconciliationPageScreenTest {
         val afterAdjust = h.state
         h.actions.previousMonth()
 
-        assertNull(afterAdjust.adjustmentDialog)
-        assertEquals("2026/09", h.state.monthText)
+        assertNotNull(afterAdjust.adjustmentDialog)
+        assertEquals("2026/10", h.state.monthText)
+        assertNotNull(h.state.adjustmentDialog)
     }
 
     @Test

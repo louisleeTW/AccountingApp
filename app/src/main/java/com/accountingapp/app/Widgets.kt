@@ -28,6 +28,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -359,6 +361,8 @@ fun FormTextField(
     showMessage: Boolean = true,
     /** Called once each time the field loses the focus it had (the form then lets the required message of the field show). */
     onFocusLeft: (() -> Unit)? = null,
+    /** Gives the focus to the field when its owner asks for it (the input dialog of the reconciliation page opens with the focus, as its frames draw it). */
+    focusRequester: FocusRequester? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
@@ -381,7 +385,7 @@ fun FormTextField(
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         interactionSource = interactions,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         decorationBox = { inner ->
             FieldFrame(
                 label = label,

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
@@ -40,7 +42,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -48,6 +55,7 @@ import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.LoadingSite
+import com.accountingapp.app.theme.TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT
 import com.accountingapp.app.theme.TealFinanceExtraColors
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.TealFinancePillShape
@@ -59,21 +67,26 @@ import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.systemToday
+import com.accountingapp.presentation.DialogButtonLook
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.ReconciliationAction
+import com.accountingapp.presentation.ReconciliationAdjustmentDialog
 import com.accountingapp.presentation.ReconciliationCancelDialog
+import com.accountingapp.presentation.ReconciliationInputDialog
 import com.accountingapp.presentation.ReconciliationPageModel
 import com.accountingapp.presentation.ReconciliationPageState
 import com.accountingapp.presentation.ReconciliationPageTexts
 import com.accountingapp.presentation.ReconciliationRowItem
+import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.rethrowCancellation
 import kotlinx.coroutines.CoroutineScope
 
 /**
  * The texts of the reconciliation page that the frames draw and the page document names only as columns of the table: the title of the bar,
- * the labels of the five data rows of a card (資料表格, 窄版呈現: 摘要為比對日、帳面金額、實際金額、差額、對帳日期), and the text of the mask of
- * the cancel dialog (frame node 264:75). The other texts come from [ReconciliationPageTexts] of `:shared`.
+ * the labels of the five data rows of a card (資料表格, 窄版呈現: 摘要為比對日、帳面金額、實際金額、差額、對帳日期), the text of the mask of
+ * the cancel dialog and of the adjustment dialog (frame nodes 264:75, 264:46), and the text of the mask of the input dialog (frame node
+ * 262:160). The other texts come from [ReconciliationPageTexts] of `:shared`.
  */
 internal object ReconciliationScreenTexts {
     const val TITLE = "對帳"
@@ -83,6 +96,7 @@ internal object ReconciliationScreenTexts {
     const val DIFFERENCE_LABEL = "差額"
     const val RECONCILE_DATE_LABEL = "對帳日期"
     const val PROCESSING = "處理中"
+    const val SAVING = "儲存中"
 }
 
 /** The area under the month switcher: the loading card, the object cards, the empty card, or nothing (a first load that failed). */
@@ -199,6 +213,91 @@ internal fun reconciliationEntering(today: CalendarDate): ReconciliationPageStat
     )
 }
 
+/** True while one of the three dialogs is open: the page behind it is not read again (the catch-up hold of the app root) and takes no tap. */
+internal fun reconciliationDialogOpen(state: ReconciliationPageState): Boolean =
+    state.inputDialog != null || state.adjustmentDialog != null || state.cancelDialog != null
+
+/** The keyboard of the actual amount: whole numbers for an account in whole units and for a card, decimals for a decimal currency. */
+internal enum class ReconciliationAmountKeyboard { Integer, Decimal }
+
+/**
+ * What the input dialog draws for its state (frames 262:2 to 262:161): the title, the object line `名稱（yyyy/MM）`, the book amount with its label,
+ * the field (label by object kind, placeholder, the text as typed, the message under it, the keyboard), the buttons, and the text of the mask
+ * while the save runs ([maskText] is null otherwise). The values come from [ReconciliationInputDialog] of `:shared`; none is decided here.
+ */
+internal data class ReconciliationInputParts(
+    val title: String,
+    val objectLine: String,
+    val bookLabel: String,
+    val bookLine: String,
+    val fieldLabel: String,
+    val placeholder: String,
+    val value: String,
+    val error: String?,
+    val keyboard: ReconciliationAmountKeyboard,
+    val cancelLabel: String,
+    val saveLabel: String,
+    val saveLook: SaveButtonLook,
+    val buttonLook: DialogButtonLook,
+    val maskText: String?,
+)
+
+internal fun reconciliationInputParts(dialog: ReconciliationInputDialog): ReconciliationInputParts = ReconciliationInputParts(
+    title = dialog.title,
+    objectLine = dialog.objectLine,
+    bookLabel = ReconciliationScreenTexts.BOOK_AMOUNT_LABEL,
+    bookLine = dialog.bookLine,
+    fieldLabel = dialog.fieldLabel,
+    placeholder = dialog.placeholder,
+    value = dialog.amountText,
+    error = dialog.error,
+    keyboard = if (dialog.currency.isInteger) ReconciliationAmountKeyboard.Integer else ReconciliationAmountKeyboard.Decimal,
+    cancelLabel = dialog.cancelLabel,
+    saveLabel = dialog.saveLabel,
+    saveLook = dialog.saveLook,
+    buttonLook = dialog.buttonLook,
+    maskText = ReconciliationScreenTexts.SAVING.takeIf { dialog.saving },
+)
+
+/** What the adjustment dialog draws (frames 264:2 to 264:47): the title, the body of the account or the card, the buttons, and the mask text while the create runs. */
+internal data class ReconciliationAdjustmentParts(
+    val title: String,
+    val body: String,
+    val cancelLabel: String,
+    val confirmLabel: String,
+    val buttonLook: DialogButtonLook,
+    val maskText: String?,
+)
+
+internal fun reconciliationAdjustmentParts(dialog: ReconciliationAdjustmentDialog): ReconciliationAdjustmentParts = ReconciliationAdjustmentParts(
+    title = dialog.title,
+    body = dialog.body,
+    cancelLabel = dialog.cancelLabel,
+    confirmLabel = dialog.confirmLabel,
+    buttonLook = dialog.buttonLook,
+    maskText = ReconciliationScreenTexts.PROCESSING.takeIf { dialog.saving },
+)
+
+/**
+ * Draws the actual amount with a comma every three digits of its whole part, and a minus sign before the first digit (`-1234567.5` as
+ * `-1,234,567.5`; frames 262:664 to 262:956 draw `1,000,000,000`, `11,600.5`, `1,222.567`). The field accepts a negative amount (the range is
+ * -999,999,999 to 999,999,999), which [ThousandsSeparatorTransformation] alone draws without separators. A text that is not an amount is
+ * drawn as it is, so the message of the field still matches what the user sees. The field text stays as typed.
+ */
+internal object SignedThousandsSeparatorTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val typed = text.text
+        if (!typed.startsWith("-")) return ThousandsSeparatorTransformation.filter(text)
+        val inner = ThousandsSeparatorTransformation.filter(AnnotatedString(typed.drop(1)))
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = if (offset <= 0) 0 else 1 + inner.offsetMapping.originalToTransformed(offset - 1)
+
+            override fun transformedToOriginal(offset: Int): Int = if (offset <= 0) 0 else 1 + inner.offsetMapping.transformedToOriginal(offset - 1)
+        }
+        return TransformedText(AnnotatedString("-" + inner.text.text), mapping)
+    }
+}
+
 /**
  * What the reconciliation page draws: the state that the model hands out, an immutable value that [showPage] puts in a Compose state after
  * each call of the model, so each change draws the screen again. A message goes to [show] once.
@@ -237,10 +336,15 @@ internal class ReconciliationPageHandlers(
     val onUndo: (String) -> Unit,
     val onCancelDialog: () -> Unit,
     val onConfirmDialog: () -> Unit,
+    val onActualChange: (String) -> Unit,
+    val onCancelInput: () -> Unit,
+    val onSaveInput: () -> Unit,
+    val onCancelAdjust: () -> Unit,
+    val onConfirmAdjust: () -> Unit,
 ) {
     companion object {
         /** Handlers that do nothing, for a test that only draws a state. */
-        val None = ReconciliationPageHandlers({}, {}, {}, {}, {}, {}, {}, {})
+        val None = ReconciliationPageHandlers({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 }
 
@@ -304,20 +408,11 @@ internal class ReconciliationScreenActions(
         }
     }
 
-    /**
-     * The tap on `edit`. The input dialog is subtask 33: until it draws that dialog the page closes it again at once, so the page does not
-     * wait for a dialog that nothing shows. The checks of the scenarios (an archived object shows its error and reloads) are the model's.
-     */
-    fun edit(key: String) = go {
-        tapEdit(key)
-        if (state.inputDialog != null) dismissInput()
-    }
+    /** The tap on `edit`: the input dialog opens for an active object; an archived object shows its error and the page reloads (the model's scenarios). */
+    fun edit(key: String) = go { tapEdit(key) }
 
-    /** The tap on 建立調整紀錄; the adjustment dialog is subtask 33 (see [edit]). */
-    fun adjust(key: String) = go {
-        tapCreateAdjustment(key)
-        if (state.adjustmentDialog != null) dismissAdjustment()
-    }
+    /** The tap on 建立調整紀錄: the adjustment dialog opens with the difference of now, or the page shows the error of the scenario and reloads. */
+    fun adjust(key: String) = go { tapCreateAdjustment(key) }
 
     fun undo(key: String) = go { tapUndo(key) }
 
@@ -342,15 +437,32 @@ internal class ReconciliationScreenActions(
         }
     }
 
-    fun cancelUndo() {
+    /** Types in the field of the input dialog: the dialog shows the text again with its message and the state of 儲存. Nothing happens while the save runs. */
+    fun setActual(text: String) {
         val m = model ?: return
-        screen.showPage(m.dismissCancel())
+        screen.showPage(m.setActualText(text))
+    }
+
+    /** 取消 of a dialog: the dialog closes, and a reload that waited behind it is read now. */
+    private fun closeDialog(close: ReconciliationPageModel.() -> ReconciliationPageState) {
+        val m = model ?: return
+        screen.showPage(m.close())
         readWaitingReload()
     }
 
-    fun confirmUndo() {
+    fun cancelUndo() = closeDialog { dismissCancel() }
+
+    fun cancelInput() = closeDialog { dismissInput() }
+
+    fun cancelAdjust() = closeDialog { dismissAdjustment() }
+
+    /**
+     * The tap on 儲存, 確認 of the adjustment dialog, or 確認 of the cancel dialog: the model starts the write with its `begin` function (it
+     * refuses a repeated tap, an empty field, or a message), the screen shows the mask, and then the write runs off the main thread.
+     */
+    private fun write(begin: ReconciliationPageModel.() -> Boolean, run: ReconciliationPageModel.() -> ReconciliationPageState) {
         val m = model ?: return
-        if (!m.beginUndo()) return
+        if (!m.begin()) return
         screen.showPage(m.state)
         running = true
         guard.launch(
@@ -358,8 +470,14 @@ internal class ReconciliationScreenActions(
                 running = false
                 readWaitingReload()
             },
-        ) { screen.showPage(runner.run { m.undo() }) }
+        ) { screen.showPage(runner.run { m.run() }) }
     }
+
+    fun confirmUndo() = write({ beginUndo() }, { undo() })
+
+    fun saveInput() = write({ beginSave() }, { save() })
+
+    fun confirmAdjust() = write({ beginAdjust() }, { adjust() })
 
     fun handlers(onBack: () -> Unit): ReconciliationPageHandlers = ReconciliationPageHandlers(
         onBack = onBack,
@@ -370,12 +488,17 @@ internal class ReconciliationScreenActions(
         onUndo = ::undo,
         onCancelDialog = ::cancelUndo,
         onConfirmDialog = ::confirmUndo,
+        onActualChange = ::setActual,
+        onCancelInput = ::cancelInput,
+        onSaveInput = ::saveInput,
+        onCancelAdjust = ::cancelAdjust,
+        onConfirmAdjust = ::confirmAdjust,
     )
 }
 
 /**
- * The reconciliation page (frames `stage-4 對帳 ...`, `stage-4 取消對帳 ...`): the bar with the back arrow and the title, under it the month
- * switcher and the object cards, which scroll as one page; the cancel dialog above it. The page has no bottom bar. Every decision comes
+ * The reconciliation page (frames `stage-4 對帳 ...`, `stage-4 輸入實際金額 ...`, `stage-4 建立調整紀錄 ...`, `stage-4 取消對帳 ...`): the bar with the
+ * back arrow and the title, under it the month switcher and the object cards, which scroll as one page; the open dialog above it. The page has no bottom bar. Every decision comes
  * from [ReconciliationPageModel] of `:shared`; this code draws its state and sends the taps to it. The page opens on the last month at each
  * entry: the model is made for this entry and [ReconciliationPageModel.open] runs once. A new [reload] key reads the selected month again
  * (the end of a catch-up that made records).
@@ -416,12 +539,12 @@ fun ReconciliationScreen(
 
     val state = screen.page
     ReconciliationPageContent(state, actions.handlers(onBack))
-    ReportDialogOpen(state.cancelDialog != null, onDialogChange)
+    ReportDialogOpen(reconciliationDialogOpen(state), onDialogChange)
 }
 
 /**
- * What the page draws for [state], and nothing else: the bar, the month switcher, the area under it, and the cancel dialog when it is open.
- * The state is the only input, so a change of it draws again.
+ * What the page draws for [state], and nothing else: the bar, the month switcher, the area under it, and the dialog that is open (the model
+ * holds at most one). The state is the only input, so a change of it draws again.
  */
 @Composable
 internal fun ReconciliationPageContent(state: ReconciliationPageState, handlers: ReconciliationPageHandlers) {
@@ -443,6 +566,8 @@ internal fun ReconciliationPageContent(state: ReconciliationPageState, handlers:
             }
         }
     }
+    state.inputDialog?.let { InputDialogView(it, handlers) }
+    state.adjustmentDialog?.let { AdjustmentDialogView(it, handlers) }
     state.cancelDialog?.let { CancelDialogView(it, handlers) }
 }
 
@@ -669,6 +794,86 @@ private fun AdjustmentButton(label: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1, softWrap = false)
+    }
+}
+
+/** The space between the lines of the book amount block: the label and its value (frame node 262:5). */
+private val BOOK_LINE_GAP = 2.dp
+
+/** The line boxes of the label (12, line 18: frame node 262:6) and of the value (16, line 24: frame node 262:7) of the book amount. */
+private val BOOK_LABEL_LINE = 18.dp
+
+/** The book amount of the input dialog, read only (frame node 262:5): a small muted label over the value in the text colour. */
+@Composable
+private fun BookAmountBlock(label: String, value: String) {
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(BOOK_LINE_GAP)) {
+        Text(label, Modifier.lineBox(BOOK_LABEL_LINE), style = MaterialTheme.typography.bodySmall, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(value, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * The input dialog of the actual amount, size S (frames `stage-4 輸入實際金額 Dialog ...`): the title, the object and month in the muted colour,
+ * the book amount, and the field of the amount with the label of its object kind; 取消 and 儲存 under it. The field opens with the focus (the frames
+ * draw its accent border and label). While the save runs, a mask covers the whole dialog with the spinner and the text 儲存中. Everything drawn
+ * comes from [reconciliationInputParts]; a failed save keeps the dialog and its input, and the message goes to the snackbar of the app.
+ */
+@Composable
+private fun InputDialogView(dialog: ReconciliationInputDialog, handlers: ReconciliationPageHandlers) {
+    val parts = reconciliationInputParts(dialog)
+    val focus = remember { FocusRequester() }
+    DialogFrame(
+        title = parts.title,
+        saving = parts.maskText != null,
+        savingLabel = parts.maskText,
+        savingLayer = LayerKind.ReconciliationDialog,
+        onDismiss = handlers.onCancelInput,
+        actions = {
+            DialogCancelButton(parts.cancelLabel, parts.buttonLook, DialogKind.InputDialog, handlers.onCancelInput)
+            SaveButton(parts.saveLook, handlers.onSaveInput)
+        },
+    ) {
+        Text(parts.objectLine, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        BookAmountBlock(parts.bookLabel, parts.bookLine)
+        FormTextField(
+            value = parts.value,
+            onValueChange = handlers.onActualChange,
+            label = parts.fieldLabel,
+            placeholder = parts.placeholder,
+            error = parts.error,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (parts.keyboard == ReconciliationAmountKeyboard.Integer) KeyboardType.Number else KeyboardType.Decimal,
+            ),
+            valueTransformation = SignedThousandsSeparatorTransformation,
+            accentLabelWhenFocused = true,
+            layout = TEAL_FINANCE_BUDGET_DIALOG_FIELD_LAYOUT,
+            focusRequester = focus,
+        )
+        // The effect runs in the window of the dialog after the field is attached, so the focus request finds it.
+        LaunchedEffect(Unit) { focus.requestFocus() }
+    }
+}
+
+/**
+ * The adjustment dialog, size S (frames `stage-4 建立調整紀錄 Dialog ...`): the title and the body of the account or the card, 取消 and 確認 under
+ * it. While the create runs, a mask covers the whole dialog with the spinner and the text 處理中. A failed create keeps the dialog; the message
+ * goes to the snackbar of the app.
+ */
+@Composable
+private fun AdjustmentDialogView(dialog: ReconciliationAdjustmentDialog, handlers: ReconciliationPageHandlers) {
+    val parts = reconciliationAdjustmentParts(dialog)
+    DialogFrame(
+        title = parts.title,
+        saving = parts.maskText != null,
+        savingLabel = parts.maskText,
+        savingLayer = LayerKind.ReconciliationDialog,
+        onDismiss = handlers.onCancelAdjust,
+        actions = {
+            DialogCancelButton(parts.cancelLabel, parts.buttonLook, DialogKind.ArchiveAccount, handlers.onCancelAdjust)
+            DialogConfirmButton(parts.confirmLabel, parts.buttonLook, DialogKind.ArchiveAccount, handlers.onConfirmAdjust)
+        },
+    ) {
+        Text(parts.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
     }
 }
 
