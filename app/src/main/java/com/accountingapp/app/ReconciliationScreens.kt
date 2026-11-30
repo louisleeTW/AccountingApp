@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +50,7 @@ import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.TealFinanceExtraColors
 import com.accountingapp.app.theme.TealFinanceIcons
+import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceDialogBodyColor
@@ -657,7 +657,7 @@ private val ACTION_ICON_BUTTON = 40.dp
 /** The button 建立調整紀錄: an outlined pill 36 high with the accent label (frame node 260:68); its touch target is 48 high. */
 @Composable
 private fun AdjustmentButton(label: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(ADJUST_BUTTON_HEIGHT / 2)
+    val shape = TealFinancePillShape
     Box(
         Modifier
             .minimumInteractiveComponentSize()
