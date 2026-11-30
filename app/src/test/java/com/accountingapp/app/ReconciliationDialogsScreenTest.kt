@@ -234,9 +234,13 @@ class ReconciliationDialogsScreenTest {
     fun theKeyboardOfAnAccountInWholeUnitsAndOfACardIsTheWholeNumberKeyboard() {
         val jpy = world.accounts.create("日本旅遊現金", AccountType.CASH, 12_000, currency = Currency.JPY, initialRate = ExchangeRate.parse("0.21"))
 
-        assertEquals(ReconciliationAmountKeyboard.Integer, reconciliationInputParts(modelWithInput("活存").state.inputDialog!!).keyboard)
-        assertEquals(ReconciliationAmountKeyboard.Integer, reconciliationInputParts(modelWithInput("玉山卡").state.inputDialog!!).keyboard)
-        assertEquals(ReconciliationAmountKeyboard.Integer, reconciliationInputParts(modelWithInput(jpy.name).state.inputDialog!!).keyboard)
+        val ofTheAccount = reconciliationInputParts(modelWithInput("活存").state.inputDialog!!).keyboard
+        val ofTheCard = reconciliationInputParts(modelWithInput("玉山卡").state.inputDialog!!).keyboard
+        val ofTheJpyAccount = reconciliationInputParts(modelWithInput(jpy.name).state.inputDialog!!).keyboard
+
+        assertEquals(ReconciliationAmountKeyboard.Integer, ofTheAccount)
+        assertEquals(ReconciliationAmountKeyboard.Integer, ofTheCard)
+        assertEquals(ReconciliationAmountKeyboard.Integer, ofTheJpyAccount)
     }
 
     // ---- the input dialog: the validation frames 262:77, 262:93, 262:109, 262:125 ----
@@ -390,16 +394,25 @@ class ReconciliationDialogsScreenTest {
     // ---- which dialog is open ----
 
     @Test
-    fun theDialogIsOpenForEachOfTheThreeDialogsAndNotForThePageAlone() {
+    fun theDialogIsOpenForTheInputDialogAndTheAdjustmentDialogAndNotForThePageAlone() {
         world.saveActual(world.current, 11_600)
         world.saveActual(world.cathay, 1_300)
         val noDialog = world.model().also { it.open(); it.load() }.state
+        val input = modelWithInput("活存").state
+        val adjustment = modelWithAdjustment("活存").state
 
         assertFalse(reconciliationDialogOpen(noDialog))
-        assertTrue(reconciliationDialogOpen(modelWithInput("活存").state))
-        assertTrue(reconciliationDialogOpen(modelWithAdjustment("活存").state))
+        assertTrue(reconciliationDialogOpen(input))
+        assertTrue(reconciliationDialogOpen(adjustment))
+    }
+
+    @Test
+    fun theDialogIsOpenForTheCancelReconciliationDialog() {
+        world.saveActual(world.current, 11_600)
+        world.saveActual(world.cathay, 1_300)
         val cancel = world.model().also { it.open(); it.load() }
         cancel.tapUndo(cancel.state.rows.first { it.name == "國泰卡" }.key)
+
         assertTrue(reconciliationDialogOpen(cancel.state))
     }
 
@@ -1953,7 +1966,7 @@ class ReconciliationDialogsLayoutTest(phone: Phone) : ReconciliationLayoutScreen
 @Config(sdk = [35])
 class ReconciliationDialogsCatchUpTest : ReconciliationCatchUpScreenTest() {
     /** An account of 5,000 with an actual amount of 4,000 for the last month (not reconciled, a difference of -1,000), then the page of that month. */
-    private fun openThePage() {
+    private fun openThePageWithADifference() {
         runBlocking {
             app.db { s ->
                 accountId = s.accounts.create("活存", AccountType.CURRENT, 5_000).id
@@ -1965,7 +1978,7 @@ class ReconciliationDialogsCatchUpTest : ReconciliationCatchUpScreenTest() {
 
     @Test
     fun theInputDialogHoldsTheReadBackKeepsTheTypedTextAndThePageReadsWhenTheDialogCloses() {
-        openThePage()
+        openThePageWithADifference()
         tap("輸入實際金額")
         waitForText("月底實際餘額")
         compose.onNode(hasSetTextAction()).performTextReplacement("4500")
@@ -1990,7 +2003,7 @@ class ReconciliationDialogsCatchUpTest : ReconciliationCatchUpScreenTest() {
 
     @Test
     fun theAdjustmentDialogHoldsTheReadBackAndThePageReadsWhenTheDialogCloses() {
-        openThePage()
+        openThePageWithADifference()
         tap("建立調整紀錄")
         waitForText("確認")
 

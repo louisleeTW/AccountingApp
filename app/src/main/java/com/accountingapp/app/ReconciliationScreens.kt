@@ -461,7 +461,7 @@ internal class ReconciliationScreenActions(
      * The tap on 儲存, 確認 of the adjustment dialog, or 確認 of the cancel dialog: the model starts the write with its `begin` function (it
      * refuses a repeated tap, an empty field, or a message), the screen shows the mask, and then the write runs off the main thread.
      */
-    private fun write(begin: ReconciliationPageModel.() -> Boolean, run: ReconciliationPageModel.() -> ReconciliationPageState) {
+    private fun write(begin: ReconciliationPageModel.() -> Boolean, perform: ReconciliationPageModel.() -> ReconciliationPageState) {
         val m = model ?: return
         if (!m.begin()) return
         screen.showPage(m.state)
@@ -472,7 +472,7 @@ internal class ReconciliationScreenActions(
                 readWaitingReload()
             },
         ) {
-            runner.run { m.run() }
+            runner.run { m.perform() }
             screen.showPage(m.state) // the newest state of the model, never an older copy
         }
     }
