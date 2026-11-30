@@ -288,6 +288,23 @@ class TealFinanceThemeTest {
     }
 
     @Test
+    fun theSavingLayerOfTheCancelReconciliationDialogIsTheOpaqueSurfaceColourWithTheSpinnerK1() {
+        val style = savingLayerOf(LayerKind.ReconciliationDialog)
+
+        assertSame(TealFinanceReconciliationDialogSavingLayer, style)
+        assertEquals(1f, style.alpha)
+        assertEquals(SpinnerKind.K1, style.spinner)
+        assertEquals(false, style.black)
+        assertEquals(false, style.circle)
+        listOf(false, true).forEach { dark ->
+            val scheme = tealFinanceColorScheme(dark)
+            assertEquals(scheme.surface, tealFinanceDialogSavingScrim(scheme, style), "an opaque surface colour, dark=$dark")
+            assertEquals(1f, tealFinanceDialogSavingScrim(scheme, style).alpha)
+        }
+        assertEquals(Color(0xFFFFFFFF), tealFinanceDialogSavingScrim(tealFinanceColorScheme(dark = false), style))
+    }
+
+    @Test
     fun theSavingTextOfTheBudgetDialogIs14sp() {
         assertEquals(14.sp, tealFinanceDialogSavingLabelStyle(TealFinanceTypography).fontSize)
     }

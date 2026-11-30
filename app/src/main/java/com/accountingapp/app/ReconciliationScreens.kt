@@ -25,6 +25,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -313,6 +314,13 @@ internal class ReconciliationScreenActions(
 
     fun undo(key: String) = go { tapUndo(key) }
 
+    /**
+     * The end of a catch-up that made records: the page reads its month again, off the main thread. The model refuses it while the page
+     * loads or a dialog is open (the app root asks again when the dialog closes); a tap that runs makes [go] refuse it too, and that tap
+     * reads the object again before it acts.
+     */
+    fun reloadAfterCatchUp() = go { reloadAfterCatchUp() }
+
     fun cancelUndo() {
         val m = model ?: return
         screen.showPage(m.dismissCancel())
@@ -341,11 +349,13 @@ internal class ReconciliationScreenActions(
  * The reconciliation page (frames `stage-4 對帳 ...`, `stage-4 取消對帳 ...`): the bar with the back arrow and the title, under it the month
  * switcher and the object cards, which scroll as one page; the cancel dialog above it. The page has no bottom bar. Every decision comes
  * from [ReconciliationPageModel] of `:shared`; this code draws its state and sends the taps to it. The page opens on the last month at each
- * entry: the model is made for this entry and [ReconciliationPageModel.open] runs once.
+ * entry: the model is made for this entry and [ReconciliationPageModel.open] runs once. A new [reload] key reads the selected month again
+ * (the end of a catch-up that made records).
  */
 @Composable
 fun ReconciliationScreen(
     app: AppContainer,
+    reload: Int,
     onMessage: (String, Boolean) -> Unit,
     onDialogChange: (Boolean) -> Unit,
     onBack: () -> Unit,
@@ -365,6 +375,15 @@ fun ReconciliationScreen(
 
     LaunchedEffect(Unit) {
         actions.enter { app.db { ReconciliationPageModel(it.reconciliation, ::systemToday) } }
+    }
+
+    // A new reload key after the first composition is a catch-up that made records, or the end of a dialog that held it back: the
+    // selected month is read again. An open dialog keeps its state (the model refuses), and the page does not go back to the last month.
+    var seenReloadKey by remember { mutableIntStateOf(reload) }
+    LaunchedEffect(reload) {
+        if (reload == seenReloadKey) return@LaunchedEffect
+        seenReloadKey = reload
+        actions.reloadAfterCatchUp()
     }
 
     val state = screen.page

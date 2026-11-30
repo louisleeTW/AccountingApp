@@ -336,6 +336,19 @@ class ReconciliationPageModel(
         return state
     }
 
+    /**
+     * The end of a catch-up that made records: a record of a recurring rule can change the amounts of the selected month and set a
+     * reconciled month back to not reconciled, so the page reads that month again (call it off the main thread). The month stays, the
+     * rows stay on the screen while the read runs, and no message is posted; a failed read keeps the rows of the last read with the
+     * query failure. Refused (the state is returned as it is) while the page loads or a dialog is open: a dialog keeps its input, a
+     * running save, cancel, or create is not disturbed, and the app root asks again when the dialog closes.
+     */
+    fun reloadAfterCatchUp(): ReconciliationPageState {
+        if (!acceptsTaps) return state
+        reload(null, isError = false)
+        return state
+    }
+
     /** The tap on `arrow_back` or the system back key: the user returns to the home page, in every situation. */
     fun tapBack(): Boolean = true
 

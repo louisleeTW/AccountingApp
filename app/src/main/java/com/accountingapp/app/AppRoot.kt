@@ -310,7 +310,7 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             onBack = { page = Page.Main(Tab.Home); reload++ },
                         )
                         is Page.Reconciliation -> ReconciliationScreen(
-                            app, ::say, ::dialogChanged,
+                            app, reload, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },
                         )
                         is Page.PointsAccount -> PointsAccountScreen(

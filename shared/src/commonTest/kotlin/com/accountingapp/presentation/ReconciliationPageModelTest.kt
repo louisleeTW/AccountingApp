@@ -3007,4 +3007,312 @@ class ReconciliationPageModelTest {
         assertEquals("帳戶", ReconciliationPageTexts.ACCOUNT_KIND)
         assertEquals("信用卡", ReconciliationPageTexts.CARD_KIND)
     }
+
+    // ================= the end of a catch-up that made records: the page reads again =================
+
+    @Test
+    fun aReconciledObjectThatARecordChangedShowsAsNotReconciledWithTheNewAmountsAfterTheReload() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        val before = w.row("活存")
+        // The catch-up of a recurring rule saves a record in the reconciled month: the tracker sets the month back to not reconciled.
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val state = w.page.reloadAfterCatchUp()
+
+        val after = w.row("活存")
+        assertEquals("已對帳", before.statusText)
+        assertEquals(listOf(ReconciliationAction.UNDO), before.actions)
+        assertEquals("未對帳", after.statusText)
+        assertFalse(after.reconciled)
+        assertEquals("NT$ 11,750", after.bookAmountText)
+        assertEquals("NT$ 11,700", after.actualAmountText)
+        assertEquals("-NT$ 50", after.differenceText)
+        assertFalse(after.differenceWarning)
+        assertEquals("2026/11/05", after.reconcileDateText)
+        assertEquals(listOf(ReconciliationAction.EDIT, ReconciliationAction.CREATE_ADJUSTMENT), after.actions)
+        assertEquals(w.state, state)
+    }
+
+    @Test
+    fun theBookAmountAndTheDifferenceOfAnUnreconciledCardAreReadAgainAfterTheReload() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.cathay, w.october, 1_400)
+        w.enter()
+        assertEquals("NT$ 1,300", w.row("國泰卡").bookAmountText)
+        assertEquals("NT$ 100", w.row("國泰卡").differenceText)
+        w.world.cardExpense(ex.cathay, 40, day(2026, 10, 9))
+
+        w.page.reloadAfterCatchUp()
+
+        assertEquals("NT$ 1,340", w.row("國泰卡").bookAmountText)
+        assertEquals("NT$ 60", w.row("國泰卡").differenceText)
+        assertEquals("NT$ 1,400", w.row("國泰卡").actualAmountText)
+    }
+
+    @Test
+    fun theReloadReadsTheSelectedMonthAndKeepsItSelected() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.page.tapPreviousMonth()
+        w.page.load()
+        assertEquals(month(2026, 9), w.state.month)
+        val septemberBook = w.row("活存").bookAmountText
+        w.world.income(ex.bank, 25, day(2026, 9, 10))
+
+        w.page.reloadAfterCatchUp()
+
+        assertEquals(month(2026, 9), w.state.month)
+        assertEquals("2026/09", w.state.monthText)
+        assertEquals("NT$ 13,000", septemberBook)
+        assertEquals("NT$ 13,025", w.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun theReloadShowsNoLoadingStateLeavesNoReadWaitingAndPostsNoMessage() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val state = w.page.reloadAfterCatchUp()
+
+        assertFalse(state.loading)
+        assertFalse(w.page.needsLoad)
+        assertNull(state.message)
+        assertTrue(w.page.acceptsTaps)
+    }
+
+    @Test
+    fun theReloadClearsTheMessageOfAnEarlierActionAndTheNextMessageCountsOnFromIt() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.dialogWith("活存", "11,600")
+        w.page.beginSave()
+        w.page.save()
+        val saved = assertNotNull(w.state.message)
+
+        w.page.reloadAfterCatchUp()
+        val afterTheReload = w.state.message
+        w.entries.readFailure = IllegalStateException("read failed")
+        w.page.reloadAfterCatchUp()
+        val failure = assertNotNull(w.state.message)
+
+        assertNull(afterTheReload)
+        assertEquals(QUERY_FAILED_TEXT, failure.text)
+        assertTrue(failure.serial > saved.serial)
+        assertEquals(11_600L, w.world.rowOf(ex.bank, w.october).actualAmount)
+    }
+
+    @Test
+    fun aReloadStartsNothingWhileThePageLoadsAndTheReadThatWaitsStillReads() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        val entering = w.page.open()
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val refused = w.page.reloadAfterCatchUp()
+        val stillWaiting = w.page.needsLoad
+        val loaded = w.page.load()
+
+        assertEquals(entering, refused)
+        assertTrue(refused.loading)
+        assertTrue(stillWaiting)
+        assertFalse(loaded.loading)
+        assertEquals("NT$ 11,750", w.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadStartsNothingWhileAMonthSwitchLoads() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        val switching = w.page.tapPreviousMonth()
+
+        val refused = w.page.reloadAfterCatchUp()
+
+        assertTrue(switching.loading)
+        assertEquals(switching, refused)
+        assertTrue(w.page.needsLoad)
+    }
+
+    @Test
+    fun aReloadStartsNothingWhileTheInputDialogIsOpenAndTheDialogKeepsItsInput() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.dialogWith("活存", "11,600")
+        val open = w.state
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val refused = w.page.reloadAfterCatchUp()
+
+        assertEquals(open, refused)
+        assertEquals("11,600", assertNotNull(w.state.inputDialog).amountText)
+        assertEquals("NT$ 11,700", w.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadStartsNothingWhileTheAdjustmentDialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_600)
+        w.enter()
+        w.adjustmentDialogOf("活存")
+        val open = w.state
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val refused = w.page.reloadAfterCatchUp()
+
+        assertEquals(open, refused)
+        assertNotNull(w.state.adjustmentDialog)
+    }
+
+    @Test
+    fun aReloadStartsNothingWhileTheCancelDialogIsOpen() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        w.cancelDialogOf("活存")
+        val open = w.state
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+
+        val refused = w.page.reloadAfterCatchUp()
+
+        assertEquals(open, refused)
+        assertNotNull(w.state.cancelDialog)
+        assertEquals("已對帳", w.row("活存").statusText)
+    }
+
+    @Test
+    fun aReloadWhileTheInputSaveRunsDoesNotLoseTheSave() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.dialogWith("國泰卡", "1300")
+        assertTrue(w.page.beginSave())
+        val saving = w.state
+
+        val refused = w.page.reloadAfterCatchUp()
+        val saved = w.page.save()
+
+        assertEquals(saving, refused)
+        assertTrue(assertNotNull(refused.inputDialog).saving)
+        assertNull(saved.inputDialog)
+        assertEquals("對帳成功，此對象(國泰卡)已對帳。", assertNotNull(saved.message).text)
+        assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.cathay, w.october))
+        assertEquals("已對帳", w.row("國泰卡").statusText)
+    }
+
+    @Test
+    fun aReloadWhileTheAdjustmentCreateRunsDoesNotLoseTheCreate() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_600)
+        w.enter()
+        w.adjustmentDialogOf("活存")
+        assertTrue(w.page.beginAdjust())
+        val creating = w.state
+
+        val refused = w.page.reloadAfterCatchUp()
+        val created = w.page.adjust()
+
+        assertEquals(creating, refused)
+        assertNull(created.adjustmentDialog)
+        assertEquals("建立成功，此對象(活存)的調整紀錄已建立，並已對帳。", assertNotNull(created.message).text)
+        assertEquals(ReconciliationStatus.RECONCILED, w.world.status(ex.bank, w.october))
+    }
+
+    @Test
+    fun aReloadWhileTheCancelWriteRunsDoesNotLoseTheCancel() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.world.saveActual(ex.bank, w.october, 11_700)
+        w.enter()
+        w.cancelDialogOf("活存")
+        assertTrue(w.page.beginUndo())
+        val cancelling = w.state
+
+        val refused = w.page.reloadAfterCatchUp()
+        val cancelled = w.page.undo()
+
+        assertEquals(cancelling, refused)
+        assertTrue(assertNotNull(refused.cancelDialog).saving)
+        assertNull(cancelled.cancelDialog)
+        assertEquals("取消成功，此對象(活存)已改為未對帳。", assertNotNull(cancelled.message).text)
+        assertEquals(ReconciliationStatus.UNRECONCILED, w.world.status(ex.bank, w.october))
+    }
+
+    @Test
+    fun aFailedReadOfTheReloadKeepsTheRowsOfTheLastReadAndTheMonthAndShowsTheQueryFailure() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.page.tapPreviousMonth()
+        w.page.load()
+        val before = w.state
+        w.world.income(ex.bank, 50, day(2026, 9, 10))
+        w.entries.readFailure = IllegalStateException("read failed")
+
+        val after = w.page.reloadAfterCatchUp()
+
+        assertEquals(before.rows, after.rows)
+        assertEquals(month(2026, 9), after.month)
+        assertFalse(after.loading)
+        val message = assertNotNull(after.message)
+        assertEquals(QUERY_FAILED_TEXT, message.text)
+        assertTrue(message.isError)
+        assertTrue(w.page.acceptsTaps)
+    }
+
+    @Test
+    fun aReloadAfterAFailedReloadReadsTheRowsAgain() {
+        val w = ReconciliationPageWorld()
+        val ex = w.example()
+        w.enter()
+        w.world.income(ex.bank, 50, day(2026, 10, 9))
+        w.entries.readFailure = IllegalStateException("read failed")
+        w.page.reloadAfterCatchUp()
+        w.entries.repairReads()
+
+        val after = w.page.reloadAfterCatchUp()
+
+        assertEquals("NT$ 11,750", w.row("活存").bookAmountText)
+        assertNull(after.message)
+    }
+
+    @Test
+    fun aReloadAfterAFirstLoadThatFailedShowsTheRows() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.entries.readFailure = IllegalStateException("read failed")
+        val failed = w.enter()
+        w.entries.repairReads()
+
+        val after = w.page.reloadAfterCatchUp()
+
+        assertEquals(emptyList(), failed.rows)
+        assertEquals(listOf("活存", "國泰卡", "玉山卡"), after.rows.map { it.name })
+        assertEquals(month(2026, 10), after.month)
+        assertNull(after.message)
+    }
+
+    @Test
+    fun aCancelledReadOfTheReloadIsNotShownAsAFailure() {
+        val w = ReconciliationPageWorld()
+        w.example()
+        w.enter()
+        val before = w.state
+        w.entries.readFailure = CancellationException("left the page")
+
+        assertFailsWith<CancellationException> { w.page.reloadAfterCatchUp() }
+
+        assertEquals(before, w.state)
+    }
 }

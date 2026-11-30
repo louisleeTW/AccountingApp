@@ -6,13 +6,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -311,6 +316,129 @@ class ReconciliationPageScreenTest {
         val h = harness()
 
         assertEquals("2026/11", h.state.monthText)
+    }
+
+    // ---- the end of a catch-up that made records: the open page reads its month again ----
+
+    @Test
+    fun aCatchUpThatMadeARecordShowsAReconciledObjectAsNotReconciledWithTheEditIconAndTheAdjustmentButton() {
+        world.saveActual(world.current, 11_700)
+        val h = harness()
+        assertTrue(h.row("活存").reconciled)
+        assertEquals(ReconciliationAction.UNDO, reconciliationCardContent(h.row("活存")).icon)
+        // The record of a recurring rule that the catch-up saved in the reconciled month.
+        world.income(world.current, 50)
+
+        h.actions.reloadAfterCatchUp()
+
+        val card = reconciliationCardContent(h.row("活存"))
+        assertEquals("未對帳", card.statusText)
+        assertFalse(card.reconciled)
+        assertEquals(ReconciliationAction.EDIT, card.icon)
+        assertEquals("建立調整紀錄", card.adjustmentLabel)
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+        assertEquals(emptyList(), h.shown)
+    }
+
+    @Test
+    fun theReloadReadsThroughTheRunnerOffTheMainThreadAndKeepsTheMonthThatWasChosen() {
+        val gated = GatedRunner()
+        val h = harness(gated)
+        h.actions.previousMonth()
+        val callsBefore = gated.calls
+        world.income(world.current, 25, CalendarDate(2026, 9, 10))
+
+        h.actions.reloadAfterCatchUp()
+
+        assertEquals("2026/09", h.state.monthText)
+        assertEquals(callsBefore + 1, gated.calls)
+        assertEquals("NT$ 11,725", h.row("活存").bookAmountText)
+        assertFalse(h.state.loading)
+    }
+
+    @Test
+    fun theRowsStayOnTheScreenWhileTheReloadReads() {
+        val gated = GatedRunner()
+        val h = harness(gated)
+        world.income(world.current, 50)
+        gated.gate = CompletableDeferred()
+
+        val reloading = launchNow { h.actions.reloadAfterCatchUp() }
+        val whileReading = h.state
+        gated.gate!!.complete(Unit)
+        runBlocking { reloading.join() }
+
+        assertFalse(whileReading.loading)
+        assertEquals(ReconciliationArea.Rows, reconciliationPageParts(whileReading).area)
+        assertEquals("NT$ 11,700", whileReading.rows.first { it.name == "活存" }.bookAmountText)
+        assertEquals("NT$ 11,750", h.row("活存").bookAmountText)
+    }
+
+    @Test
+    fun aReloadWhileTheCancelDialogIsOpenChangesNothingAndReadsNothing() {
+        world.saveActual(world.current, 11_700)
+        val gated = GatedRunner()
+        val h = harness(gated)
+        h.actions.undo(h.row("活存").key)
+        val withDialog = h.state
+        world.income(world.current, 50)
+        val callsBefore = gated.calls
+
+        h.actions.reloadAfterCatchUp()
+
+        assertNotNull(withDialog.cancelDialog)
+        assertEquals(withDialog, h.state)
+        assertEquals(callsBefore, gated.calls)
+        assertEquals(emptyList(), h.shown)
+    }
+
+    @Test
+    fun aReloadWhileTheCancelWriteRunsDoesNotLoseTheCancel() {
+        world.saveActual(world.current, 11_700)
+        val gated = GatedRunner()
+        val h = harness(gated)
+        h.actions.undo(h.row("活存").key)
+        gated.gate = CompletableDeferred()
+        val cancelling = launchNow { h.actions.confirmUndo() }
+        val whileTheWriteRuns = h.state
+
+        h.actions.reloadAfterCatchUp()
+        gated.gate!!.complete(Unit)
+        runBlocking { cancelling.join() }
+
+        assertTrue(whileTheWriteRuns.cancelDialog!!.saving)
+        assertNull(h.state.cancelDialog)
+        assertEquals("未對帳", h.row("活存").statusText)
+        assertEquals(listOf("取消成功，此對象(活存)已改為未對帳。" to false), h.shown)
+        assertEquals(ReconciliationStatus.UNRECONCILED, world.reconciliation.rowOf(world.target(world.current), world.october).status)
+    }
+
+    @Test
+    fun aFailedReadOfTheReloadKeepsTheRowsAndHandsTheQueryFailureToTheSnackbarOnce() {
+        val h = harness()
+        val rows = h.state.rows
+        world.entries.failReads = true
+
+        h.actions.reloadAfterCatchUp()
+
+        assertEquals(rows, h.state.rows)
+        assertFalse(h.state.loading)
+        assertEquals(listOf(QUERY_FAILED_MESSAGE to true), h.shown)
+    }
+
+    @Test
+    fun aReloadBeforeThePageIsEnteredDoesNothing() {
+        val shown = mutableListOf<Pair<String, Boolean>>()
+        val screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
+        val actions = ReconciliationScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), object : BlockingRunner {
+            override suspend fun <T> run(block: () -> T): T = block()
+        })
+        val entering = screen.page
+
+        actions.reloadAfterCatchUp()
+
+        assertEquals(entering, screen.page)
+        assertEquals(emptyList(), shown)
     }
 
     // ---- the page in the app root ----
@@ -1212,6 +1340,88 @@ class ReconciliationPageContentTest {
         assertTrue("2026/10" in texts)
     }
 
+    // ---- the tooltips: 資料表格 名稱 (the whole name), 篩選 `chevron_left` (上個月) and `chevron_right` (下個月) ----
+
+    private fun longPress(node: androidx.compose.ui.test.SemanticsNodeInteraction) {
+        node.performTouchInput { longClick() }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aLongPressOnTheNameOfACardShowsTheWholeNameAsATooltipAndATapDoesNot() {
+        val name = "玉山銀行活存帳戶（薪轉專用戶含年度獎金）"
+        world.accounts.create(name, AccountType.CURRENT, 52_350)
+        show()
+        val nameNode = { compose.onAllNodes(hasText(name), useUnmergedTree = true)[0] }
+        assertEquals(1, texts.count { it == name }, "the card shows the name once. Texts: $texts")
+
+        nameNode().performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals(1, texts.count { it == name }, "a tap on the name shows no tooltip")
+
+        longPress(nameNode())
+
+        assertEquals(2, texts.count { it == name }, "the name of the card and the tooltip with the whole name. Texts: $texts")
+    }
+
+    @Test
+    fun aLongPressOnTheNameOfOneCardShowsTheTooltipOfThatCardOnly() {
+        show()
+        assertEquals(1, texts.count { it == "國泰卡" })
+
+        longPress(compose.onAllNodes(hasText("國泰卡"), useUnmergedTree = true)[0])
+
+        assertEquals(2, texts.count { it == "國泰卡" }, "the tooltip of the pressed card. Texts: $texts")
+        assertEquals(1, texts.count { it == "玉山卡" })
+        assertEquals(1, texts.count { it == "活存" })
+    }
+
+    @Test
+    fun aLongPressOnThePreviousMonthIconShowsTheTipAndDoesNotSwitchTheMonth() {
+        show()
+        assertFalse("上個月" in texts)
+
+        longPress(controls("上個月")[0])
+
+        assertTrue("上個月" in texts, "the tip of chevron_left. Texts: $texts")
+        assertTrue("2026/10" in texts, "the press and hold does not switch the month")
+        assertFalse("2026/09" in texts)
+    }
+
+    @Test
+    fun aLongPressOnTheNextMonthIconShowsTheTipAndDoesNotSwitchTheMonth() {
+        show()
+        assertFalse("下個月" in texts)
+
+        longPress(controls("下個月")[0])
+
+        assertTrue("下個月" in texts, "the tip of chevron_right. Texts: $texts")
+        assertTrue("2026/10" in texts, "the press and hold does not switch the month")
+    }
+
+    @Test
+    fun aTapOnAMonthIconShowsNoTip() {
+        show()
+
+        tap("上個月")
+        assertFalse("上個月" in texts, "Texts: $texts")
+        tap("下個月")
+        assertFalse("下個月" in texts, "Texts: $texts")
+    }
+
+    @Test
+    fun theDisabledNextMonthIconOfTheCurrentMonthHasNoTipToShow() {
+        show()
+        tap("下個月")
+        assertTrue("2026/11" in texts)
+        assertEquals(0, count("下個月"))
+
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled))[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        assertFalse("下個月" in texts, "a disabled icon shows no tip. Texts: $texts")
+    }
+
     // ---- frame 261:442 `stage-4 對帳 載入中` ----
 
     @Test
@@ -1424,6 +1634,72 @@ class ReconciliationPageContentTest {
         runner.gate!!.complete(Unit)
         compose.waitForIdle()
     }
+
+    /** The window of the dialog (the top window) drawn into a bitmap, with the nodes of that window found by their text. */
+    private inner class TopWindow {
+        private val topRoot = compose.onAllNodes(isRoot()).fetchSemanticsNodes().last().root
+        val bitmap: Bitmap
+
+        init {
+            val view = topRoot as android.view.View
+            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            compose.runOnUiThread { view.draw(Canvas(bitmap)) }
+        }
+
+        /** The bounds of the text [text] of the dialog window, in pixels of that window. */
+        fun boundsOf(text: String): androidx.compose.ui.geometry.Rect =
+            compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === topRoot }.boundsInRoot
+    }
+
+    /**
+     * The saving mask of the cancel dialog is the surface colour with no see-through (frame node 264:71; alpha 1.0). Every pixel of the
+     * dialog between its title and its buttons, except the spinner and its text, is the surface colour as it is: the title, the body, and the
+     * two buttons lie under the mask, and a mask with an alpha below 1.0 would let their glyphs show through (a dark glyph at alpha 0.92
+     * is 18 levels off the surface colour).
+     */
+    private fun assertTheMaskOfTheCancelDialogHidesWhatLiesUnderIt(dark: Boolean) {
+        val runner = GatedRunner()
+        showReconciled(dark, runner)
+        tap("取消對帳", index = 0)
+        runner.gate = CompletableDeferred()
+        tap("確認")
+        assertTrue("處理中" in texts, "the mask shows. Texts: $texts")
+        val scheme = tealFinanceColorScheme(dark)
+        val window = TopWindow()
+        val density = compose.density.density
+        val parts = listOf("取消對帳", cancelBody, "取消", "確認").map(window::boundsOf)
+        val left = parts.minOf { it.left }.toInt()
+        val top = parts.minOf { it.top }.toInt()
+        val right = parts.maxOf { it.right }.toInt()
+        val bottom = parts.maxOf { it.bottom }.toInt()
+        // The spinner stands over its text in the middle (frame node 264:75): the box of the spinner, 8 dp, and the text under it.
+        val label = window.boundsOf("處理中")
+        val box = SpinnerKind.K1.box.value * density
+        val margin = 4 * density
+        val halfWidth = maxOf(box, label.width) / 2 + margin
+        val spinnerAndText = androidx.compose.ui.geometry.Rect(
+            label.center.x - halfWidth, label.top - 8 * density - box - margin, label.center.x + halfWidth, label.bottom + margin,
+        )
+
+        var checked = 0
+        for (y in top..bottom) {
+            for (x in left..right) {
+                if (spinnerAndText.contains(androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()))) continue
+                assertEquals(scheme.surface.toArgb(), window.bitmap.getPixel(x, y), "the mask lets the dialog show through at ($x, $y), dark=$dark")
+                checked++
+            }
+        }
+        // The title, the body, and the buttons cover most of this part of the dialog: a check of a few pixels is no check.
+        assertTrue(checked > 20_000, "pixels checked: $checked")
+        runner.gate!!.complete(Unit)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun theMaskOfTheCancelDialogIsTheSurfaceColourWithNoSeeThroughInTheLightTheme() = assertTheMaskOfTheCancelDialogHidesWhatLiesUnderIt(dark = false)
+
+    @Test
+    fun theMaskOfTheCancelDialogIsTheSurfaceColourWithNoSeeThroughInTheDarkTheme() = assertTheMaskOfTheCancelDialogHidesWhatLiesUnderIt(dark = true)
 
     @Test
     fun theBackKeyWhileTheDialogIsOpenClosesItAndTheObjectStaysReconciled() {
@@ -1677,6 +1953,122 @@ class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val page = audit()
         assertTrue(page.controls.none { it.label == "取消對帳" }, "no undo icon is left")
         assertTrue(page.texts.none { it.text == "已對帳" })
+    }
+
+    /** The actual amount of [target] for the last month. */
+    private fun saveActual(s: AccountingServices, target: ReconciliationTarget, actual: Long) {
+        s.reconciliation.saveActual(target, lastMonth, actual, today)
+    }
+
+    /**
+     * Objects that draw every part of a card at the largest values that the app accepts: an account with the longest name whose
+     * difference is above 999,999,999 (the hint under 差額 and no button), a cash account and a foreign account with a difference (the
+     * button 建立調整紀錄 and the edit icon), a card with the longest name and a difference (button), and a reconciled account whose
+     * difference is not 0 (the tag 已對帳, the warning difference, the `undo` icon).
+     */
+    private fun seedCardsWithActions(s: AccountingServices) {
+        val tooLarge = s.accounts.create(Longest.ACCOUNT_A, AccountType.CURRENT, Longest.MAX_TWD).id
+        saveActual(s, ReconciliationTarget.OfAccount(tooLarge), -Longest.MAX_TWD)
+        val cash = s.accounts.create(Longest.ACCOUNT_B, AccountType.CASH, Longest.MAX_TWD).id
+        saveActual(s, ReconciliationTarget.OfAccount(cash), 0)
+        val usd = s.accounts.create(
+            Longest.ACCOUNT_USD, AccountType.CURRENT, Longest.LARGE_USD_CENTS, currency = Currency.USD, initialRate = ExchangeRate.parse("32.123456"),
+        ).id
+        saveActual(s, ReconciliationTarget.OfAccount(usd), 0)
+        val warning = s.accounts.create(Longest.ACCOUNT_DEPOSIT, AccountType.CURRENT, Longest.MAX_TWD).id
+        saveActual(s, ReconciliationTarget.OfAccount(warning), Longest.MAX_TWD)
+        // The initial balance changes after the reconcile: the month stays reconciled and its difference is not 0.
+        s.accounts.update(warning, Longest.ACCOUNT_DEPOSIT, 0)
+        val card = s.cards.create(CardDraft(Longest.EXPENSE, warning, closingDay = 15, initialUnpaid = Longest.MAX_TWD)).id
+        saveActual(s, ReconciliationTarget.OfCard(card), 0)
+    }
+
+    /**
+     * The names end with an ellipsis. The hint is a sentence: at the font of the design it stays on one line, and it may take a second
+     * line when the system font is larger.
+     */
+    private val allowedWithActions
+        get() = Allowed(
+            ellipsis = Longest.ACCOUNT_NAMES + Longest.EXPENSE,
+            wraps = if (designFont) emptySet() else setOf(ReconciliationPageTexts.DIFFERENCE_TOO_LARGE_HINT),
+        )
+
+    private companion object {
+        const val MAX_STEPS = 30
+        const val SCROLL_BACK_SHARE = 0.6f
+    }
+
+    @Test
+    fun withTheButtonTheHintTheUndoIconAndTheLargestAmountsNoTextWrapsOrIsCutAndNoPartsOverlap() {
+        seed { seedCardsWithActions(it) }
+        openPage()
+
+        check("actions", allowedWithActions, tight)
+    }
+
+    /** Every text and every control label of the page from the top to the end of its scroll (a list draws only the cards that show); then back to the top. */
+    private fun everythingOnThePage(): Pair<Set<String>, Set<String>> {
+        val texts = mutableSetOf<String>()
+        val controls = mutableSetOf<String>()
+        var steps = 0
+        do {
+            val page = audit()
+            texts += page.texts.map { it.text }
+            controls += page.controls.map { it.label }
+        } while (steps++ < MAX_STEPS && scrollDown())
+        steps = 0
+        while (steps++ < MAX_STEPS && scrollUp()) Unit
+        return texts to controls
+    }
+
+    private fun scrollUp(): Boolean {
+        val list = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().lastOrNull() ?: return false
+        val range = list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) ?: return false
+        if (range.value() <= 0f) return false
+        list.config.getOrNull(SemanticsActions.ScrollBy)?.action?.invoke(0f, -list.size.height * SCROLL_BACK_SHARE) ?: return false
+        compose.waitForIdle()
+        return true
+    }
+
+    @Test
+    fun theCardsOfTheLargestValuesDrawTheButtonTheHintTheUndoIconTheWarningDifferenceAndTheTags() {
+        seed { seedCardsWithActions(it) }
+        openPage()
+
+        val (texts, controls) = everythingOnThePage()
+
+        assertTrue("建立調整紀錄" in controls, "the button of a card with a difference. Controls: $controls")
+        assertTrue(ReconciliationPageTexts.DIFFERENCE_TOO_LARGE_HINT in texts, "the hint under 差額. Texts: $texts")
+        assertTrue("取消對帳" in controls, "the undo icon of the reconciled object. Controls: $controls")
+        assertTrue("輸入實際金額" in controls, "the edit icon. Controls: $controls")
+        assertTrue("已對帳" in texts && "未對帳" in texts, "both tags. Texts: $texts")
+        assertTrue("USD 9,999,999.99" in texts, "the foreign amount. Texts: $texts")
+        assertTrue("-NT$ 1,999,999,998" in texts, "the difference above 999,999,999. Texts: $texts")
+        assertTrue("-USD 9,999,999.99" in texts, "the foreign difference. Texts: $texts")
+        assertTrue("NT$ 999,999,999" in texts, "the warning difference of the reconciled object. Texts: $texts")
+    }
+
+    @Test
+    fun withTheButtonAtTheLengthsOfTheDesignNoTextWrapsOrIsCutAndTheButtonKeepsItsTouchArea() {
+        seed { s ->
+            // 現金 holds NT$ 3,200: the actual amount 3,000 leaves a difference of -200, so the card draws the button.
+            val cash = s.accounts.create("現金", AccountType.CASH, 3_200).id
+            saveActual(s, ReconciliationTarget.OfAccount(cash), 3_000)
+        }
+        openPage()
+        val (texts, controls) = everythingOnThePage()
+        assertTrue("建立調整紀錄" in controls, "the button of the card. Controls: $controls")
+        assertTrue("-NT$ 200" in texts, "the difference of the card. Texts: $texts")
+
+        check("with a difference", tight = tight)
+    }
+
+    @Test
+    fun theDarkThemeShowsTheCardsWithTheButtonTheHintAndTheUndoIconWithoutADefect() {
+        seed { seedCardsWithActions(it) }
+        openPage(dark = true)
+
+        check("actions dark", allowedWithActions, tight)
     }
 
     @Test
