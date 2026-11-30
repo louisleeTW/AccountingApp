@@ -18,12 +18,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import android.view.KeyEvent
-import androidx.compose.ui.test.isRoot
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.app.theme.LoadingSite
 import com.accountingapp.app.theme.SpinnerKind
@@ -68,7 +64,6 @@ import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionDraft
-import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.PageKind
@@ -79,7 +74,6 @@ import com.accountingapp.presentation.snackbarPlacement
 import com.accountingapp.presentation.takesKeyboardInset
 import com.accountingapp.presentation.ReconciliationAction
 import com.accountingapp.presentation.ReconciliationPageModel
-import com.accountingapp.presentation.ReconciliationPageState
 import com.accountingapp.presentation.ReconciliationPageTexts
 import com.accountingapp.presentation.ReconciliationRowItem
 import com.accountingapp.presentation.UserMessage
@@ -88,12 +82,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -202,34 +194,6 @@ class ReconciliationPageScreenTest {
         override suspend fun <T> run(block: () -> T): T = block()
     }
 
-    /** Holds each call before its block runs while [gate] is not complete: the test reads the wait state meanwhile. */
-    private class GatedRunner : InlineRunner() {
-        var gate: CompletableDeferred<Unit>? = null
-        var calls = 0
-
-        override suspend fun <T> run(block: () -> T): T {
-            calls++
-            gate?.await()
-            return block()
-        }
-    }
-
-    /**
-     * Runs each block at once and then holds its result while [hold] is not complete: the read of the action is done, and a record that
-     * the test saves meanwhile lands after it, so only a later read can show it.
-     */
-    private class HeldRunner : InlineRunner() {
-        var hold: CompletableDeferred<Unit>? = null
-        var calls = 0
-
-        override suspend fun <T> run(block: () -> T): T {
-            calls++
-            val result = block()
-            hold?.await()
-            return result
-        }
-    }
-
     /** A runner that fails before the block runs while [fail] is set, as a database that does not open does. */
     private class SwitchableRunner : InlineRunner() {
         var fail = false
@@ -240,25 +204,8 @@ class ReconciliationPageScreenTest {
         }
     }
 
-    private fun launchNow(block: suspend () -> Unit): Job = CoroutineScope(Job() + Dispatchers.Unconfined).launch { block() }
-
-    private class Harness(
-        val actions: ReconciliationScreenActions,
-        val screen: ReconciliationScreenState,
-        val shown: MutableList<Pair<String, Boolean>>,
-    ) {
-        val state get() = screen.page
-    }
-
-    private fun harness(runner: BlockingRunner = InlineRunner(), model: () -> ReconciliationPageModel = { world.model() }): Harness {
-        val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
-        val actions = ReconciliationScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
-        runBlocking { actions.enter { model() } }
-        return Harness(actions, screen, shown)
-    }
-
-    private fun Harness.row(name: String): ReconciliationRowItem = state.rows.first { it.name == name }
+    private fun harness(runner: BlockingRunner = InlineRunner(), model: () -> ReconciliationPageModel = { world.model() }): ReconciliationHarness =
+        reconciliationHarness(world, runner, model)
 
     // ---- the first open: the page opens on the last month and goes back to it ----
 
@@ -465,7 +412,7 @@ class ReconciliationPageScreenTest {
     // subtask 33; its pair is asserted in `ReconciliationPageModelTest` of `:shared`.
 
     /** Starts [act] with the read of the action held, saves the record of a catch-up of 50 on 活存 in October, asks a reload, and ends the hold. */
-    private fun Harness.reloadWhile(held: HeldRunner, act: () -> Unit) {
+    private fun ReconciliationHarness.reloadWhile(held: HeldRunner, act: () -> Unit) {
         held.hold = CompletableDeferred()
         act()
         world.income(world.current, 50)
@@ -1128,7 +1075,7 @@ class ReconciliationPageScreenTest {
 
     // ---- the cancel dialog ----
 
-    private fun reconciledHarness(): Harness {
+    private fun reconciledHarness(): ReconciliationHarness {
         world.saveActual(world.current, 11_700)
         return harness()
     }
@@ -1309,16 +1256,6 @@ class ReconciliationPageContentTest {
     private lateinit var screen: ReconciliationScreenState
     private lateinit var actions: ReconciliationScreenActions
 
-    /** Holds a call before its block runs while [gate] is not complete (the mask of the cancel dialog shows meanwhile). */
-    private class GatedRunner : BlockingRunner {
-        var gate: CompletableDeferred<Unit>? = null
-
-        override suspend fun <T> run(block: () -> T): T {
-            gate?.await()
-            return block()
-        }
-    }
-
     private val inline = object : BlockingRunner {
         override suspend fun <T> run(block: () -> T): T = block()
     }
@@ -1342,27 +1279,12 @@ class ReconciliationPageContentTest {
         compose.waitForIdle()
     }
 
-    private fun textColor(text: String, index: Int = 0): Color {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onAllNodes(hasText(text), useUnmergedTree = true)[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        return layouts.first().layoutInput.style.color
-    }
+    private fun textStyleOf(text: String, index: Int = 0): TextStyle =
+        textStyleOfNode(compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes()[index])
 
-    private fun textStyleOf(text: String): TextStyle {
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        return layouts.first().layoutInput.style
-    }
+    private fun textColor(text: String, index: Int = 0): Color = textStyleOf(text, index).color
 
-    /** The back key in the window that is on top: the dialog, when one is open. */
-    private fun pressBackInTheTopWindow() {
-        // The root of a semantics tree is the view of its window (`AndroidComposeView`).
-        val top = (compose.onAllNodes(isRoot()).fetchSemanticsNodes().last().root as android.view.View).rootView
-        compose.runOnUiThread {
-            top.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            top.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-        }
-    }
+    private fun pressBackInTheTopWindow() = compose.pressBackInTheTopWindow()
 
     private fun dataRows(vararg rows: Pair<String, String>): Array<String> = rows.flatMap { listOf(it.first, it.second) }.toTypedArray()
 
@@ -1855,22 +1777,6 @@ class ReconciliationPageContentTest {
         compose.waitForIdle()
     }
 
-    /** The window of the dialog (the top window) drawn into a bitmap, with the nodes of that window found by their text. */
-    private inner class TopWindow {
-        private val topRoot = compose.onAllNodes(isRoot()).fetchSemanticsNodes().last().root
-        val bitmap: Bitmap
-
-        init {
-            val view = topRoot as android.view.View
-            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            compose.runOnUiThread { view.draw(Canvas(bitmap)) }
-        }
-
-        /** The bounds of the text [text] of the dialog window, in pixels of that window. */
-        fun boundsOf(text: String): androidx.compose.ui.geometry.Rect =
-            compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === topRoot }.boundsInRoot
-    }
-
     /**
      * The saving mask of the cancel dialog is the surface colour with no see-through (frame node 264:71; alpha 1.0). Every pixel of the
      * dialog between its title and its buttons, except the spinner and its text, is the surface colour as it is: the title, the body, and the
@@ -1885,32 +1791,7 @@ class ReconciliationPageContentTest {
         tap("確認")
         assertTrue("處理中" in texts, "the mask shows. Texts: $texts")
         val scheme = tealFinanceColorScheme(dark)
-        val window = TopWindow()
-        val density = compose.density.density
-        val parts = listOf("取消對帳", cancelBody, "取消", "確認").map(window::boundsOf)
-        val left = parts.minOf { it.left }.toInt()
-        val top = parts.minOf { it.top }.toInt()
-        val right = parts.maxOf { it.right }.toInt()
-        val bottom = parts.maxOf { it.bottom }.toInt()
-        // The spinner stands over its text in the middle (frame node 264:75): the box of the spinner, 8 dp, and the text under it.
-        val label = window.boundsOf("處理中")
-        val box = SpinnerKind.K1.box.value * density
-        val margin = 4 * density
-        val halfWidth = maxOf(box, label.width) / 2 + margin
-        val spinnerAndText = androidx.compose.ui.geometry.Rect(
-            label.center.x - halfWidth, label.top - 8 * density - box - margin, label.center.x + halfWidth, label.bottom + margin,
-        )
-
-        var checked = 0
-        for (y in top..bottom) {
-            for (x in left..right) {
-                if (spinnerAndText.contains(androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()))) continue
-                assertEquals(scheme.surface.toArgb(), window.bitmap.getPixel(x, y), "the mask lets the dialog show through at ($x, $y), dark=$dark")
-                checked++
-            }
-        }
-        // The title, the body, and the buttons cover most of this part of the dialog: a check of a few pixels is no check.
-        assertTrue(checked > 20_000, "pixels checked: $checked")
+        compose.assertTheMaskHidesWhatLiesUnderIt(scheme.surface, dark, "處理中", listOf("取消對帳", cancelBody, "取消", "確認"))
         runner.gate!!.complete(Unit)
         compose.waitForIdle()
     }
@@ -2005,19 +1886,9 @@ class ReconciliationPageContentTest {
  * button 對帳): the button of the home page opens the page on the last month, `arrow_back` and the system back key return to the home page,
  * the page opens on the last month again after a return, and no text wraps or is cut and no parts overlap on any phone.
  */
-class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
-    private val lastMonth: YearMonth get() = today.yearMonth.previous()
-    private val lastMonthText: String get() = ReconciliationPageTexts.monthText(lastMonth)
-
+class ReconciliationPageLayoutTest(phone: Phone) : ReconciliationLayoutScreenTest(phone) {
     /** The fixed labels of the page: with the largest font they still take one line, whole, inside the window. */
     private val tight get() = setOf("對帳", lastMonthText, "上個月", "下個月", "輸入實際金額", "取消對帳", "建立調整紀錄", "取消", "確認")
-
-    private fun openPage(dark: Boolean = false) {
-        open(dark)
-        tap("對帳")
-        waitFor(lastMonthText)
-        settle()
-    }
 
     /** Reconciles [accountId] for the last month with an actual amount equal to its initial balance. */
     private fun reconcileAccount(s: AccountingServices, accountId: String, balance: Long) {
@@ -2173,11 +2044,6 @@ class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val page = audit()
         assertTrue(page.controls.none { it.label == "取消對帳" }, "no undo icon is left")
         assertTrue(page.texts.none { it.text == "已對帳" })
-    }
-
-    /** The actual amount of [target] for the last month. */
-    private fun saveActual(s: AccountingServices, target: ReconciliationTarget, actual: Long) {
-        s.reconciliation.saveActual(target, lastMonth, actual, today)
     }
 
     /**

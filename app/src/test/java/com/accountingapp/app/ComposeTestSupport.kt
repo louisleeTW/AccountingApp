@@ -88,13 +88,17 @@ internal class ItemsReadFailingRepository(private val inner: TransactionReposito
 /** The y offset that puts the value of a field after its label: the box of a value starts at the top of the field. */
 private const val EDITABLE_OFFSET = 15f
 
-/** What the screen shows from top to bottom: a text of a field, its value, its unit, its message. */
-internal fun ComposeTestRule.shownTexts(): List<String> =
+/**
+ * What the screen shows from top to bottom: a text of a field, its value, its unit, its message. With a [root], only the texts of that window
+ * (the dialog on top). The text of a field sorts [editableOffset] below the top of its box, after its label.
+ */
+internal fun ComposeTestRule.shownTexts(root: Any? = null, editableOffset: Float = EDITABLE_OFFSET): List<String> =
     onAllNodes(
         SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
         useUnmergedTree = true,
     ).fetchSemanticsNodes()
-        .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) EDITABLE_OFFSET else 0f }, { it.boundsInRoot.left }))
+        .filter { root == null || it.root === root }
+        .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) editableOffset else 0f }, { it.boundsInRoot.left }))
         .flatMap { node ->
             node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
                 ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }

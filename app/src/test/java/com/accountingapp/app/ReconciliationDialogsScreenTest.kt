@@ -1,13 +1,8 @@
 package com.accountingapp.app
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -22,13 +17,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import android.view.KeyEvent
 import com.accountingapp.app.theme.AccountingAppTheme
-import com.accountingapp.app.theme.SpinnerKind
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.data.AccountingServices
@@ -38,8 +30,6 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.card.Card
 import com.accountingapp.domain.card.CardDraft
-import com.accountingapp.domain.transaction.TransactionDraft
-import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
@@ -53,7 +43,6 @@ import com.accountingapp.presentation.ReconciliationAction
 import com.accountingapp.presentation.ReconciliationAdjustmentDialog
 import com.accountingapp.presentation.ReconciliationInputDialog
 import com.accountingapp.presentation.ReconciliationPageModel
-import com.accountingapp.presentation.ReconciliationPageTexts
 import com.accountingapp.presentation.ReconciliationRowItem
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.DialogButtonLook
@@ -62,7 +51,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -75,34 +63,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
-/** A runner that holds each call before its block runs while [gate] is not complete, and counts the calls. */
-private class DialogRunner : BlockingRunner {
-    var gate: CompletableDeferred<Unit>? = null
-    var calls = 0
-
-    override suspend fun <T> run(block: () -> T): T {
-        calls++
-        gate?.await()
-        return block()
-    }
-}
-
-/**
- * Runs each block at once and then holds its result while [hold] is not complete: the write of the action is done, and a reload that is asked
- * meanwhile finds the action still running.
- */
-private class HeldRunner : BlockingRunner {
-    var hold: CompletableDeferred<Unit>? = null
-    var calls = 0
-
-    override suspend fun <T> run(block: () -> T): T {
-        calls++
-        val result = block()
-        hold?.await()
-        return result
-    }
-}
 
 /**
  * The unit of writes of the storage of the app (a database transaction): when the block throws, the records, the payments, and the statuses
@@ -166,35 +126,18 @@ private fun ReconciliationScreenWorld.adjustmentRecords(): Int {
 class ReconciliationDialogsScreenTest {
     private val world = ReconciliationScreenWorld()
 
-    private class Harness(
-        val actions: ReconciliationScreenActions,
-        val screen: ReconciliationScreenState,
-        val shown: MutableList<Pair<String, Boolean>>,
-    ) {
-        val state get() = screen.page
-    }
+    private fun harness(runner: BlockingRunner = GatedRunner()): ReconciliationHarness =
+        reconciliationHarness(world, runner) { world.rolledBackModel() }
 
-    private fun harness(runner: BlockingRunner = DialogRunner()): Harness {
-        val shown = mutableListOf<Pair<String, Boolean>>()
-        val screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
-        val actions = ReconciliationScreenActions(screen, CoroutineScope(Job() + Dispatchers.Unconfined), runner)
-        runBlocking { actions.enter { world.rolledBackModel() } }
-        return Harness(actions, screen, shown)
-    }
-
-    private fun Harness.row(name: String): ReconciliationRowItem = state.rows.first { it.name == name }
-
-    private fun Harness.openInput(name: String): ReconciliationInputDialog {
+    private fun ReconciliationHarness.openInput(name: String): ReconciliationInputDialog {
         actions.edit(row(name).key)
         return assertNotNull(state.inputDialog)
     }
 
-    private fun Harness.openAdjustment(name: String): ReconciliationAdjustmentDialog {
+    private fun ReconciliationHarness.openAdjustment(name: String): ReconciliationAdjustmentDialog {
         actions.adjust(row(name).key)
         return assertNotNull(state.adjustmentDialog)
     }
-
-    private fun launchNow(block: suspend () -> Unit): Job = CoroutineScope(Job() + Dispatchers.Unconfined).launch { block() }
 
     /** The model of the world with the input dialog of [name] open, so a test can read the state before and during a save. */
     private fun modelWithInput(name: String): ReconciliationPageModel {
@@ -704,7 +647,7 @@ class ReconciliationDialogsScreenTest {
 
     @Test
     fun aSaveWithAnEmptyFieldOrAMessageStartsNothingAndReadsNothing() {
-        val runner = DialogRunner()
+        val runner = GatedRunner()
         val h = harness(runner)
         h.openInput("活存")
         val callsBefore = runner.calls
@@ -721,7 +664,7 @@ class ReconciliationDialogsScreenTest {
 
     @Test
     fun theMaskShowsWhileTheSaveRunsAndATapOnAnyControlStartsNothing() {
-        val runner = DialogRunner()
+        val runner = GatedRunner()
         val h = harness(runner)
         h.openInput("活存")
         h.actions.setActual("11600")
@@ -890,7 +833,7 @@ class ReconciliationDialogsScreenTest {
 
     @Test
     fun theMaskShowsWhileTheCreateRunsAndAFurtherConfirmOrCancelStartsNothingSoOnlyOneRecordIsCreated() {
-        val runner = DialogRunner()
+        val runner = GatedRunner()
         world.saveActual(world.current, 11_600)
         val h = harness(runner)
         h.openAdjustment("活存")
@@ -1044,7 +987,7 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
     private lateinit var actions: ReconciliationScreenActions
     private val scheme get() = tealFinanceColorScheme(dark)
 
-    private val runner = DialogRunner()
+    private val runner = GatedRunner()
 
     private fun show() {
         screen = ReconciliationScreenState(reconciliationEntering(world.today)) { text, isError -> shown += text to isError }
@@ -1074,25 +1017,10 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
         tap("建立調整紀錄", index)
     }
 
-    /** The root of the window on top: the dialog, when one is open. */
-    private fun topRoot(): Any = compose.onAllNodes(isRoot()).fetchSemanticsNodes().last().root!!
+    private fun topRoot(): Any = compose.topRoot()
 
     /** What the dialog window shows from top to bottom: its texts and the text of its field, in the order of the window. */
-    private fun dialogTexts(): List<String> {
-        val top = topRoot()
-        return compose.onAllNodes(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) or SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText),
-            useUnmergedTree = true,
-        ).fetchSemanticsNodes()
-            .filter { it.root === top }
-            // The box of the text of a field starts at the top of the field, above its label: its text comes after the label.
-            .sortedWith(compareBy({ it.boundsInRoot.top + if (SemanticsProperties.EditableText in it.config) EDITABLE_OFFSET else 0f }, { it.boundsInRoot.left }))
-            .flatMap { node ->
-                node.config.getOrNull(SemanticsProperties.EditableText)?.let { listOf(it.text) }
-                    ?: node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-            }
-            .filter { it.isNotEmpty() }
-    }
+    private fun dialogTexts(): List<String> = compose.shownTexts(topRoot(), DIALOG_EDITABLE_OFFSET).filter { it.isNotEmpty() }
 
     private fun assertDialogShows(vararg expected: String) {
         val texts = dialogTexts()
@@ -1120,29 +1048,14 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
 
     private fun saveButton() = compose.onAllNodes(hasText("儲存") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).onFirst()
 
-    private fun textColor(text: String): Color {
-        val top = topRoot()
-        val node = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === top }
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(layouts)
-        return layouts.first().layoutInput.style.color
-    }
-
     private fun textStyleOf(text: String): TextStyle {
         val top = topRoot()
-        val node = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === top }
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!(layouts)
-        return layouts.first().layoutInput.style
+        return textStyleOfNode(compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === top })
     }
 
-    private fun pressBackInTheTopWindow() {
-        val top = (topRoot() as android.view.View).rootView
-        compose.runOnUiThread {
-            top.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
-            top.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
-        }
-    }
+    private fun textColor(text: String): Color = textStyleOf(text).color
+
+    private fun pressBackInTheTopWindow() = compose.pressBackInTheTopWindow()
 
     // ---- frame 262:176 `stage-4 輸入實際金額 Dialog 帳戶 空白` ----
 
@@ -1445,50 +1358,8 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
         compose.waitForIdle()
     }
 
-    /** The window of the dialog (the top window) drawn into a bitmap. */
-    private inner class TopWindow {
-        private val topRoot = topRoot()
-        val bitmap: Bitmap
-
-        init {
-            val view = topRoot as android.view.View
-            bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            compose.runOnUiThread { view.draw(Canvas(bitmap)) }
-        }
-
-        fun boundsOf(text: String): androidx.compose.ui.geometry.Rect =
-            compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === topRoot }.boundsInRoot
-    }
-
-    /**
-     * The mask is the surface colour with no see-through (frames 262:156, 264:42): every pixel of the dialog between its title and its buttons,
-     * except the spinner and its text, is the surface colour, so the title, the lines, the field and the buttons under the mask do not show.
-     */
-    private fun assertTheMaskHidesWhatLiesUnderIt(maskText: String, parts: List<String>) {
-        val window = TopWindow()
-        val density = compose.density.density
-        val bounds = parts.map(window::boundsOf)
-        val left = bounds.minOf { it.left }.toInt()
-        val top = bounds.minOf { it.top }.toInt()
-        val right = bounds.maxOf { it.right }.toInt()
-        val bottom = bounds.maxOf { it.bottom }.toInt()
-        val label = window.boundsOf(maskText)
-        val box = SpinnerKind.K1.box.value * density
-        val margin = 4 * density
-        val halfWidth = maxOf(box, label.width) / 2 + margin
-        val spinnerAndText = androidx.compose.ui.geometry.Rect(
-            label.center.x - halfWidth, label.top - 8 * density - box - margin, label.center.x + halfWidth, label.bottom + margin,
-        )
-        var checked = 0
-        for (y in top..bottom) {
-            for (x in left..right) {
-                if (spinnerAndText.contains(androidx.compose.ui.geometry.Offset(x.toFloat(), y.toFloat()))) continue
-                assertEquals(scheme.surface.toArgb(), window.bitmap.getPixel(x, y), "the mask lets the dialog show through at ($x, $y), dark=$dark")
-                checked++
-            }
-        }
-        assertTrue(checked > 20_000, "pixels checked: $checked")
-    }
+    private fun assertTheMaskHidesWhatLiesUnderIt(maskText: String, parts: List<String>) =
+        compose.assertTheMaskHidesWhatLiesUnderIt(scheme.surface, dark, maskText, parts)
 
     @Test
     fun theMaskOfTheInputDialogIsTheSurfaceColourWithNoSeeThrough() {
@@ -1789,8 +1660,8 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
     }
 
     companion object {
-        /** The y offset that puts the text of a field after its label (the same as `shownTexts`). */
-        private const val EDITABLE_OFFSET = 30f
+        /** The y offset that puts the text of a field of the dialog after its label (the field box of the dialog starts higher than the one of a page). */
+        private const val DIALOG_EDITABLE_OFFSET = 30f
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "dark={0}")
@@ -1799,9 +1670,10 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
 }
 
 /**
- * The positions that the dialog frames give, read from the layout of the dialog (390 wide, frames 262:2 and 262:77): the title 24 under the
- * dialog top, the object line 46 under the title, the book amount label 86 and its value 106, the field label 156 and its value 174, the
- * buttons 224 under the title and 40 high (取消 52 wide, 儲存 76 wide), and 22 more with a message under the field.
+ * The positions that the dialog frames give, read from the layout of the dialog (390 wide, frames 262:2 and 262:77): from the object line, the
+ * book amount 60 below it, its label 20 above the book amount, the field label 50 and the placeholder 68 below it, the buttons 118 below it
+ * and 40 high (取消 52 wide, 儲存 76 wide, 8 apart, ending at the right edge of the 264 wide content), and 22 more with a message under the
+ * field.
  */
 @RunWith(org.robolectric.RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -1897,23 +1769,9 @@ class ReconciliationDialogsFrameGeometryTest {
  * with the longest names and the largest amounts, and the save and the confirm of a dialog reach the database and show the message of the
  * document.
  */
-class ReconciliationDialogsLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
-    private val lastMonth: YearMonth get() = today.yearMonth.previous()
-    private val lastMonthText: String get() = ReconciliationPageTexts.monthText(lastMonth)
-
+class ReconciliationDialogsLayoutTest(phone: Phone) : ReconciliationLayoutScreenTest(phone) {
     /** The fixed texts of the dialogs: with the largest font they still take one line, whole, inside the window. */
     private val tight get() = setOf("輸入實際金額", "建立調整紀錄", "取消", "儲存", "確認")
-
-    private fun openPage(dark: Boolean = false) {
-        open(dark)
-        tap("對帳")
-        waitFor(lastMonthText)
-        settle()
-    }
-
-    private fun saveActual(s: AccountingServices, target: ReconciliationTarget, actual: Long) {
-        s.reconciliation.saveActual(target, lastMonth, actual, today)
-    }
 
     /** 現金 holds NT$ 3,200 and an actual amount of 3,000: the card draws the edit icon and the button 建立調整紀錄. */
     private fun seedCash(s: AccountingServices): String {
@@ -1955,7 +1813,7 @@ class ReconciliationDialogsLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         val dialog = check("input typical", Allowed(wraps = bookLineWraps), tight, top = true)
 
         if (!largestFont) assertOneRow("dialog buttons", dialog.topControl("取消").rect, dialog.topControl("儲存").rect)
-        assertTrue(dialog.texts.any { it.text == "請輸入實際金額" } || dialog.texts.any { it.text == "3,000" })
+        assertTrue(dialog.texts.any { it.text == "3,000" }, "the field keeps the saved amount. Texts: ${dialog.texts.map { it.text }}")
     }
 
     @Test
@@ -2093,31 +1951,7 @@ class ReconciliationDialogsLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 @RunWith(org.robolectric.RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
-class ReconciliationDialogsCatchUpTest {
-    private val phone = Phone(360, 2400, 1f)
-
-    @get:Rule(order = 0)
-    val device = PhoneRule(phone)
-
-    @get:Rule(order = 1)
-    val compose = layoutComposeRule()
-
-    private val app: AppContainer by lazy { AppContainer(androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()) }
-    private val today = com.accountingapp.domain.systemToday()
-    private val lastMonth = today.yearMonth.previous()
-    private val lastMonthText = ReconciliationPageTexts.monthText(lastMonth)
-    private lateinit var accountId: String
-
-    private fun shows(text: String) =
-        compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-
-    private fun waitForText(text: String) = compose.waitUntil(WAIT_MS) { shows(text) }
-
-    private fun tap(label: String) {
-        compose.onAllNodes(hasClickAction() and (hasText(label) or hasContentDescription(label)))[0].performClick()
-        compose.waitForIdle()
-    }
-
+class ReconciliationDialogsCatchUpTest : ReconciliationCatchUpScreenTest() {
     /** An account of 5,000 with an actual amount of 4,000 for the last month (not reconciled, a difference of -1,000), then the page of that month. */
     private fun openThePage() {
         runBlocking {
@@ -2126,27 +1960,7 @@ class ReconciliationDialogsCatchUpTest {
                 s.reconciliation.saveActual(ReconciliationTarget.OfAccount(accountId), lastMonth, 4_000, today)
             }
         }
-        compose.setContent { AccountingAppTheme(dark = false) { AppRoot(app) } }
-        waitForText("新增紀錄")
-        tap("對帳")
-        waitForText(lastMonthText)
-        waitForText("未對帳")
-        compose.waitForIdle()
-    }
-
-    private fun aCatchUpRunThatSavesARecordInTheLastMonth() {
-        val started = app.catchUp.start(CoroutineScope(Job() + Dispatchers.Default)) {
-            app.db { s ->
-                s.transactions.add(
-                    TransactionDraft(
-                        TransactionType.INCOME, CalendarDate(lastMonth.year, lastMonth.month, 10), 300, accountId,
-                        categoryId = s.categories.list(CategoryType.INCOME).first().id,
-                    ),
-                )
-                com.accountingapp.domain.recurring.CatchUpResult.Done(1)
-            }
-        }
-        assertTrue(started, "the run of the catch-up started")
+        openThePage(ready = "未對帳")
     }
 
     @Test
@@ -2232,9 +2046,5 @@ class ReconciliationDialogsCatchUpTest {
         assertFalse(afterTheInputDialog)
         assertTrue(withTheAdjustmentDialog, "the adjustment dialog is reported as open")
         assertFalse(afterTheAdjustmentDialog)
-    }
-
-    private companion object {
-        const val WAIT_MS = 10_000L
     }
 }
