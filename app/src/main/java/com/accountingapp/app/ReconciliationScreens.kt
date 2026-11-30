@@ -281,7 +281,8 @@ internal fun reconciliationAdjustmentParts(dialog: ReconciliationAdjustmentDialo
 /**
  * Draws the actual amount with a comma every three digits of its whole part, and a minus sign before the first digit (`-1234567.5` as
  * `-1,234,567.5`; frames 262:664 to 262:956 draw `1,000,000,000`, `11,600.5`, `1,222.567`). The field accepts a negative amount (the range is
- * -999,999,999 to 999,999,999), which [ThousandsSeparatorTransformation] alone draws without separators. A text that is not an amount is
+ * the rule `ReconciliationLimits.maxActual` of `:shared`, on both sides of 0), which [ThousandsSeparatorTransformation] alone draws without
+ * separators. A text that is not an amount is
  * drawn as it is, so the message of the field still matches what the user sees. The field text stays as typed.
  */
 internal object SignedThousandsSeparatorTransformation : VisualTransformation {
