@@ -91,6 +91,8 @@ internal data class PaymentFormParts(
     val showsDiscardDialog: Boolean,
     val showsMinimumDialog: Boolean,
     val showsDeleteDialog: Boolean,
+    /** The reminder for a reconciled month (frames 204:84, 204:252). */
+    val showsReconciledDialog: Boolean = false,
 )
 
 internal fun paymentFormParts(view: PaymentFormView?, entry: PaymentFormEntry): PaymentFormParts {
@@ -107,7 +109,9 @@ internal fun paymentFormParts(view: PaymentFormView?, entry: PaymentFormEntry): 
         showsSavingMask = view.saving,
         showsDiscardDialog = view.discardDialogOpen,
         showsMinimumDialog = view.minimumDialog != null,
-        showsDeleteDialog = view.deleteDialog != null,
+        // Frame 204:252 draws the form and the reminder only: the delete dialog stays open in the model and shows again after 返回.
+        showsDeleteDialog = view.deleteDialog != null && view.reconciledDialog == null,
+        showsReconciledDialog = view.reconciledDialog != null,
     )
 }
 
@@ -293,6 +297,7 @@ internal class PaymentFormScreenActions(
                     screen.publish(m)
                     onMessage(result.message, true)
                 }
+                // The model holds the dialog that asks next; the screen draws its view.
                 is PaymentSaveOutcome.ConfirmMinimum, is PaymentSaveOutcome.ConfirmReconciled -> screen.publish(m)
             }
         }
@@ -326,10 +331,14 @@ internal class PaymentFormScreenActions(
     fun confirmDelete() {
         val m = model ?: return
         val id = m.beginDelete() ?: return
+        runDelete(m, id, reconciledConfirmed = false)
+    }
+
+    private fun runDelete(m: PaymentFormModel, id: String, reconciledConfirmed: Boolean) {
         screen.publish(m)
         guard.launch {
             val outcome = try {
-                runner.run { m.performDelete(id) }
+                runner.run { m.performDelete(id, reconciledConfirmed) }
             } catch (e: Exception) {
                 rethrowCancellation(e)
                 m.deleteFailedOutcome()
@@ -342,10 +351,27 @@ internal class PaymentFormScreenActions(
                     screen.publish(m)
                     onMessage(result.message, true)
                 }
-                // The reminder of a reconciled month is drawn by subtask 34; the model already holds it, so the page only redraws.
+                // The delete dialog stays open and the reminder for a reconciled month asks next; the screen draws the view of the model.
                 is PaymentDeleteOutcome.ConfirmReconciled -> screen.publish(m)
             }
         }
+    }
+
+    /** 返回 of the reminder for a reconciled month: the reminder closes; after a save the form stays, after a delete the delete dialog shows again. */
+    fun reconciledBack() {
+        val m = model ?: return
+        m.tapReconciledBack()
+        screen.publish(m)
+    }
+
+    /**
+     * 仍要儲存 or 仍要刪除 of the reminder: the model knows which one it asks about. A save runs with the confirmation (the mask shows first); a delete
+     * runs with the confirmation on the delete dialog, which shows its mask.
+     */
+    fun reconciledConfirm() {
+        val m = model ?: return
+        val deleteId = m.tapReconciledDeleteAnyway()
+        if (deleteId != null) runDelete(m, deleteId, reconciledConfirmed = true) else m.tapReconciledSaveAnyway()?.let { runSave(m, it) }
     }
 }
 
@@ -382,7 +408,7 @@ internal fun PaymentFormScreen(
     }
 
     LaunchedEffect(entry, origin) {
-        actions.enter { app.db { PaymentFormModel(it.cardPayments, it.cards, it.accounts, it.cardUnpaid, it.balances, ::systemToday, entry, origin) } }
+        actions.enter { app.db { PaymentFormModel(it.cardPayments, it.cards, it.accounts, it.cardUnpaid, it.balances, ::systemToday, entry, origin, it.reconciliation) } }
     }
     PaymentFormContent(entry, screen, actions)
 }
@@ -416,6 +442,9 @@ internal fun PaymentFormContent(entry: PaymentFormEntry, screen: PaymentFormScre
         if (parts.showsMinimumDialog) view.minimumDialog?.let { MinimumBalanceDialog(it, onBack = actions::minimumBack, onConfirm = actions::minimumConfirm) }
         // The model holds the failure of a delete in the dialog state; the frame (204:309) draws it as the snackbar, not as a box in the dialog.
         if (parts.showsDeleteDialog) view.deleteDialog?.let { DeleteConfirmDialog(it, onCancel = actions::cancelDelete, onConfirm = actions::confirmDelete, showsError = false) }
+        if (parts.showsReconciledDialog) view.reconciledDialog?.let {
+            ReconciledReminderDialog(it, ReconciledReminderStyle.PAYMENT_FORM, onBack = actions::reconciledBack, onConfirm = actions::reconciledConfirm)
+        }
     }
 }
 

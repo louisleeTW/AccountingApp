@@ -362,6 +362,24 @@ val TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS = DialogButtonSize(
     confirmPadding = 16.dp,
 )
 
+/**
+ * Buttons of the reminder for a reconciled month on the record form: 返回 is 60 wide (16, the label of two characters 28, 16) and 仍要儲存 or
+ * 仍要刪除 is 88 wide (16, the label of four characters 56, 16), as in the frames 230:957, 230:959, 230:1098 and 230:1100.
+ */
+val TEAL_FINANCE_RECORD_REMINDER_DIALOG_BUTTONS = DialogButtonSize(
+    cancelMinWidth = 60.dp,
+    cancelPadding = 16.dp,
+    confirmMinWidth = 88.dp,
+    confirmPadding = 16.dp,
+)
+
+/** Gap of the plain lines of the reminder on the payment form: 4 (node 204:131); each line is 21 high like the lines of the boxes. */
+val TEAL_FINANCE_RECONCILED_LIST_GAP: Dp = 4.dp
+
+/** The text of a plain line of the reminder on the payment form: 14 Regular at its whole line height of 21 (node 204:132). */
+fun tealFinanceReconciledListTextStyle(typography: Typography): TextStyle =
+    typography.bodyMedium.copy(lineHeightStyle = TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE)
+
 /** 不設限 of the budget dialog, 76 x 40 (frames 19:478, 19:587): the label 42 and 17 on each side (the 1 dp border and 16). */
 val TEAL_FINANCE_UNLIMITED_BUTTON_MIN_WIDTH: Dp = 76.dp
 val TEAL_FINANCE_UNLIMITED_BUTTON_PADDING: Dp = 17.dp

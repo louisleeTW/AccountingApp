@@ -158,6 +158,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.heightIn
 
 /**
+ * Which dialogs of a state of the record form draw (frames 230:557, 230:872, 230:973): the discard dialog, the minimum balance dialog, the
+ * delete dialog, and the reminder for a reconciled month. After a delete the model keeps the delete dialog open and the reminder draws over it
+ * (frame 230:973); while 仍要刪除 runs, the delete dialog shows its mask and the reminder is gone.
+ */
+internal data class RecordDialogParts(val showsDiscard: Boolean, val showsMinimum: Boolean, val showsDelete: Boolean, val showsReconciled: Boolean)
+
+internal fun recordDialogParts(view: RecordFormView) = RecordDialogParts(
+    showsDiscard = view.discardDialogOpen,
+    showsMinimum = view.minimumDialog != null,
+    showsDelete = view.deleteDialog != null,
+    showsReconciled = view.reconciledDialog != null,
+)
+
+/**
  * The add and edit form of a record. Every decision (options, hints, messages, the save and delete scenarios, the
  * dialogs) comes from [RecordFormModel]; this code draws its state and sends the taps to it.
  *
@@ -251,7 +265,7 @@ fun TransactionFormScreen(
             val m = app.db {
                 RecordFormModel(
                     it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId,
-                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source, cards = it.cards,
+                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source, cards = it.cards, reconciliation = it.reconciliation,
                 )
             }
             m.open()
@@ -315,13 +329,12 @@ fun TransactionFormScreen(
         }
     }
 
-    fun deleteConfirmed() {
-        val current = model ?: return
-        val id = current.beginDelete() ?: return
+    /** Runs one delete of [id] off the main thread and applies its outcome; [reconciledConfirmed] is true after 仍要刪除 of the reminder. */
+    fun runDelete(current: RecordFormModel, id: String, reconciledConfirmed: Boolean) {
         changed()
         scope.launch {
             val outcome = try {
-                app.db { current.performDelete(id) }
+                app.db { current.performDelete(id, reconciledConfirmed) }
             } catch (e: Exception) {
                 rethrowCancellation(e)
                 current.deleteFailedOutcome()
@@ -332,6 +345,12 @@ fun TransactionFormScreen(
                 is DeleteOutcome.Failed, is DeleteOutcome.ConfirmReconciled -> changed()
             }
         }
+    }
+
+    fun deleteConfirmed() {
+        val current = model ?: return
+        val id = current.beginDelete() ?: return
+        runDelete(current, id, reconciledConfirmed = false)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -396,15 +415,29 @@ fun TransactionFormScreen(
                 buttons = TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS,
             )
         }
-        v.minimumDialog?.let { dialog ->
+        val dialogs = recordDialogParts(v)
+        v.minimumDialog?.takeIf { dialogs.showsMinimum }?.let { dialog ->
             MinimumBalanceDialog(
                 dialog,
                 onBack = { m.tapKeepEditing(); changed() },
                 onConfirm = { m.tapSaveAnyway()?.let { runSave(m, it) } },
             )
         }
-        v.deleteDialog?.let { dialog ->
+        v.deleteDialog?.takeIf { dialogs.showsDelete }?.let { dialog ->
             DeleteConfirmDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
+        }
+        // Frames 230:872 and 230:973: the reminder is the window on top; after a delete the delete dialog stays open under it.
+        v.reconciledDialog?.takeIf { dialogs.showsReconciled }?.let { dialog ->
+            ReconciledReminderDialog(
+                dialog,
+                ReconciledReminderStyle.RECORD_FORM,
+                onBack = { m.tapReconciledBack(); changed() },
+                onConfirm = {
+                    // The model knows whether the reminder asks about a delete (it returns the id) or about a save (it returns the request).
+                    val deleteId = m.tapReconciledDeleteAnyway()
+                    if (deleteId != null) runDelete(m, deleteId, reconciledConfirmed = true) else m.tapReconciledSaveAnyway()?.let { runSave(m, it) }
+                },
+            )
         }
         v.transferDialog?.let { dialog ->
             FormDiscardDialog(

@@ -155,6 +155,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PICK_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_RETRY_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECONCILED_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_REMINDER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceReconciledListTextStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
 import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
@@ -164,6 +167,7 @@ import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
 import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
 import com.accountingapp.presentation.DeleteDialogView
 import com.accountingapp.presentation.MinimumDialogView
+import com.accountingapp.presentation.ReconciledDialogView
 import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.LayerKind
@@ -2014,28 +2018,75 @@ internal fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit,
         Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
             dialog.lines.forEach { line ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(tealFinanceMinimumBalanceEntryFill(warning))
-                        .border(1.dp, warning, MaterialTheme.shapes.small)
-                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
-                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
-                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
-                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
-                    Alignment.Top,
-                ) {
-                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
-                    Text(
-                        buildAnnotatedString {
-                            append(line.accountName + "：")
-                            withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
-                            append("，" + line.minimumText)
-                        },
-                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                WarningLineBox(
+                    buildAnnotatedString {
+                        append(line.accountName + "：")
+                        withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
+                        append("，" + line.minimumText)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One boxed line of a size S dialog (the minimum balance dialog and the reminder for a reconciled month on the record form): the warning icon at
+ * the top left and the [text] after it, in a box with the warning border and the warning colour at 0.12 as its fill (frames 36:700, 230:962).
+ */
+@Composable
+private fun WarningLineBox(text: AnnotatedString) {
+    val warning = MaterialTheme.extraColors.warning
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(tealFinanceMinimumBalanceEntryFill(warning))
+            .border(1.dp, warning, MaterialTheme.shapes.small)
+            // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
+            .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+            .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
+        Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
+        Alignment.Top,
+    ) {
+        Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
+        Text(text, style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * The look of the reminder for a reconciled month. The record form draws one box with the warning icon for each object and the buttons 60 and 88
+ * wide (frames 230:872, 230:973); the payment form draws the objects as plain lines and the default buttons 52 and 104 wide (frames 204:84, 204:252).
+ */
+internal enum class ReconciledReminderStyle(val boxed: Boolean, val buttons: DialogButtonSize) {
+    RECORD_FORM(boxed = true, buttons = TEAL_FINANCE_RECORD_REMINDER_DIALOG_BUTTONS),
+    PAYMENT_FORM(boxed = false, buttons = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS),
+}
+
+/**
+ * The reminder for a reconciled month (size S): the title, the sentence of a save or of a delete, one line `名稱：yyyy/MM` for each object, and
+ * 返回 with 仍要儲存 or 仍要刪除. No write runs while it shows, so the buttons keep their normal colours. The delete dialog under it keeps its own mask.
+ */
+@Composable
+internal fun ReconciledReminderDialog(dialog: ReconciledDialogView, style: ReconciledReminderStyle, onBack: () -> Unit, onConfirm: () -> Unit) {
+    DialogFrame(
+        title = dialog.title,
+        saving = false,
+        onDismiss = onBack,
+        actions = {
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, style.buttons)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, style.buttons)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        if (style.boxed) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
+                dialog.lines.forEach { line -> WarningLineBox(AnnotatedString(line.text)) }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_RECONCILED_LIST_GAP)) {
+                dialog.lines.forEach { line ->
+                    Text(line.text, style = tealFinanceReconciledListTextStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
                 }
             }
         }
