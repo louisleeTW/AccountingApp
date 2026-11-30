@@ -440,6 +440,7 @@ internal class ReconciliationScreenActions(
     /** Types in the field of the input dialog: the dialog shows the text again with its message and the state of 儲存. Nothing happens while the save runs. */
     fun setActual(text: String) {
         val m = model ?: return
+        if (running) return // a write runs: the field takes no key until its result is drawn
         screen.showPage(m.setActualText(text))
     }
 
@@ -470,7 +471,10 @@ internal class ReconciliationScreenActions(
                 running = false
                 readWaitingReload()
             },
-        ) { screen.showPage(runner.run { m.run() }) }
+        ) {
+            runner.run { m.run() }
+            screen.showPage(m.state) // the newest state of the model, never an older copy
+        }
     }
 
     fun confirmUndo() = write({ beginUndo() }, { undo() })

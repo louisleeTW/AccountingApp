@@ -942,6 +942,29 @@ class ReconciliationDialogsScreenTest {
         assertEquals("NT$ 11,800", values(h.row("活存"))["帳面金額"])
     }
 
+    @Test
+    fun aKeyThatComesAfterAFailedWriteEndedAndBeforeItsResultIsDrawnChangesNothingSoTheNextSaveWritesTheAmountOnTheScreen() {
+        val runner = HeldRunner()
+        val h = harness(runner)
+        h.openInput("活存")
+        h.actions.setActual("1000")
+        world.entries.failSaves = true
+        runner.hold = CompletableDeferred()
+
+        val saving = launchNow { h.actions.saveInput() }
+        h.actions.setActual("10000")
+        runner.hold!!.complete(Unit)
+        runBlocking { saving.join() }
+        val shownAfterTheFailedSave = h.state.inputDialog?.amountText
+        world.entries.failSaves = false
+        runner.hold = null
+        h.actions.saveInput()
+
+        assertEquals("1000", shownAfterTheFailedSave, "the field shows the amount that the next save writes")
+        assertNull(h.state.inputDialog)
+        assertEquals("NT$ 1,000", values(h.row("活存"))["實際金額"])
+    }
+
     // ---- a reload that is asked while a write runs ----
 
     @Test
