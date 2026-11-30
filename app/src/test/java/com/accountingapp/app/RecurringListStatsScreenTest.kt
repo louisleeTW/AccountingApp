@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -21,13 +22,19 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceExtraColors
@@ -200,6 +207,18 @@ private class ListWorld {
 private val noop: () -> Unit = {}
 private val noopId: (String) -> Unit = {}
 
+/** Sets the content of this rule to the page 週期紀錄 over the state that [read] gives, in the light or the dark theme, and waits until it is drawn. */
+private fun ComposeContentTestRule.showRecurringPage(dark: Boolean = false, read: () -> RecurringListState) {
+    setContent {
+        AccountingAppTheme(dark = dark) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                RecurringListPage(read(), onAdd = noop, onEdit = noopId, onPause = noopId, onResume = noopId, onDelete = noopId)
+            }
+        }
+    }
+    waitForIdle()
+}
+
 /**
  * The screen decisions that the page 週期紀錄 adds for its totals and charts (週期紀錄-清單.md 統計, 圖表, 資料表格, 情境): which parts the page draws
  * for a state, how the figures of `:shared` become bars and ring parts, how tall a bar is, how wide a ring part is, which colour each part gets, and
@@ -245,6 +264,57 @@ class RecurringListStatsScreenTest {
         assertEquals(listOf(360f), ringSweeps(listOf(50_000)))
         assertEquals(listOf(180f, 180f), ringSweeps(listOf(0, 0)))
         assertEquals(emptyList(), ringSweeps(emptyList()))
+    }
+
+    /** The point in the band of a ring (140 across, band 28) at [degrees] clockwise from the top. */
+    private fun ringPoint(degrees: Double): Offset {
+        val r = Math.toRadians(degrees)
+        return Offset(70f + 56f * sin(r).toFloat(), 70f - 56f * cos(r).toFloat())
+    }
+
+    @Test
+    fun aPartOfWeightZeroKeepsAnArcOfFourDegreesAndTheOthersShareTheRestInProportion() {
+        assertEquals(listOf(356f, 4f), ringSweeps(listOf(100_000, 0)), "the part of 0 is the last one")
+        assertEquals(listOf(4f, 356f), ringSweeps(listOf(0, 100_000)), "the part of 0 is the first one")
+        assertEquals(listOf(4f, 267f, 89f), ringSweeps(listOf(0, 300, 100)), "the rest is shared in proportion: 356 x 3/4 and 356 x 1/4")
+        assertEquals(listOf(352f, 4f, 4f), ringSweeps(listOf(100_000, 0, 0)), "two parts of 0")
+    }
+
+    @Test
+    fun aPartThatTheSharingOfTheRestWouldTakeBelowTheMinimumKeepsTheMinimumToo() {
+        // 100 of 9,000 is 4.0 degrees; after the part of 0 took 4, the share of the rest would give it 3.96.
+        val sweeps = ringSweeps(listOf(8_900, 100, 0))
+
+        assertEquals(listOf(352f, 4f, 4f), sweeps.map { Math.round(it * 100f) / 100f })
+        assertEquals(360f, sweeps.sum(), 0.01f)
+    }
+
+    @Test
+    fun aPartOfTheSmallShareOfTheSpecificationExampleKeepsFourDegrees() {
+        // 手續費 NT$ 30 of 8,601 (0.3 %) is 1.08 degrees of the circle.
+        val sweeps = ringSweeps(listOf(5_200, 3_042, 330, 30))
+
+        assertEquals(4f, sweeps.last(), 0.001f)
+        assertEquals(360f, sweeps.sum(), 0.01f)
+        assertEquals(5_200f / 8_572f * 356f, sweeps.first(), 0.05f)
+    }
+
+    @Test
+    fun aTapInTheMiddleOfTheArcOfEveryPartLandsOnThatPartWhateverItsWeight() {
+        val lists = listOf(
+            listOf(100_000L, 0L), listOf(0L, 100_000L), listOf(100_000L, 0L, 0L), listOf(8_900L, 100L, 0L), listOf(5_200L, 3_042L, 330L, 30L),
+            listOf(1L, 1L, 1L, 1L, 1L, 1L), listOf(1L, 1L, 1L, 1L, 1L, 1_000_000L), listOf(0L, 0L, 0L), listOf(50_000L), listOf(18_000L, 6_000L, 2_400L, 1_800L, 990L, 999L),
+        )
+        lists.forEach { weights ->
+            val sweeps = ringSweeps(weights)
+            var start = 0.0
+            sweeps.forEachIndexed { index, sweep ->
+                assertTrue(sweep >= 4f - 0.001f, "the part $index of $weights has an arc of $sweep degrees")
+                assertEquals(index, ringPartAt(ringPoint(start + sweep / 2.0), 140f, 28f, sweeps), "a tap in the middle of the arc of the part $index of $weights")
+                start += sweep
+            }
+            assertEquals(360f, sweeps.sum(), 0.01f, "the whole circle of $weights")
+        }
     }
 
     @Test
@@ -513,16 +583,10 @@ class RecurringListStatsContentTest {
 
     private val world = ListWorld()
 
-    private fun show(state: RecurringListState, dark: Boolean = false) {
-        compose.setContent {
-            AccountingAppTheme(dark = dark) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    RecurringListPage(state, onAdd = noop, onEdit = noopId, onPause = noopId, onResume = noopId, onDelete = noopId)
-                }
-            }
-        }
-        compose.waitForIdle()
-    }
+    private fun show(state: RecurringListState, dark: Boolean = false) = showLive(dark) { state }
+
+    /** Shows the page over the state that [read] gives; a test changes a `mutableStateOf` that [read] reads, and the page draws the new state. */
+    private fun showLive(dark: Boolean = false, read: () -> RecurringListState) = compose.showRecurringPage(dark, read)
 
     private fun texts() = compose.shownTexts()
 
@@ -561,6 +625,36 @@ class RecurringListStatsContentTest {
 
         compose.assertShownInOrder("新增週期紀錄", "每月收入", "每月支出", "NT$ 53,200", "NT$ 8,601", "每年收入", "每年支出", "NT$ 638,400", "NT$ 103,214")
     }
+
+    private fun assertTotalsStyle(dark: Boolean) {
+        world.createTheEightRules()
+        show(world.opened(), dark)
+        val scheme = tealFinanceColorScheme(dark)
+        val extra = tealFinanceExtraColors(dark)
+        val bitmap = drawWindow()
+        val income = extra.success.toArgb()
+        val expense = scheme.error.toArgb()
+
+        // The first node of each text is the figure of the totals (the charts below repeat it); its box holds the glyphs and the card colour only.
+        listOf("NT$ 53,200" to true, "NT$ 638,400" to true, "NT$ 8,601" to false, "NT$ 103,214" to false).forEach { (text, isIncome) ->
+            val node = compose.onAllNodes(hasText(text))[0].fetchSemanticsNode()
+            val own = if (isIncome) income else expense
+            val other = if (isIncome) expense else income
+            assertTrue(colourPixels(bitmap, node.boundsInRoot, own) > 20, "$text is drawn in ${if (isIncome) "green" else "red"}, dark=$dark")
+            assertEquals(0, colourPixels(bitmap, node.boundsInRoot, other), "$text has no pixel of the other colour, dark=$dark")
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val style = layouts.single().layoutInput.style
+            assertEquals(20.sp, style.fontSize, "$text is 20, dark=$dark")
+            assertEquals(FontWeight.Bold, style.fontWeight, "$text is bold, dark=$dark")
+        }
+    }
+
+    @Test
+    fun theFourTotalsAreGreenForIncomeAndRedForExpenseIn20BoldInTheLightTheme() = assertTotalsStyle(dark = false)
+
+    @Test
+    fun theFourTotalsAreGreenForIncomeAndRedForExpenseIn20BoldInTheDarkTheme() = assertTotalsStyle(dark = true)
 
     @Test
     fun theLoadedPageDrawsTheTwoBarChartsAndTheTwoRingsWithTheirLegendsInTheOrderOfTheFrame() {
@@ -608,6 +702,28 @@ class RecurringListStatsContentTest {
         assertEquals(8, compose.onAllNodes(hasClickAction() and hasContentDescription("編輯")).fetchSemanticsNodes().size)
         assertEquals(7, compose.onAllNodes(hasClickAction() and hasContentDescription("暫停")).fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodes(hasClickAction() and hasContentDescription("恢復")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aLongPressOnTheNoteOfARuleShowsTheWholeNoteAsATooltipAndATapDoesNot() {
+        // The card draws the note on one line (the line break is a space); the tooltip is the note as it was written, with its line break.
+        val note = "第一行：" + "備".repeat(60) + "\n第二行"
+        world.create(world.expense(500, world.expenseCategory("餐飲").id, note = note))
+        val state = world.opened()
+        val row = state.rows.single()
+        assertEquals(note, row.noteTooltip)
+        assertNotEquals(note, row.noteText)
+        show(state)
+        assertTrue(row.noteText in texts(), "the card draws the note on one line")
+        compose.assertNotShown(note)
+
+        compose.onNode(hasText(row.noteText)).performClick()
+        compose.waitForIdle()
+        compose.assertNotShown(note)
+        compose.onNode(hasText(row.noteText)).performTouchInput { longClick() }
+        compose.waitForIdle()
+
+        assertEquals(1, texts().count { it == note }, "the whole note shows while the note is held")
     }
 
     @Test
@@ -695,6 +811,47 @@ class RecurringListStatsContentTest {
         assertEquals(0, texts().count { it == "家用（超市採買） NT$ 5,200（60.5%）" })
     }
 
+    @Test
+    fun aPartWhoseMonthlyAmountRoundsToZeroIsInTheRingAndATapOnItShowsItsNameAmountAndShare() {
+        // NT$ 1 a year is 0.083 a month: it is a part of the ring (above 0 before the rounding), its amount is NT$ 0 and its share 0.0 %.
+        world.create(world.expense(100_000, world.expenseCategory("家用").id))
+        world.create(world.expense(1, world.expenseCategory("餐飲").id, period = RecurringPeriod.YEARLY))
+        val state = world.opened()
+        val parts = recurringParts(assertNotNull(state.stats).expenseParts)
+        assertEquals(listOf("家用", "餐飲"), parts.map { it.name })
+        assertEquals(listOf(100_000L, 0L), parts.map { it.weight })
+        assertEquals("餐飲 NT$ 0（0.0%）", parts.last().tapText)
+        show(state)
+        assertTrue("NT$ 0（0.0%）" in texts(), "the legend has the part")
+
+        tapRing(0, 358.0)
+
+        assertEquals(1, texts().count { it == "餐飲 NT$ 0（0.0%）" })
+        assertEquals(0, texts().count { it == "家用 NT$ 100,000（100.0%）" })
+        tapRing(0, 100.0)
+        assertEquals(1, texts().count { it == "家用 NT$ 100,000（100.0%）" })
+        assertEquals(0, texts().count { it == "餐飲 NT$ 0（0.0%）" })
+    }
+
+    @Test
+    fun aTapInTheMiddleOfTheArcOfEveryPartOfBothRingsShowsTheDetailOfThatPartOnly() {
+        world.createTheEightRules()
+        val stats = assertNotNull(world.opened().stats)
+        show(world.opened())
+
+        listOf(recurringParts(stats.expenseParts), recurringParts(stats.incomeParts)).forEachIndexed { ringIndex, parts ->
+            val sweeps = ringSweeps(parts.map { it.weight })
+            var start = 0.0
+            parts.forEachIndexed { index, part ->
+                tapRing(ringIndex, start + sweeps[index] / 2.0)
+                start += sweeps[index]
+
+                assertEquals(1, texts().count { it == part.tapText }, "the detail of ${part.name} in the ring $ringIndex")
+                parts.filterIndexed { other, _ -> other != index }.forEach { assertEquals(0, texts().count { text -> text == it.tapText }, "${it.name} stays closed") }
+            }
+        }
+    }
+
     // --- tap elsewhere closes the detail ---
 
     @Test
@@ -731,14 +888,7 @@ class RecurringListStatsContentTest {
     fun theDetailGoesAwayWhenTheFiguresChange() {
         world.createTheEightRules()
         var state by mutableStateOf(world.opened())
-        compose.setContent {
-            AccountingAppTheme(dark = false) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    RecurringListPage(state, onAdd = noop, onEdit = noopId, onPause = noopId, onResume = noopId, onDelete = noopId)
-                }
-            }
-        }
-        compose.waitForIdle()
+        showLive { state }
         tapBar("每月支出")
         assertEquals(1, texts().count { it == "每月支出 NT$ 8,601" })
 
@@ -758,14 +908,7 @@ class RecurringListStatsContentTest {
     fun theTotalsTheBarsTheRingsAndTheActionsAreDrawnAgainAfterARuleIsPaused() {
         world.createTheEightRules()
         var state by mutableStateOf(world.opened())
-        compose.setContent {
-            AccountingAppTheme(dark = false) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    RecurringListPage(state, onAdd = noop, onEdit = noopId, onPause = noopId, onResume = noopId, onDelete = noopId)
-                }
-            }
-        }
-        compose.waitForIdle()
+        showLive { state }
         assertTrue("NT$ 8,601" in texts())
         assertEquals(7, compose.onAllNodes(hasClickAction() and hasContentDescription("暫停")).fetchSemanticsNodes().size)
 
@@ -1017,14 +1160,7 @@ class RecurringListStatsContentTest {
     fun theDetailStaysWhileAnActionMasksThePageAndTheFiguresAreTheSame() {
         world.createTheEightRules()
         var state by mutableStateOf(world.opened())
-        compose.setContent {
-            AccountingAppTheme(dark = false) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    RecurringListPage(state, onAdd = noop, onEdit = noopId, onPause = noopId, onResume = noopId, onDelete = noopId)
-                }
-            }
-        }
-        compose.waitForIdle()
+        showLive { state }
         tapBar("每月支出")
 
         compose.change { state = state.copy(busy = true) }
@@ -1089,14 +1225,22 @@ class RecurringListStatsContentTest {
 
     private fun assertBackgrounds(dark: Boolean) {
         world.createTheEightRules()
-        show(world.opened(), dark)
+        val state = world.opened()
+        show(state, dark)
         val scheme = tealFinanceColorScheme(dark)
         val bitmap = drawWindow()
-        val card = compose.onAllNodes(hasText("每月收入與支出"))[0].fetchSemanticsNode().boundsInRoot
-
-        assertEquals(scheme.surface.toArgb(), bitmap.getPixel(card.left.toInt() + 6, card.top.toInt() + 2), "the card, dark=$dark")
-        assertEquals(scheme.background.toArgb(), bitmap.getPixel(2, 3000), "the page, dark=$dark")
         assertNotEquals(scheme.surface.toArgb(), scheme.background.toArgb())
+
+        // The first text of each card is inside its padding of 17: the label of the totals, the four chart titles, and the type of each rule card. The
+        // point is 4 left of and 2 above the glyphs, so only the card colour can draw it.
+        val headCards = listOf("每月收入", "每月收入與支出", "每年收入與支出", "支出規則佔比", "收入規則佔比").map { compose.onAllNodes(hasText(it))[0].fetchSemanticsNode().boundsInRoot }
+        val ruleCards = compose.onAllNodes(hasText("支出") or hasText("收入") or hasText("轉帳")).fetchSemanticsNodes().map { it.boundsInRoot }
+        val cards = headCards + ruleCards
+        assertEquals(5 + state.rows.size, cards.size, "the totals, the four charts, and one card for each of the ${state.rows.size} rules")
+        cards.forEach { box ->
+            assertEquals(scheme.surface.toArgb(), bitmap.getPixel(box.left.toInt() - 4, box.top.toInt() - 2), "the card at ${box.top}, dark=$dark")
+        }
+        assertEquals(scheme.background.toArgb(), bitmap.getPixel(2, 3000), "the page, dark=$dark")
     }
 
     @Test
@@ -1104,6 +1248,66 @@ class RecurringListStatsContentTest {
 
     @Test
     fun theBackgroundOfEveryCardIsTheSurfaceAndThePageIsTheBackgroundInTheDarkTheme() = assertBackgrounds(dark = true)
+}
+
+/**
+ * The detail of a chart when the page scrolls: the window is shorter than the page, so a drag moves it. A drag that scrolls the page is no tap, so
+ * the detail stays; a tap elsewhere closes it (週期紀錄-清單.md 點擊圖表: 點擊其他位置時收起).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class RecurringListStatsScrollTest {
+    @get:Rule(order = 0)
+    val device = PhoneRule(Phone(360, 700, 1f))
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private val world = ListWorld()
+
+    private fun texts() = compose.shownTexts()
+
+    private fun barTop() = compose.onNode(hasClickAction() and hasText("每月支出")).fetchSemanticsNode().boundsInRoot.top
+
+    private fun openTheDetailOfTheExpenseBar() {
+        world.createTheEightRules()
+        compose.showRecurringPage { world.opened() }
+        compose.onNode(hasClickAction() and hasText("每月支出")).performClick()
+        compose.waitForIdle()
+        assertEquals(1, texts().count { it == "每月支出 NT$ 8,601" })
+    }
+
+    @Test
+    fun aDragThatScrollsThePageIsNoTapAndKeepsTheDetailAndATapElsewhereThenClosesIt() {
+        openTheDetailOfTheExpenseBar()
+        val before = barTop()
+
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performTouchInput {
+            swipe(start = Offset(centerX, centerY), end = Offset(centerX, centerY - 120f))
+        }
+        compose.waitForIdle()
+
+        assertTrue(barTop() < before - 40f, "the page scrolled: the bar moved from $before to ${barTop()}")
+        assertEquals(1, texts().count { it == "每月支出 NT$ 8,601" }, "the drag did not close the detail")
+
+        compose.onNode(hasText("每月收入與支出")).performClick()
+        compose.waitForIdle()
+
+        compose.assertNotShown("每月支出 NT$ 8,601")
+    }
+
+    @Test
+    fun aDragThatStartsOnTheBarAndScrollsThePageKeepsTheDetailToo() {
+        openTheDetailOfTheExpenseBar()
+        val before = barTop()
+
+        compose.onNode(hasClickAction() and hasText("每月支出")).performTouchInput { swipe(start = center, end = Offset(center.x, center.y - 120f)) }
+        compose.waitForIdle()
+
+        assertTrue(barTop() < before - 40f, "the page scrolled: the bar moved from $before to ${barTop()}")
+        assertEquals(1, texts().count { it == "每月支出 NT$ 8,601" }, "the drag did not close the detail")
+    }
 }
 
 /**

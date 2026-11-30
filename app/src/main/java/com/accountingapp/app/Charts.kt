@@ -115,12 +115,33 @@ internal fun barHeights(values: List<Long>, max: Dp = CHART_BAR_MAX_HEIGHT, min:
     }
 }
 
-/** The arcs of the parts in degrees, in the order of [weights]; together they are the whole circle. Weights that are all 0 share it equally. */
+/**
+ * The smallest arc of a part of a ring, in degrees (about 4 dp wide on the band). A part whose amount rounds to NT$ 0 (a rule of NT$ 1 a year) or whose
+ * share is tiny (手續費 0.3 % is 1 degree) is still a part of the ring and its tap shows its detail (週期紀錄-清單.md 點擊圖表), so it keeps this arc
+ * and the other parts share the rest of the circle.
+ */
+internal const val CHART_MIN_SWEEP = 4f
+
+/**
+ * The arcs of the parts in degrees, in the order of [weights]; together they are the whole circle. Weights that are all 0 share it equally. A part
+ * whose share of the circle is below [CHART_MIN_SWEEP] (a weight of 0 as well) gets [CHART_MIN_SWEEP], and the other parts share the rest of the
+ * circle in proportion to their weights; a part that this sharing would take below [CHART_MIN_SWEEP] gets it too.
+ */
 internal fun ringSweeps(weights: List<Long>): List<Float> {
     if (weights.isEmpty()) return emptyList()
     val total = weights.sum()
-    if (total <= 0L) return weights.map { 360f / weights.size }
-    return weights.map { (360.0 * it / total).toFloat() }
+    if (total <= 0L || weights.size * CHART_MIN_SWEEP >= 360f) return weights.map { 360f / weights.size }
+    val share = weights.map { 360.0 * it / total }
+    val kept = BooleanArray(weights.size) { share[it] < CHART_MIN_SWEEP }
+    while (true) {
+        val room = 360.0 - kept.count { it } * CHART_MIN_SWEEP
+        val rest = share.filterIndexed { index, _ -> !kept[index] }.sum()
+        val toSmall = share.indices.filter { !kept[it] && share[it] * room / rest < CHART_MIN_SWEEP }
+        if (toSmall.isEmpty()) {
+            return share.mapIndexed { index, value -> if (kept[index]) CHART_MIN_SWEEP else (value * room / rest).toFloat() }
+        }
+        toSmall.forEach { kept[it] = true }
+    }
 }
 
 /**
