@@ -150,11 +150,11 @@ internal fun ComposeTestRule.spinnersOfTheTopWindow(): Int = TopWindow(this).spi
 
 /**
  * The mask of a dialog draws the one spinner of the frames (box K1: 32 dp, ring 3.2 dp) in the middle above its text [maskText], and the
- * spinner is on the screen, not only in the tree. The animation clock is held and the window drawn at four times of the animation, and each
- * time the 72 points on the middle line of the ring (which only the spinner can colour: the mask is the surface colour everywhere else,
+ * spinner is on the screen, not only in the tree. The animation clock is held and the window drawn after four steps of the clock (advances
+ * of 0, 350, 700 and 1500 ms, so at 0, 350, 1050 and 2550 ms of the animation), and each step the 72 points on the middle line of the ring (which only the spinner can colour: the mask is the surface colour everywhere else,
  * `assertTheMaskHidesWhatLiesUnderIt`) are checked one by one: a point is the arc colour (`scheme.primary`) or the track colour
  * (`scheme.outlineVariant`) of the theme, exactly, and never anything else. Only the two radial ends of the arc may blend with the track under
- * them, so at most 2 points of the 72 are neither. Over the four times, points of the arc colour and points of the track colour are both drawn
+ * them, so at most 2 points of the 72 are neither. Over the four steps, points of the arc colour and points of the track colour are both drawn
  * (a ring in one colour, the surface colour, or a wrong arc or track colour fails).
  */
 internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, maskText: String) {
@@ -175,8 +175,10 @@ internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, m
     var trackPoints = 0
     mainClock.autoAdvance = false
     try {
-        for (millis in listOf(0L, 350L, 700L, 1500L)) {
-            mainClock.advanceTimeBy(millis)
+        var elapsed = 0L
+        for (stepMillis in listOf(0L, 350L, 700L, 1500L)) {
+            mainClock.advanceTimeBy(stepMillis)
+            elapsed += stepMillis
             val bitmap = TopWindow(this).bitmap
             val others = mutableListOf<String>()
             for (i in 0 until samples) {
@@ -191,7 +193,7 @@ internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, m
             }
             assertTrue(
                 others.size <= 2,
-                "at $millis ms the ring of the spinner is the arc colour ${Integer.toHexString(spec.arc.toArgb())} or the track colour " +
+                "at $elapsed ms of the animation the ring of the spinner is the arc colour ${Integer.toHexString(spec.arc.toArgb())} or the track colour " +
                     "${Integer.toHexString(spec.track.toArgb())} at every point but the two ends of the arc, and ${others.size} points are not: $others",
             )
         }
