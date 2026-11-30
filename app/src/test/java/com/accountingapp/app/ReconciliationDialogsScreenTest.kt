@@ -626,6 +626,25 @@ class ReconciliationDialogsScreenTest {
     }
 
     @Test
+    fun aFailedSaveStartsNoReadOfThePageSoTheRowsStayAsTheyWereEvenWhenARecordWasAddedMeanwhile() {
+        val runner = GatedRunner()
+        val h = harness(runner)
+        h.openInput("活存")
+        h.actions.setActual("11600")
+        val rowsBefore = h.state.rows
+        val callsBefore = runner.calls
+        world.income(world.current, 100) // only a new read of the page shows this record (book amount 11,800)
+        world.entries.failSaves = true
+
+        h.actions.saveInput()
+
+        assertEquals(callsBefore + 1, runner.calls, "the write is the only call: no read of the page follows the failure")
+        assertEquals(rowsBefore, h.state.rows)
+        assertEquals("NT$ 11,700", values(h.row("活存"))["帳面金額"], "a read after the failure would show NT$ 11,800")
+        assertEquals(listOf("儲存失敗，請重新操作。" to true), h.shown)
+    }
+
+    @Test
     fun afterAFailedWriteTheSaveCanBeTappedAgainAndTheSecondFailureShowsAgainAndTheRetrySucceeds() {
         val h = harness()
         h.openInput("活存")
@@ -794,6 +813,7 @@ class ReconciliationDialogsScreenTest {
 
         assertNull(h.state.adjustmentDialog)
         assertEquals(0, world.adjustmentRecords())
+        assertEquals(listOf("活存", "國泰卡"), h.state.rows.map { it.name }, "the page is read again: the archived card is not listed any more")
         assertEquals(listOf("建立失敗，此對象(玉山卡)已封存。" to true), h.shown)
     }
 
@@ -823,6 +843,23 @@ class ReconciliationDialogsScreenTest {
         assertFalse(dialog.saving)
         assertEquals(listOf("建立失敗，請重新操作。" to true), h.shown)
         assertEquals(0, world.adjustmentRecords(), "a failed write leaves no adjustment record")
+    }
+
+    @Test
+    fun aFailedCreateStartsNoReadOfThePageSoTheRowsStayAsTheyWere() {
+        world.saveActual(world.current, 11_600)
+        val runner = GatedRunner()
+        val h = harness(runner)
+        h.openAdjustment("活存")
+        val rowsBefore = h.state.rows
+        val callsBefore = runner.calls
+        world.entries.failSaves = true
+
+        h.actions.confirmAdjust()
+
+        assertEquals(callsBefore + 1, runner.calls, "the write is the only call: no read of the page follows the failure")
+        assertEquals(rowsBefore, h.state.rows)
+        assertEquals(listOf("建立失敗，請重新操作。" to true), h.shown)
     }
 
     @Test
@@ -1389,6 +1426,28 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
         compose.waitForIdle()
     }
 
+    @Test
+    fun theInputDialogDrawsNoSpinnerBeforeTheSaveAndOneSpinnerOfTheMaskWhileTheSaveRunsAndNoneWhenItFails() {
+        world.saveActual(world.current, 11_600)
+        show()
+        tapEdit("活存")
+        val beforeTheSave = compose.spinnersOfTheTopWindow()
+        runner.gate = CompletableDeferred()
+
+        saveButton().performClick()
+        compose.waitForIdle()
+        val spinnersWhileTheSaveRuns = compose.spinnersOfTheTopWindow()
+        compose.assertTheMaskDrawsTheSpinner(scheme, "儲存中")
+        world.entries.failSaves = true
+        runner.gate!!.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals(0, beforeTheSave)
+        assertEquals(1, spinnersWhileTheSaveRuns)
+        assertNotNull(screen.page.inputDialog, "the failed save keeps the dialog")
+        assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask and its spinner are gone after the failure")
+    }
+
     // ---- the saved results: frames 262:1150, 262:1222, 262:1322, 262:1421 ----
 
     private fun cardTexts(name: String): List<String> {
@@ -1612,6 +1671,27 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
         )
         runner.gate!!.complete(Unit)
         compose.waitForIdle()
+    }
+
+    @Test
+    fun theAdjustmentDialogDrawsNoSpinnerBeforeTheConfirmAndOneSpinnerOfTheMaskWhileTheCreateRunsAndNoneWhenItFails() {
+        world.saveActual(world.current, 11_600)
+        show()
+        tapAdjust("活存")
+        val beforeTheConfirm = compose.spinnersOfTheTopWindow()
+        runner.gate = CompletableDeferred()
+
+        tap("確認")
+        val spinnersWhileTheCreateRuns = compose.spinnersOfTheTopWindow()
+        compose.assertTheMaskDrawsTheSpinner(scheme, "處理中")
+        world.entries.failSaves = true
+        runner.gate!!.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals(0, beforeTheConfirm)
+        assertEquals(1, spinnersWhileTheCreateRuns)
+        assertNotNull(screen.page.adjustmentDialog, "the failed create keeps the dialog")
+        assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask and its spinner are gone after the failure")
     }
 
     @Test

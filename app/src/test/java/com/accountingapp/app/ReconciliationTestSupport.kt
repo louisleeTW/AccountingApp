@@ -4,13 +4,16 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.KeyEvent
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -22,6 +25,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.app.theme.SpinnerKind
+import com.accountingapp.app.theme.tealFinanceSpinnerSpec
 import com.accountingapp.data.AccountingServices
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
@@ -41,6 +45,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -131,6 +138,45 @@ internal class TopWindow(private val compose: ComposeTestRule) {
     /** The bounds of the text [text] of the dialog window, in pixels of that window. */
     fun boundsOf(text: String): Rect =
         compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().last { it.root === topRoot }.boundsInRoot
+
+    /** The bounds of each spinner (a progress indicator node) of the dialog window, in pixels of that window. */
+    fun spinnerBounds(): List<Rect> =
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+            .fetchSemanticsNodes().filter { it.root === topRoot }.map { it.boundsInRoot }
+}
+
+/** How many spinners the window on top (the dialog, when one is open) holds. */
+internal fun ComposeTestRule.spinnersOfTheTopWindow(): Int = TopWindow(this).spinnerBounds().size
+
+/**
+ * The mask of a dialog draws the one spinner of the frames (box K1: 32 dp, ring 3.2 dp) in the middle above its text [maskText], and the
+ * spinner is on the screen, not only in the tree: the pixels on the middle line of its ring, which only the spinner can colour (the mask is
+ * the surface colour everywhere else, `assertTheMaskHidesWhatLiesUnderIt`), are the arc or the track colour and never the surface colour.
+ */
+internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, maskText: String) {
+    val window = TopWindow(this)
+    val spinners = window.spinnerBounds()
+    assertEquals(1, spinners.size, "the mask draws one spinner")
+    val spinner = spinners.single()
+    val label = window.boundsOf(maskText)
+    val spec = tealFinanceSpinnerSpec(scheme, SpinnerKind.K1)
+    val box = spec.box.value * density.density
+    assertEquals(box, spinner.width, 1f, "the width of the spinner is the box of the frame")
+    assertEquals(box, spinner.height, 1f, "the height of the spinner is the box of the frame")
+    assertEquals(label.center.x, spinner.center.x, 1f, "the spinner stands over the middle of its text")
+    assertTrue(spinner.bottom <= label.top, "the spinner stands above its text")
+    val radius = (box - spec.ringWidth.value * density.density) / 2
+    val samples = 16
+    var onTheRing = 0
+    for (i in 0 until samples) {
+        val angle = 2 * PI * i / samples
+        val x = (spinner.center.x + radius * cos(angle)).toInt()
+        val y = (spinner.center.y + radius * sin(angle)).toInt()
+        val pixel = window.bitmap.getPixel(x, y)
+        assertTrue(pixel != scheme.surface.toArgb(), "the ring of the spinner is not drawn at ($x, $y): the pixel is the surface colour of the mask")
+        if (pixel == spec.arc.toArgb() || pixel == spec.track.toArgb()) onTheRing++
+    }
+    assertTrue(onTheRing >= samples / 2, "the ring of the spinner is the arc colour or the track colour: $onTheRing of $samples points")
 }
 
 /**
