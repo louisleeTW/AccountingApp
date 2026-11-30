@@ -1166,6 +1166,35 @@ class ReconciliationDialogsContentTest(private val dark: Boolean) {
         assertEquals(scheme.onSurface, textColor("NT$ 11,700（比對日 2026/10/31）"), "the book amount is the text colour (node 262:7)")
     }
 
+    @Test
+    fun theInputDialogDrawsExactlyTheTextsOfTheFrameAndNothingThatOnlyScreensJsonHas() {
+        show()
+
+        tapEdit("活存")
+
+        assertEquals(
+            listOf("輸入實際金額", "活存（2026/10）", "帳面金額", "NT$ 11,700（比對日 2026/10/31）", "月底實際餘額", "請輸入實際金額", "取消", "儲存"),
+            dialogTexts(),
+        )
+    }
+
+    @Test
+    fun theAdjustmentDialogDrawsExactlyTheTextsOfTheFrameAndNothingThatOnlyScreensJsonHas() {
+        world.saveActual(world.current, 11_600)
+        show()
+
+        tapAdjust("活存")
+
+        assertEquals(
+            listOf(
+                "建立調整紀錄",
+                "是否為帳戶(活存)建立調整紀錄？將新增一筆支出紀錄，金額 NT$ 100，日期 2026/10/31，分類為「對帳調整」。",
+                "取消", "確認",
+            ),
+            dialogTexts(),
+        )
+    }
+
     // ---- frame 262:274 `stage-4 輸入實際金額 Dialog 帳戶 已填寫` ----
 
     @Test
