@@ -866,19 +866,16 @@ private fun InputDialogView(dialog: ReconciliationInputDialog, handlers: Reconci
 @Composable
 private fun AdjustmentDialogView(dialog: ReconciliationAdjustmentDialog, handlers: ReconciliationPageHandlers) {
     val parts = reconciliationAdjustmentParts(dialog)
-    DialogFrame(
+    BodyDialog(
         title = parts.title,
-        saving = parts.maskText != null,
-        savingLabel = parts.maskText,
-        savingLayer = LayerKind.ReconciliationDialog,
-        onDismiss = handlers.onCancelAdjust,
-        actions = {
-            DialogCancelButton(parts.cancelLabel, parts.buttonLook, DialogKind.ArchiveAccount, handlers.onCancelAdjust)
-            DialogConfirmButton(parts.confirmLabel, parts.buttonLook, DialogKind.ArchiveAccount, handlers.onConfirmAdjust)
-        },
-    ) {
-        Text(parts.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
-    }
+        body = parts.body,
+        cancelLabel = parts.cancelLabel,
+        confirmLabel = parts.confirmLabel,
+        look = parts.buttonLook,
+        maskText = parts.maskText,
+        onCancel = handlers.onCancelAdjust,
+        onConfirm = handlers.onConfirmAdjust,
+    )
 }
 
 /**
@@ -887,21 +884,44 @@ private fun AdjustmentDialogView(dialog: ReconciliationAdjustmentDialog, handler
  */
 @Composable
 private fun CancelDialogView(dialog: ReconciliationCancelDialog, handlers: ReconciliationPageHandlers) {
-    DialogFrame(
+    BodyDialog(
         title = dialog.title,
-        saving = dialog.saving,
-        savingLabel = ReconciliationScreenTexts.PROCESSING,
+        body = dialog.body,
+        cancelLabel = dialog.cancelLabel,
+        confirmLabel = dialog.confirmLabel,
+        look = dialog.buttonLook,
+        maskText = if (dialog.saving) ReconciliationScreenTexts.PROCESSING else null,
+        onCancel = handlers.onCancelDialog,
+        onConfirm = handlers.onConfirmDialog,
+    )
+}
+
+/**
+ * The size S dialog of this page with one body text, 取消 and 確認 under it: both the adjustment dialog and the cancel dialog draw it. A
+ * [maskText] that is not null covers the whole dialog with the spinner and that text.
+ */
+@Composable
+private fun BodyDialog(
+    title: String,
+    body: String,
+    cancelLabel: String,
+    confirmLabel: String,
+    look: DialogButtonLook,
+    maskText: String?,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    DialogFrame(
+        title = title,
+        saving = maskText != null,
+        savingLabel = maskText,
         savingLayer = LayerKind.ReconciliationDialog,
-        onDismiss = handlers.onCancelDialog,
+        onDismiss = onCancel,
         actions = {
-            DialogCancelButton(dialog.cancelLabel, dialog.buttonLook, DialogKind.ArchiveAccount, handlers.onCancelDialog)
-            DialogConfirmButton(dialog.confirmLabel, dialog.buttonLook, DialogKind.ArchiveAccount, handlers.onConfirmDialog)
+            DialogCancelButton(cancelLabel, look, DialogKind.ArchiveAccount, onCancel)
+            DialogConfirmButton(confirmLabel, look, DialogKind.ArchiveAccount, onConfirm)
         },
     ) {
-        Text(
-            dialog.body,
-            style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography),
-            color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme),
-        )
+        Text(body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceDialogBodyColor(MaterialTheme.colorScheme))
     }
 }
