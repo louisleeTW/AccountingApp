@@ -1,5 +1,10 @@
 package com.accountingapp.app
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToNode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,7 +28,15 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         seed { seedTypical(it, today) }
         openList()
 
-        val page = check("typical", tight = tight)
+        check("typical", tight = tight)
+        // Since stage 4 the totals and the charts are above the cards, so the cards are below the first window: the page scrolls to the second card
+        // (the list draws only the rows that show) before the sizes of the cards are read.
+        val list = compose.onAllNodes(hasScrollToNodeAction()).onLast()
+        list.performScrollToNode(hasText("轉帳"))
+        // The list shows its item at the top edge: the first card is above it, so the list scrolls back by the card and the gap.
+        compose.runOnUiThread { list.fetchSemanticsNode().config[SemanticsActions.ScrollBy].action?.invoke(0f, -260f) }
+        compose.waitForIdle()
+        val page = audit()
 
         // The type, the amount and the state tag are on one row; the action buttons are one above the other at the end of the card.
         val edit = page.controlsOf("編輯").first().rect
@@ -36,11 +49,11 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         assertTrue(edit.bottom <= pause.top && pause.bottom <= delete.top, "the action buttons are one above the other")
         assertOneRow("detail row", page.textsOf("帳戶").first().laidOut, page.textsOf("美元帳戶").first().laidOut)
         if (designFont) {
-            // The sizes that `RecurringListScreen` draws at font scale 1.0: the button is as wide as the content and 40 high; a card is
-            // 182 high and the cards are 12 apart.
+            // The sizes that `RecurringListScreen` draws at font scale 1.0: the button is as wide as the content and 40 high; a card with one reason
+            // line is 203 high since stage 4 (the row 備註 of 25 is new; 178 before) and the cards are 16 apart, so the next card is 219 below.
             assertEquals(phone.widthDp - 32f, page.control("新增週期紀錄").rect.width)
             assertEquals(40f, page.control("新增週期紀錄").rect.height)
-            assertEquals(194f, page.textsOf("轉帳").first().laidOut.top - page.textsOf("支出").first().laidOut.top)
+            assertEquals(219f, page.textsOf("轉帳").first().laidOut.top - page.textsOf("支出").first().laidOut.top)
         }
     }
 
@@ -50,7 +63,7 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         openList()
 
         // A value of a detail row (account, category, note) takes one line and ends with an ellipsis.
-        check("longest", Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *")), tight)
+        check("longest", Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *", "${Longest.EXPENSE}（*")), tight)
     }
 
     @Test
@@ -62,7 +75,7 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         val page = check(
             "delete dialog",
-            Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *"), wraps = setOf("是否確認刪除*")),
+            Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *", "${Longest.EXPENSE}（*"), wraps = setOf("是否確認刪除*")),
             setOf("刪除", "取消", "確認"),
             top = true,
         )

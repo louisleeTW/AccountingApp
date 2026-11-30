@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -65,9 +66,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TITLE_ROW
 import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TYPE_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_RULE_VALUE_ROW
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceBudgetSummaryAutoSize
+import com.accountingapp.app.theme.tealFinanceStatValueTextStyle
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
-import com.accountingapp.app.theme.tealFinanceRuleNoteLine
-import com.accountingapp.app.theme.tealFinanceRuleNoteTextStyle
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.TextStyle
 import com.accountingapp.presentation.dialogButtonLook
@@ -79,7 +80,10 @@ import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.recurring.RecurringBar
 import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRingPart
+import com.accountingapp.domain.recurring.RecurringStats
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.RecurringAction
@@ -110,12 +114,10 @@ import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
-import com.accountingapp.app.theme.tealFinanceRuleCardHeight
-import com.accountingapp.app.theme.tealFinanceRuleNoteRowHeight
 
 /**
- * The 週期紀錄 page: the rules as cards, with pause, resume, edit, and delete. Every decision (rows, messages, the
- * mask, the dialog) comes from [RecurringListModel]; this code draws its state and sends the taps to it.
+ * The 週期紀錄 page: the totals, the four charts, and the rules as cards, with pause, resume, edit, and delete. Every decision (figures, rows,
+ * messages, the mask, the dialog) comes from [RecurringListModel]; this code draws its state ([RecurringListPage]) and sends the taps to it.
  */
 @Composable
 fun RecurringListScreen(
@@ -163,7 +165,7 @@ fun RecurringListScreen(
     LaunchedEffect(Unit) {
         try {
             val m = app.db {
-                RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday, app.recurringListMemory)
+                RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday, app.recurringListMemory, cards = it.cards)
             }
             model = m
             state = m.open()
@@ -243,37 +245,26 @@ fun RecurringListScreen(
 
     Column(Modifier.fillMaxSize()) {
         PageTopBar("週期紀錄", onBack)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(16.dp)) {
-                Button(
-                    onClick = onAdd,
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(24.dp))
-                    Text("新增週期紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                }
-                RuleList(
-                    state = state,
-                    onEdit = { id ->
-                        tap { m ->
-                            when (val result = app.db { m.tapEdit(id) }) {
-                                is RecurringEditResult.Open -> onEdit(result.ruleId)
-                                is RecurringEditResult.Rejected -> {
-                                    state = app.db { m.state }
-                                    load(m)
-                                }
-                                RecurringEditResult.Ignored -> Unit
-                            }
+        RecurringListPage(
+            state = state,
+            onAdd = onAdd,
+            onEdit = { id ->
+                tap { m ->
+                    when (val result = app.db { m.tapEdit(id) }) {
+                        is RecurringEditResult.Open -> onEdit(result.ruleId)
+                        is RecurringEditResult.Rejected -> {
+                            state = app.db { m.state }
+                            load(m)
                         }
-                    },
-                    onPause = { id -> change(RecurringAction.PAUSE.label) { it.pause(id) } },
-                    onResume = { id -> change(RecurringAction.RESUME.label) { it.resume(id) } },
-                    onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
-                )
-            }
-            if (state.busy) SavingLayer(savingLayerOf(LayerKind.RecurringList))
-        }
+                        RecurringEditResult.Ignored -> Unit
+                    }
+                }
+            },
+            onPause = { id -> change(RecurringAction.PAUSE.label) { it.pause(id) } },
+            onResume = { id -> change(RecurringAction.RESUME.label) { it.resume(id) } },
+            onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
     }
 
     ReportDialogOpen(state.deleteDialog != null, onDialogChange)
@@ -286,55 +277,236 @@ fun RecurringListScreen(
     }
 }
 
+/** The texts that the page draws and that `:shared` does not hold: the titles of the four charts (frame nodes 240:157, 240:168, 240:179, 240:206). */
+internal object RecurringListTexts {
+    const val MONTHLY_BARS = "每月收入與支出"
+    const val YEARLY_BARS = "每年收入與支出"
+    const val EXPENSE_RING = "支出規則佔比"
+    const val INCOME_RING = "收入規則佔比"
+
+    /** The description of a ring for a screen reader and for a test; the ring is not a control that has a text. */
+    const val RING_DESCRIPTION = "環形圖"
+}
+
+/** The parts of the page below the button 新增週期紀錄, in the order that the frames draw them (週期紀錄-清單.md 情境 載入). */
+internal enum class RecurringListSection {
+    LoadingTotals, LoadingCharts, LoadingRules, Totals, MonthlyBars, YearlyBars, ExpenseRing, IncomeRing, Rules, NoRules,
+}
+
+/**
+ * The parts that the page draws for [state]. While it loads: one loading card for the totals, one for the charts, one for the rules (frame
+ * `stage-4 週期紀錄 清單 載入中 統計圖表與清單`). After a read that has figures: the totals and the four charts, then the rules, or the message of no
+ * rule. After a failed first read, nothing (the totals, the charts, and the rows are blank).
+ */
+internal fun recurringListSections(state: RecurringListState): List<RecurringListSection> {
+    if (state.loading) return listOf(RecurringListSection.LoadingTotals, RecurringListSection.LoadingCharts, RecurringListSection.LoadingRules)
+    return buildList {
+        if (state.stats != null) {
+            addAll(
+                listOf(
+                    RecurringListSection.Totals, RecurringListSection.MonthlyBars, RecurringListSection.YearlyBars,
+                    RecurringListSection.ExpenseRing, RecurringListSection.IncomeRing,
+                ),
+            )
+        }
+        if (state.emptyText != null) add(RecurringListSection.NoRules) else if (state.rows.isNotEmpty()) add(RecurringListSection.Rules)
+    }
+}
+
+/** The bars of a pair of totals as `:shared` gives them (income, then expense): the first is green, the second red. */
+internal fun recurringBars(bars: List<RecurringBar>): List<ChartBar> = bars.mapIndexed { index, bar ->
+    ChartBar(bar.name, bar.amountText, bar.amount, if (index == 0) ChartBarKind.Income else ChartBarKind.Expense, bar.tapText)
+}
+
+/** The parts of a ring as `:shared` gives them; the arc of a part follows its amount. */
+internal fun recurringParts(parts: List<RecurringRingPart>): List<ChartPart> =
+    parts.map { ChartPart(it.name, it.amountText, it.shareText, it.amount, it.isOther, it.tapText) }
+
+/** The chart whose detail shows, and the bar or the part that it shows. */
+internal data class RecurringChartSelection(val chart: RecurringListSection, val index: Int)
+
+/**
+ * The page 週期紀錄 below the top bar: the button 新增週期紀錄, the totals, the four charts, and the rules, and the mask of an action over all of it. It
+ * draws [state] and sends the taps out. A tap on a bar or on a part of a ring shows its detail; a tap anywhere else closes it, and so does a change of
+ * the figures.
+ */
+@Composable
+internal fun RecurringListPage(
+    state: RecurringListState,
+    onAdd: () -> Unit,
+    onEdit: (String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selection = remember(state.stats) { mutableStateOf<RecurringChartSelection?>(null) }
+    val close = remember(selection) { { selection.value = null } }
+    Box(modifier) {
+        Column(Modifier.fillMaxSize().padding(16.dp).onAnyTap(close), Arrangement.spacedBy(16.dp)) {
+            Button(
+                onClick = onAdd,
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(24.dp))
+                Text("新增週期紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+            }
+            RuleList(state, selection.value, { selection.value = it }, onEdit, onPause, onResume, onDelete)
+        }
+        if (state.busy) SavingLayer(savingLayerOf(LayerKind.RecurringList))
+    }
+}
+
 @Composable
 private fun RuleList(
     state: RecurringListState,
+    selection: RecurringChartSelection?,
+    onSelect: (RecurringChartSelection?) -> Unit,
     onEdit: (String) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    val emptyText = state.emptyText
+    val stats = state.stats
+    fun selectedOf(chart: RecurringListSection): Int? = selection?.takeIf { it.chart == chart }?.index
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        when {
-            state.loading -> item { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
-            emptyText != null -> item {
-                // 71 high, the text line 21 at 25 below the card top (frame 40:27).
-                TableMessageCard(TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL) {
-                    Text(
-                        emptyText,
-                        Modifier.lineBox(TEAL_FINANCE_RULE_VALUE_ROW),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        recurringListSections(state).forEach { section ->
+            when (section) {
+                RecurringListSection.LoadingTotals, RecurringListSection.LoadingCharts, RecurringListSection.LoadingRules ->
+                    item(key = section) { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
+                RecurringListSection.Totals -> if (stats != null) item(key = section) { TotalsCard(stats) }
+                RecurringListSection.MonthlyBars -> if (stats != null) item(key = section) {
+                    BarChartCard(
+                        RecurringListTexts.MONTHLY_BARS, recurringBars(stats.monthlyBars), stats.barsEmptyText, selectedOf(section),
+                        onTap = { onSelect(RecurringChartSelection(section, it)) },
                     )
                 }
-            }
-            else -> items(state.rows, key = { it.id }) { row ->
-                RuleCard(
-                    row = row,
-                    onAction = { action ->
-                        when (action) {
-                            RecurringAction.EDIT -> onEdit(row.id)
-                            RecurringAction.PAUSE -> onPause(row.id)
-                            RecurringAction.RESUME -> onResume(row.id)
-                            RecurringAction.DELETE -> onDelete(row.id)
-                        }
-                    },
-                )
+                RecurringListSection.YearlyBars -> if (stats != null) item(key = section) {
+                    BarChartCard(
+                        RecurringListTexts.YEARLY_BARS, recurringBars(stats.yearlyBars), stats.barsEmptyText, selectedOf(section),
+                        onTap = { onSelect(RecurringChartSelection(section, it)) },
+                    )
+                }
+                RecurringListSection.ExpenseRing -> if (stats != null) item(key = section) {
+                    RingChartCard(
+                        RecurringListTexts.EXPENSE_RING, recurringParts(stats.expenseParts), stats.monthlyBars[1].name, stats.monthlyExpenseText,
+                        stats.expenseEmptyText, selectedOf(section), { index -> onSelect(index?.let { RecurringChartSelection(section, it) }) },
+                        RecurringListTexts.RING_DESCRIPTION,
+                    )
+                }
+                RecurringListSection.IncomeRing -> if (stats != null) item(key = section) {
+                    RingChartCard(
+                        RecurringListTexts.INCOME_RING, recurringParts(stats.incomeParts), stats.monthlyBars[0].name, stats.monthlyIncomeText,
+                        stats.incomeEmptyText, selectedOf(section), { index -> onSelect(index?.let { RecurringChartSelection(section, it) }) },
+                        RecurringListTexts.RING_DESCRIPTION,
+                    )
+                }
+                RecurringListSection.NoRules -> item(key = section) {
+                    // 71 high, the text line 21 at 25 below the card top (frame 40:27).
+                    TableMessageCard(TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL) {
+                        Text(
+                            state.emptyText.orEmpty(),
+                            Modifier.lineBox(TEAL_FINANCE_RULE_VALUE_ROW),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                        )
+                    }
+                }
+                RecurringListSection.Rules -> items(state.rows, key = { it.id }) { row ->
+                    RuleCard(
+                        row = row,
+                        onAction = { action ->
+                            when (action) {
+                                RecurringAction.EDIT -> onEdit(row.id)
+                                RecurringAction.PAUSE -> onPause(row.id)
+                                RecurringAction.RESUME -> onResume(row.id)
+                                RecurringAction.DELETE -> onDelete(row.id)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * One rule: type, amount and state as the title, the details as rows, the action icons on the right. The card is 178 high
- * (193 with two reason lines): padding 13, title row 27, rows of 21 and 4 apart (frame nodes 39:14, 40:53, 40:55 to 40:74).
+ * The four totals: 每月收入 and 每月支出 in the first row, 每年收入 and 每年支出 in the second, each a label of 12 and a figure of 20 Bold, green for
+ * income and red for expense (frame node 240:141: padding 16, rows 16 apart, columns 16 apart). The texts come from [RecurringStats].
+ */
+@Composable
+private fun TotalsCard(stats: RecurringStats) {
+    val monthly = stats.monthlyBars
+    val yearly = stats.yearlyBars
+    val income = MaterialTheme.extraColors.success
+    val expense = MaterialTheme.colorScheme.error
+    val cells = listOf(
+        Triple(monthly[0].name, stats.monthlyIncomeText, income),
+        Triple(monthly[1].name, stats.monthlyExpenseText, expense),
+        Triple(yearly[0].name, stats.yearlyIncomeText, income),
+        Triple(yearly[1].name, stats.yearlyExpenseText, expense),
+    )
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(17.dp)) {
+            // Two figures in a row as the frame draws them; when a figure is too long for its half of the row (a large system font, a huge amount)
+            // each figure has a row of its own, so that no figure is cut.
+            val sideBySide = textsFitSideBySide(cells.map { it.second }, tealFinanceStatValueTextStyle(MaterialTheme.typography), (maxWidth - 16.dp) / 2)
+            if (sideBySide) {
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                    cells.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                            pair.forEach { (label, value, color) -> TotalCell(label, value, color, Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                    cells.forEach { (label, value, color) -> TotalCell(label, value, color, Modifier.fillMaxWidth()) }
+                }
+            }
+        }
+    }
+}
+
+/** One total: a label of 12 with a line of 14 and a figure of 20 Bold with a line of 24, 2 apart. A figure that is wider than its column is drawn smaller, whole, on one line. */
+@Composable
+private fun TotalCell(label: String, value: String, color: Color, modifier: Modifier) {
+    val valueStyle = tealFinanceStatValueTextStyle(MaterialTheme.typography)
+    Column(modifier, Arrangement.spacedBy(2.dp)) {
+        Text(
+            label,
+            Modifier.lineBox(14.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            Modifier.lineBox(24.dp),
+            style = valueStyle,
+            color = color,
+            maxLines = 1,
+            autoSize = tealFinanceBudgetSummaryAutoSize(valueStyle),
+        )
+    }
+}
+
+/**
+ * One rule: type, amount and state as the title, the details as rows, the action icons on the right. The card is 203 high with one reason line (224 with
+ * two): padding 13, title row 27, six rows of 21 and 4 apart, the reason lines of 21 (frame nodes 240:222 to 240:243: 帳戶, 分類, 週期, 起始日, 備註, 說明).
  */
 @Composable
 private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     Surface(
-        Modifier.fillMaxWidth().heightIn(min = tealFinanceRuleCardHeight(row.reasonLines.size, row.hasReasons)),
+        Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -367,17 +539,16 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
                 DetailRow("分類") { DetailText(row.categoryText, singleLine = true) }
                 DetailRow("週期") { DetailText(row.periodText) }
                 DetailRow("起始日") { DetailText(row.startDateText) }
-                DetailRow("說明", minHeight = tealFinanceRuleNoteRowHeight(row.reasonLines.size, row.hasReasons)) {
+                // 備註 is one line, cut with … when it is too long; a press-and-hold shows the whole note (週期紀錄-清單.md 資料表格 備註: 提示 完整備註).
+                DetailRow("備註") {
+                    TooltipOnLongPress(row.noteTooltip, Modifier.fillMaxWidth()) { trigger ->
+                        DetailText(row.noteText, singleLine = true, modifier = trigger)
+                    }
+                }
+                // The reasons are plain text of 14, one per line, as every other row of the card (frame nodes 240:243, 240:743); the placeholder - is the same.
+                DetailRow("說明") {
                     Column(Modifier.fillMaxWidth()) {
-                        // Reason lines are 12 with lines of 18 (frame 40:74); the placeholder - is 14 with a line of 21.
-                        row.reasonLines.forEach {
-                            DetailText(
-                                it,
-                                color = if (row.hasReasons) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.onSurface,
-                                style = tealFinanceRuleNoteTextStyle(MaterialTheme.typography, row.hasReasons),
-                                line = tealFinanceRuleNoteLine(row.hasReasons),
-                            )
-                        }
+                        row.reasonLines.forEach { DetailText(it) }
                     }
                 }
             }
@@ -492,7 +663,7 @@ private fun StateTag(text: String, color: Color) {
 private const val RULE_LABEL_CHARACTERS = 4
 
 @Composable
-private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW, value: @Composable () -> Unit) {
+private fun DetailRow(label: String, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(
             label,
@@ -501,14 +672,15 @@ private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW
             style = MaterialTheme.typography.bodySmall,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
-        // Every value row is 21 high for any text (frames 40:60 to 40:72); the 說明 row is as high as its lines (36 for two reason lines).
-        Box(Modifier.weight(1f).heightIn(min = minHeight)) { value() }
+        // Every value row is 21 high for any text (frames 240:229 to 240:241); the 說明 row is as high as its lines (42 for two reason lines).
+        Box(Modifier.weight(1f).heightIn(min = TEAL_FINANCE_RULE_VALUE_ROW)) { value() }
     }
 }
 
 @Composable
 private fun DetailText(
     text: String,
+    modifier: Modifier = Modifier,
     singleLine: Boolean = false,
     color: Color = MaterialTheme.colorScheme.onSurface,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
@@ -516,7 +688,7 @@ private fun DetailText(
 ) {
     Text(
         text,
-        Modifier.lineBox(line),
+        modifier.lineBox(line),
         style = style,
         color = color,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
