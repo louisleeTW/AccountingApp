@@ -90,16 +90,22 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** A status store whose reads and writes can be told to fail, and then to work again. */
+/**
+ * A status store whose reads and writes can be told to fail, and then to work again. [monthReads] counts the reads of one month: the read
+ * of the page (`ReconciliationService.rows`) is the only code that makes one, so it counts the reads of the page wherever the model makes them.
+ */
 internal class FlakyEntries(private val inner: ReconciliationRepository = InMemoryReconciliationRepository()) : ReconciliationRepository {
     var failReads = false
     var failSaves = false
+    var monthReads = 0
+        private set
 
     override fun get(key: ReconciliationKey): ReconciliationEntry? = inner.get(key)
 
     override fun getAll(): List<ReconciliationEntry> = inner.getAll()
 
     override fun getOfMonth(month: YearMonth): List<ReconciliationEntry> {
+        monthReads++
         if (failReads) throw IllegalStateException("read failed")
         return inner.getOfMonth(month)
     }

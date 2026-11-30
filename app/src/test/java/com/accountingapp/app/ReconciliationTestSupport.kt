@@ -150,8 +150,12 @@ internal fun ComposeTestRule.spinnersOfTheTopWindow(): Int = TopWindow(this).spi
 
 /**
  * The mask of a dialog draws the one spinner of the frames (box K1: 32 dp, ring 3.2 dp) in the middle above its text [maskText], and the
- * spinner is on the screen, not only in the tree: the pixels on the middle line of its ring, which only the spinner can colour (the mask is
- * the surface colour everywhere else, `assertTheMaskHidesWhatLiesUnderIt`), are the arc or the track colour and never the surface colour.
+ * spinner is on the screen, not only in the tree. The animation clock is held and the window drawn at four times of the animation, and each
+ * time the 72 points on the middle line of the ring (which only the spinner can colour: the mask is the surface colour everywhere else,
+ * `assertTheMaskHidesWhatLiesUnderIt`) are checked one by one: a point is the arc colour (`scheme.primary`) or the track colour
+ * (`scheme.outlineVariant`) of the theme, exactly, and never anything else. Only the two radial ends of the arc may blend with the track under
+ * them, so at most 2 points of the 72 are neither. Over the four times, points of the arc colour and points of the track colour are both drawn
+ * (a ring in one colour, the surface colour, or a wrong arc or track colour fails).
  */
 internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, maskText: String) {
     val window = TopWindow(this)
@@ -166,17 +170,36 @@ internal fun ComposeTestRule.assertTheMaskDrawsTheSpinner(scheme: ColorScheme, m
     assertEquals(label.center.x, spinner.center.x, 1f, "the spinner stands over the middle of its text")
     assertTrue(spinner.bottom <= label.top, "the spinner stands above its text")
     val radius = (box - spec.ringWidth.value * density.density) / 2
-    val samples = 16
-    var onTheRing = 0
-    for (i in 0 until samples) {
-        val angle = 2 * PI * i / samples
-        val x = (spinner.center.x + radius * cos(angle)).toInt()
-        val y = (spinner.center.y + radius * sin(angle)).toInt()
-        val pixel = window.bitmap.getPixel(x, y)
-        assertTrue(pixel != scheme.surface.toArgb(), "the ring of the spinner is not drawn at ($x, $y): the pixel is the surface colour of the mask")
-        if (pixel == spec.arc.toArgb() || pixel == spec.track.toArgb()) onTheRing++
+    val samples = 72
+    var arcPoints = 0
+    var trackPoints = 0
+    mainClock.autoAdvance = false
+    try {
+        for (millis in listOf(0L, 350L, 700L, 1500L)) {
+            mainClock.advanceTimeBy(millis)
+            val bitmap = TopWindow(this).bitmap
+            val others = mutableListOf<String>()
+            for (i in 0 until samples) {
+                val angle = 2 * PI * i / samples
+                val x = (spinner.center.x + radius * cos(angle)).toInt()
+                val y = (spinner.center.y + radius * sin(angle)).toInt()
+                when (val pixel = bitmap.getPixel(x, y)) {
+                    spec.arc.toArgb() -> arcPoints++
+                    spec.track.toArgb() -> trackPoints++
+                    else -> others += "($x, $y) is ${Integer.toHexString(pixel)}"
+                }
+            }
+            assertTrue(
+                others.size <= 2,
+                "at $millis ms the ring of the spinner is the arc colour ${Integer.toHexString(spec.arc.toArgb())} or the track colour " +
+                    "${Integer.toHexString(spec.track.toArgb())} at every point but the two ends of the arc, and ${others.size} points are not: $others",
+            )
+        }
+    } finally {
+        mainClock.autoAdvance = true
     }
-    assertTrue(onTheRing >= samples / 2, "the ring of the spinner is the arc colour or the track colour: $onTheRing of $samples points")
+    assertTrue(arcPoints > 0, "the arc of the spinner is drawn in the arc colour")
+    assertTrue(trackPoints > 0, "the track of the spinner is drawn in the track colour")
 }
 
 /**

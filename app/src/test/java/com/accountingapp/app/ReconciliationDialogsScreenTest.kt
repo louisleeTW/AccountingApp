@@ -633,12 +633,15 @@ class ReconciliationDialogsScreenTest {
         h.actions.setActual("11600")
         val rowsBefore = h.state.rows
         val callsBefore = runner.calls
+        val readsBefore = world.entries.monthReads
         world.income(world.current, 100) // only a new read of the page shows this record (book amount 11,800)
         world.entries.failSaves = true
 
         h.actions.saveInput()
 
+        assertEquals(readsBefore, world.entries.monthReads, "the page is not read after the failure, in the model or in the screen")
         assertEquals(callsBefore + 1, runner.calls, "the write is the only call: no read of the page follows the failure")
+        assertNotNull(h.state.inputDialog, "the failed save keeps the dialog")
         assertEquals(rowsBefore, h.state.rows)
         assertEquals("NT$ 11,700", values(h.row("活存"))["帳面金額"], "a read after the failure would show NT$ 11,800")
         assertEquals(listOf("儲存失敗，請重新操作。" to true), h.shown)
@@ -853,12 +856,17 @@ class ReconciliationDialogsScreenTest {
         h.openAdjustment("活存")
         val rowsBefore = h.state.rows
         val callsBefore = runner.calls
+        val readsBefore = world.entries.monthReads
+        world.archive(world.cathay) // only a new read of the page shows this: 國泰卡 is not listed any more (the difference of 活存 stays)
         world.entries.failSaves = true
 
         h.actions.confirmAdjust()
 
+        assertEquals(readsBefore, world.entries.monthReads, "the page is not read after the failure, in the model or in the screen")
         assertEquals(callsBefore + 1, runner.calls, "the write is the only call: no read of the page follows the failure")
+        assertNotNull(h.state.adjustmentDialog, "the failed create keeps the dialog")
         assertEquals(rowsBefore, h.state.rows)
+        assertEquals(listOf("活存", "國泰卡", "玉山卡"), h.state.rows.map { it.name }, "a read after the failure would not list 國泰卡")
         assertEquals(listOf("建立失敗，請重新操作。" to true), h.shown)
     }
 
