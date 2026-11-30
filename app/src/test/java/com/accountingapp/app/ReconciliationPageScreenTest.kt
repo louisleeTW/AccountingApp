@@ -318,11 +318,12 @@ class ReconciliationPageScreenTest {
         val h = harness()
         h.actions.previousMonth()
         h.actions.previousMonth()
-        assertEquals("2026/08", h.state.monthText)
+        val monthBeforeTheReturn = h.state.monthText
 
         // The page is left and entered again: a new entry of the same screen state and model, as the app does for the next visit.
         runBlocking { h.actions.enter { world.model() } }
 
+        assertEquals("2026/08", monthBeforeTheReturn)
         assertEquals("2026/10", h.state.monthText)
         assertFalse(h.state.loading)
     }
@@ -1062,10 +1063,11 @@ class ReconciliationPageScreenTest {
         val h = harness()
 
         h.actions.edit(h.row("活存").key)
-
-        assertNull(h.state.inputDialog)
-        assertFalse(h.state.loading)
+        val afterEdit = h.state
         h.actions.previousMonth()
+
+        assertNull(afterEdit.inputDialog)
+        assertFalse(afterEdit.loading)
         assertEquals("2026/09", h.state.monthText)
     }
 
@@ -1086,9 +1088,10 @@ class ReconciliationPageScreenTest {
         val h = harness()
 
         h.actions.adjust(h.row("玉山卡").key)
-
-        assertNull(h.state.adjustmentDialog)
+        val afterAdjust = h.state
         h.actions.previousMonth()
+
+        assertNull(afterAdjust.adjustmentDialog)
         assertEquals("2026/09", h.state.monthText)
     }
 
@@ -1183,10 +1186,11 @@ class ReconciliationPageScreenTest {
         h.actions.confirmUndo()
 
         h.actions.confirmUndo()
-        assertEquals(2, h.shown.size)
+        val shownAfterTwoFailures = h.shown.toList()
         world.entries.failSaves = false
         h.actions.confirmUndo()
 
+        assertEquals(2, shownAfterTwoFailures.size)
         assertNull(h.state.cancelDialog)
         assertEquals("未對帳", h.row("活存").statusText)
         assertEquals("取消成功，此對象(活存)已改為未對帳。" to false, h.shown.last())
@@ -1528,10 +1532,13 @@ class ReconciliationPageContentTest {
     fun theNextMonthIconTakesTheTapBeforeTheCurrentMonthAndTheTitleShowsInTheSwitcher() {
         show()
 
-        assertEquals(0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)).fetchSemanticsNodes().size)
+        val disabledAtTheStart = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled)).fetchSemanticsNodes().size
         tap("上個月")
-        assertTrue("2026/09" in texts)
+        val textsAfterPrevious = texts
         tap("下個月")
+
+        assertEquals(0, disabledAtTheStart)
+        assertTrue("2026/09" in textsAfterPrevious)
         assertTrue("2026/10" in texts)
     }
 
@@ -1548,14 +1555,15 @@ class ReconciliationPageContentTest {
         world.accounts.create(name, AccountType.CURRENT, 52_350)
         show()
         val nameNode = { compose.onAllNodes(hasText(name), useUnmergedTree = true)[0] }
-        assertEquals(1, texts.count { it == name }, "the card shows the name once. Texts: $texts")
+        val textsAtTheStart = texts
 
         nameNode().performTouchInput { click() }
         compose.waitForIdle()
-        assertEquals(1, texts.count { it == name }, "a tap on the name shows no tooltip")
-
+        val textsAfterTheTap = texts
         longPress(nameNode())
 
+        assertEquals(1, textsAtTheStart.count { it == name }, "the card shows the name once. Texts: $textsAtTheStart")
+        assertEquals(1, textsAfterTheTap.count { it == name }, "a tap on the name shows no tooltip")
         assertEquals(2, texts.count { it == name }, "the name of the card and the tooltip with the whole name. Texts: $texts")
     }
 
@@ -1599,8 +1607,10 @@ class ReconciliationPageContentTest {
         show()
 
         tap("上個月")
-        assertFalse("上個月" in texts, "Texts: $texts")
+        val textsAfterPrevious = texts
         tap("下個月")
+
+        assertFalse("上個月" in textsAfterPrevious, "Texts: $textsAfterPrevious")
         assertFalse("下個月" in texts, "Texts: $texts")
     }
 
@@ -1801,15 +1811,18 @@ class ReconciliationPageContentTest {
         runner.gate = CompletableDeferred()
 
         tap("確認")
-
-        assertTrue("處理中" in texts, "mask text. Texts: $texts")
-        assertTrue(screen.page.cancelDialog!!.saving)
+        val textsWhileTheWriteRuns = texts
+        val savingWhileTheWriteRuns = screen.page.cancelDialog?.saving
         // Another tap on 確認 or 取消 while the write runs starts nothing.
         tap("確認")
         tap("取消")
-        assertTrue(screen.page.cancelDialog != null)
+        val dialogAfterTheTaps = screen.page.cancelDialog
         runner.gate!!.complete(Unit)
         compose.waitForIdle()
+
+        assertTrue("處理中" in textsWhileTheWriteRuns, "mask text. Texts: $textsWhileTheWriteRuns")
+        assertEquals(true, savingWhileTheWriteRuns)
+        assertTrue(dialogAfterTheTaps != null)
         assertFalse("處理中" in texts)
         assertEquals(listOf("取消成功，此對象(活存)已改為未對帳。" to false), shown)
     }
@@ -2005,23 +2018,23 @@ class ReconciliationPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         open()
 
         val home = audit()
+        tap("對帳")
+        waitFor(lastMonthText)
+        settle()
+        val page = audit()
+        tap("返回")
+        waitFor("新增紀錄")
+        settle()
+
         // The three buttons stand in one row with the title where they fit (frame 244:5); on a phone with less room 對帳 goes to the second line.
         assertOneRow("buttons of the title row", home.control("週期紀錄").rect, home.control("商店").rect)
         val fitsOneRow = home.control("對帳").rect.top < home.control("商店").rect.bottom
         if (phone.widthDp >= 448 && phone.fontScale == 1f) assertTrue(fitsOneRow, "the three buttons are on one row on a wide phone")
         if (fitsOneRow) assertOneRow("three buttons", home.control("商店").rect, home.control("對帳").rect)
-        tap("對帳")
-        waitFor(lastMonthText)
-        settle()
-
-        val page = audit()
         assertTrue(page.texts.any { it.text == "對帳" }, "the title of the page. Texts: ${page.texts.map { it.text }}")
         assertTrue(page.texts.any { it.text == lastMonthText })
         assertTrue(page.texts.none { it.text == "新增紀錄" }, "the home page is gone")
         assertTrue((BOTTOM_BAR - "帳戶").none { label -> page.texts.any { it.text == label } }, "the page has no bottom bar")
-        tap("返回")
-        waitFor("新增紀錄")
-        settle()
         assertTrue(audit().texts.none { it.text == lastMonthText })
     }
 
@@ -2313,7 +2326,7 @@ class ReconciliationPageThemeOnlyTest {
     }
 
     @Test
-    fun theHomeButtonAndTheIconsHoldNoLiteralColourEither() {
+    fun theIconsFileHoldsNoLiteralColourOtherThanBlack() {
         val found = ThemeOnlyScan.literalsFoundIn(listOf("theme/Icons.kt")).filterNot { it.contains("SolidColor(Color.Black)") || it.contains("Color.Black") }
 
         assertEquals(emptyList(), found)
