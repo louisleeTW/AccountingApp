@@ -140,6 +140,7 @@ import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.DeleteOutcome
 import com.accountingapp.presentation.HomeModel
+import com.accountingapp.presentation.HomeView
 import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.MonthlyViewModel
@@ -750,15 +751,14 @@ private fun RecordOptionPicker(
 }
 
 /**
- * The home page, drawn like the `stage-2 ` frames of 首頁總覽: top bar with the 週期紀錄 button, total assets card,
- * 新增紀錄 button, and the account area. Everything that decides what the account area shows comes from [homeView]
- * (`:shared`); the Compose state that holds each value is listed here:
+ * The home page, drawn like the `stage-4 ` frames of 首頁總覽: top bar with the buttons 週期紀錄, 商店 and 對帳, the hint 上個月尚未對帳 when
+ * it applies, the total card (總資產, then 信用卡未繳 and 淨資產), the button 新增紀錄, and the account area with the group 點數. Everything
+ * that decides what the page shows comes from [homeView] (`:shared`); this function holds the Compose state of the page and reads:
  * - [page] (an immutable [HomePageState] that [HomePageModel] returns: last loaded content, loading, load failure);
  * - [holdLoading] (a parameter, from `CatchUpState.holdsHome` in `AppRoot`): the catch-up of the app start runs;
  * - [reloadKey] (from `AppRoot`): a navigation to home, or a catch-up that generated records, reads again.
- * All of them are read in the body, so a change of any one redraws the page.
+ * All of them are read in the body, and [HomeContent] gets the view of them as one value, so a change of any one redraws the page.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     app: AppContainer,
@@ -782,25 +782,50 @@ fun HomeScreen(
         if (holdLoading) return@LaunchedEffect
         page = pageModel.beginLoad()
         val end = app.db { services ->
-            pageModel.load { HomeModel(AccountListModel(services.accounts, services.balances)).load() }
+            pageModel.load {
+                HomeModel(AccountListModel(services.accounts, services.balances), services.cardUnpaid, services.reconciliation).load()
+            }
         }
         page = end.page
         end.message?.let { onMessage(it.message, true) }
         pulled = false
     }
 
-    val view = page.view(holdLoading)
+    HomeContent(
+        view = page.view(holdLoading),
+        refreshing = pulled && page.loading,
+        onRefresh = {
+            if (page.acceptsRefresh(holdLoading)) {
+                pulled = true
+                refreshKey++
+            }
+        },
+        onAddRecord = onAddRecord,
+        onOpenRecurring = onOpenRecurring,
+        onOpenStores = onOpenStores,
+        onOpenReconciliation = onOpenReconciliation,
+    )
+}
+
+/** The home page of one [view]: the page without its state holders, so that each state of the frames can be drawn from the view that `:shared` gives for it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeContent(
+    view: HomeView,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onAddRecord: () -> Unit,
+    onOpenRecurring: () -> Unit,
+    onOpenStores: () -> Unit,
+    onOpenReconciliation: () -> Unit,
+) {
     val sections = homeSections(view.body)
+    val hint = homeHint(view)
     Column(Modifier.fillMaxSize()) {
         PageTopBar("首頁", endItems = homeActionButtons(onOpenRecurring, onOpenStores, onOpenReconciliation))
         PullToRefreshBox(
-            isRefreshing = pulled && page.loading,
-            onRefresh = {
-                if (page.acceptsRefresh(holdLoading)) {
-                    pulled = true
-                    refreshKey++
-                }
-            },
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             // The whole content scrolls (frame 窄版 390): the total card stays above the account list.
@@ -809,7 +834,11 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (sections.showsTotalCard) item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
+                // The hint stands above the total card (frame 244:108), 12 above it as the other parts of the page are.
+                hint?.let { item { UnreconciledHint(it, onOpenReconciliation, Modifier.padding(bottom = 4.dp)) } }
+                if (sections.showsTotalCard) {
+                    item { TotalAssetsCard(view.totalText, view.creditCardUnpaidText, view.netAssetsText, Modifier.padding(bottom = 4.dp)) }
+                }
                 item {
                     Button(
                         onClick = onAddRecord,
@@ -820,29 +849,75 @@ fun HomeScreen(
                         Text("新增紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                if (sections.showsAccountsLabel) item {
-                    // 17 high (frames 44:19, 44:92, 44:140): the first card starts at 259.
-                    Text(
-                        "帳戶",
-                        Modifier.padding(top = 4.dp).exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                    )
-                }
-                // The first load failed: no total card, no label, no list (frame 119:257); only the message shows.
+                if (sections.showsAccountsLabel) item { HomeSectionLabel("帳戶", Modifier.padding(top = 4.dp)) }
+                // The first load failed: no total card, no label, no list (frame 244:620); only the message shows.
                 if (sections.showsAccountArea) when (val body = view.body) {
                     HomeBody.Loading -> item { LoadingCard(LoadingSite.Home, margin = 0.dp) }
                     HomeBody.Unavailable -> Unit
                     is HomeBody.Empty -> item { EmptyCard(body.message) }
-                    is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }
+                    is HomeBody.Accounts -> {
+                        items(body.otherRows, key = { it.id }) { HomeAccountCard(it) }
+                        // The group 點數 comes after the other accounts (frame 244:2); alone it takes the place of the label 帳戶 (frame 244:314).
+                        if (body.pointsRows.isNotEmpty()) {
+                            item(key = "points-group-title") {
+                                HomeSectionLabel(
+                                    body.pointsGroupTitle ?: HomeModel.POINTS_GROUP_TITLE,
+                                    Modifier.padding(top = if (body.otherRows.isEmpty()) 4.dp else 8.dp),
+                                )
+                            }
+                            items(body.pointsRows, key = { it.id }) { HomeAccountCard(it) }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+/** A label above a group of cards (帳戶, 點數): 17 high (frames 244:2, 244:314), muted. */
+@Composable
+private fun HomeSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
+        style = MaterialTheme.typography.labelLarge,
+        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+    )
+}
+
+/** The colours of the hint 上個月尚未對帳 (frame 244:108): the warning colour for the border and the mark, the surface for the fill. */
+internal class HomeHintColors(val border: Color, val fill: Color, val text: Color, val chevron: Color)
+
+internal fun homeHintColors(scheme: ColorScheme, extra: TealFinanceExtraColors): HomeHintColors =
+    HomeHintColors(border = extra.warning, fill = scheme.surface, text = scheme.onSurface, chevron = tealFinanceSecondaryTextColor(scheme))
+
 /**
- * The buttons at the end of the top bar (frames 97:80, 244:5): 週期紀錄 and 商店 together, and 對帳 after them, 8 apart. They are two parts of the
+ * The hint 上個月尚未對帳 (frame 244:108): one button of the page, a card with the warning border, the warning mark, the text, and a
+ * chevron at the end. A tap opens the reconciliation page, which opens on the last month.
+ */
+@Composable
+private fun UnreconciledHint(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colours = homeHintColors(MaterialTheme.colorScheme, MaterialTheme.extraColors)
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colours.fill)
+            .border(1.dp, colours.border, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(20.dp), tint = colours.border)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colours.text)
+        Icon(TealFinanceIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = colours.chevron)
+    }
+}
+
+/**
+ * The buttons at the end of the top bar (frames 244:5, 244:111): 週期紀錄 and 商店 together, and 對帳 after them, 8 apart. They are two parts of the
  * bar, so with less room (a narrow phone, a larger system font) 對帳 goes to the next line while 週期紀錄 and 商店 stay together.
  */
 private fun homeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit, onOpenReconciliation: () -> Unit): List<@Composable () -> Unit> = listOf(
@@ -873,17 +948,38 @@ private fun TonalPillButton(icon: ImageVector, label: String, onClick: () -> Uni
     }
 }
 
+/**
+ * The total card (frames 244:2, 244:452): 總資產 with its amount, a line, and under it 信用卡未繳 and 淨資產 side by side. Before a load ends all
+ * three amounts read `—`.
+ */
 @Composable
-private fun TotalAssetsCard(totalText: String, modifier: Modifier = Modifier) {
+private fun TotalAssetsCard(totalText: String, cardUnpaidText: String, netAssetsText: String, modifier: Modifier = Modifier) {
     Column(modifier.cardModifier().padding(16.dp), Arrangement.spacedBy(4.dp)) {
-        Text("總資產", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(HomeModel.TOTAL_LABEL, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         Text(totalText, style = MaterialTheme.typography.headlineMedium)
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+            HorizontalDivider(color = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                HomeFigure(HomeModel.CARD_UNPAID_LABEL, cardUnpaidText, Modifier.weight(1f))
+                HomeFigure(HomeModel.NET_ASSETS_LABEL, netAssetsText, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** One of the two figures under the line of the total card: the label (muted) and the amount (bold). */
+@Composable
+private fun HomeFigure(label: String, amountText: String, modifier: Modifier = Modifier) {
+    Column(modifier, Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(amountText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
     }
 }
 
 /**
- * One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. A
- * foreign account has the approximate TWD value as a second, muted line under the balance (frames 97:2, 97:97).
+ * One account: name (with the warning mark when below its minimum balance) and type on the left, then under the type the line 信用卡未繳
+ * with the unpaid sum of its cards when it has one; the balance on the right. A foreign account has the approximate TWD value as a second,
+ * muted line under the balance (frames 244:2, 244:212). A points account has its points balance only.
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
@@ -894,7 +990,9 @@ private fun HomeAccountCard(account: HomeAccount) {
     ) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             AccountNameRow(account.name, account.warningHint)
-            Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            homeInfoLines(account).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            }
         }
         val lines = homeBalanceLines(account)
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -911,12 +1009,22 @@ internal data class HomeSections(val showsTotalCard: Boolean, val showsAccountsL
 
 /**
  * The first load failure shows no total card, no 帳戶 label, and no list: [HomeSections.showsAccountArea] is false, so the screen
- * draws no row, no card, and no skeleton there (首頁總覽-首頁 情境, frame 119:257). Every other area keeps all three: Loading (the
- * total reads —), the accounts, the empty card, and the earlier content after a later failure.
+ * draws no row, no card, and no skeleton there (首頁總覽-首頁 情境, frame 244:620). A page with only points accounts shows the group 點數 in
+ * place of the label 帳戶 (frame 244:314). Every other area keeps all three: Loading (the figures read —), the accounts, the empty card, and
+ * the earlier content after a later failure.
  */
-internal fun homeSections(body: HomeBody): HomeSections =
-    if (body == HomeBody.Unavailable) HomeSections(showsTotalCard = false, showsAccountsLabel = false, showsAccountArea = false)
-    else HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true)
+internal fun homeSections(body: HomeBody): HomeSections = when {
+    body == HomeBody.Unavailable -> HomeSections(showsTotalCard = false, showsAccountsLabel = false, showsAccountArea = false)
+    body is HomeBody.Accounts && body.otherRows.isEmpty() && body.pointsRows.isNotEmpty() ->
+        HomeSections(showsTotalCard = true, showsAccountsLabel = false, showsAccountArea = true)
+    else -> HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true)
+}
+
+/** The text of the hint 上個月尚未對帳, or null when the hint does not show (the view says so; it is false without content). */
+internal fun homeHint(view: HomeView): String? = HomeModel.UNRECONCILED_HINT.takeIf { view.showsUnreconciledHint }
+
+/** The lines of the left column of a home card under the name: the type, and for an account with an active card the line 信用卡未繳. */
+internal fun homeInfoLines(account: HomeAccount): List<String> = listOfNotNull(account.typeLabel, account.cardUnpaidLine)
 
 /** The lines of the balance column of a home card: the balance, and for a foreign account the approximate TWD value. */
 internal fun homeBalanceLines(account: HomeAccount): List<String> = listOfNotNull(account.balanceText, account.twdValueText)
