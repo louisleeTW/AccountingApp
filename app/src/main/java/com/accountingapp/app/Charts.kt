@@ -314,7 +314,8 @@ internal fun ChartEmpty(text: String, minHeight: Dp = 57.dp) {
 
 /**
  * The detail that a tap shows: the text on the inverse colour of the theme, 8 high above and below, 12 left and right (frame node 240:1002). The
- * [compact] detail of the month charts is 12 Medium with 6 above and below and 10 left and right (frame node 251:434).
+ * [compact] detail of the month charts is 12 Medium with 6 above and below and 10 left and right (frame node 251:434); it takes one line and
+ * draws a smaller text when the text is wider than the room that the plot gives it (a large system font, a huge amount), so that nothing is cut.
  */
 @Composable
 internal fun ChartTooltip(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
@@ -326,7 +327,7 @@ internal fun ChartTooltip(text: String, modifier: Modifier = Modifier, compact: 
                 style = tealFinanceChartTipTextStyle(MaterialTheme.typography),
                 color = MaterialTheme.colorScheme.inverseOnSurface,
                 maxLines = 1,
-                softWrap = false,
+                autoSize = tealFinanceBudgetSummaryAutoSize(tealFinanceChartTipTextStyle(MaterialTheme.typography)),
             )
         } else {
             Text(
@@ -641,11 +642,18 @@ internal data class ChartLinePoint(val label: String, val value: Long, val tapTe
 /** Which of the two bars of a month a tap or a detail belongs to. */
 internal enum class ChartBarSide { Income, Expense }
 
+/** The distance between two labels under the plot at the normal font: every second month; with a large system font, [MONTH_AXIS_LARGE_FONT_STEP]. */
+internal const val MONTH_AXIS_LABEL_STEP = 2
+internal const val MONTH_AXIS_LARGE_FONT_STEP = 4
+
+/** The font scale above which a label is wider than two slots of the plot on the narrow phone (52 dp against 48 dp at 2.0), so the labels stand 4 months apart. */
+internal const val MONTH_AXIS_LARGE_FONT_SCALE = 1.3f
+
 /**
- * The months that have a label under the bars and under the line: the last month, and every second month before it (frame nodes 251:428 to
- * 251:433: 25/12, 26/02, ... 26/10 of the months 25/11 to 26/10).
+ * The months that have a label under the bars and under the line: the last month, and every [step]th month before it (frame nodes 251:428 to
+ * 251:433: 25/12, 26/02, ... 26/10 of the months 25/11 to 26/10, with the step 2).
  */
-internal fun monthAxisLabelIndexes(count: Int): List<Int> = (0 until count).filter { (count - 1 - it) % 2 == 0 }
+internal fun monthAxisLabelIndexes(count: Int, step: Int = MONTH_AXIS_LABEL_STEP): List<Int> = (0 until count).filter { (count - 1 - it) % step == 0 }
 
 /**
  * The height of each point of the line as a share from 0 (the lowest value) to 1 (the highest), in proportion to its value. Equal values stand
@@ -727,6 +735,9 @@ private fun BoxScope.MonthRingDetail(part: ChartPart) {
     }
 }
 
+/** The font scale from which a row of the legend of the month ring puts the share under the amount. */
+internal const val MONTH_LEGEND_STACK_FONT_SCALE = 1.5f
+
 /**
  * The legend of the month ring (node 251:362): one row for each block with its colour, name, amount, and share; the row of the [selected] block
  * is filled with the border colour. A tap on a row selects its block.
@@ -734,6 +745,7 @@ private fun BoxScope.MonthRingDetail(part: ChartPart) {
 @Composable
 private fun MonthRingLegend(parts: List<ChartPart>, selected: Int?, onSelect: (Int?) -> Unit, colorOf: (Int, Boolean) -> Color) {
     val scheme = MaterialTheme.colorScheme
+    val stacked = LocalDensity.current.fontScale >= MONTH_LEGEND_STACK_FONT_SCALE
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_LEGEND_ROW_GAP)) {
         parts.forEachIndexed { index, part ->
             Row(
@@ -741,7 +753,7 @@ private fun MonthRingLegend(parts: List<ChartPart>, selected: Int?, onSelect: (I
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.extraSmall)
                     .then(if (selected == index) Modifier.background(scheme.outlineVariant) else Modifier)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index) }
+                    .plainButton { onSelect(index) }
                     .padding(horizontal = TEAL_FINANCE_LEGEND_ROW_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_LEGEND_ROW_PADDING_VERTICAL),
                 Arrangement.spacedBy(8.dp),
                 Alignment.CenterVertically,
@@ -749,14 +761,29 @@ private fun MonthRingLegend(parts: List<ChartPart>, selected: Int?, onSelect: (I
                 Box(Modifier.size(TEAL_FINANCE_LEGEND_DOT).background(colorOf(index, part.isOther), TealFinancePillShape))
                 val style = tealFinanceChartLegendTextStyle(MaterialTheme.typography)
                 Text(part.name, Modifier.weight(1f).textLine(17.dp), style = style, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    part.amountText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_AMOUNT_WIDTH).textLine(17.dp), style = style,
-                    color = scheme.onSurface, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-                )
-                Text(
-                    part.shareText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_SHARE_WIDTH).textLine(17.dp), style = style,
-                    color = tealFinanceSecondaryTextColor(scheme), textAlign = TextAlign.End, maxLines = 1, softWrap = false,
-                )
+                val amount: @Composable () -> Unit = {
+                    Text(
+                        part.amountText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_AMOUNT_WIDTH).textLine(17.dp), style = style,
+                        color = scheme.onSurface, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                    )
+                }
+                val share: @Composable () -> Unit = {
+                    Text(
+                        part.shareText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_SHARE_WIDTH).textLine(17.dp), style = style,
+                        color = tealFinanceSecondaryTextColor(scheme), textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                    )
+                }
+                // With a large system font the amount and the share do not stand side by side on the narrow phone: the share goes under the amount, and only
+                // the name ends with an ellipsis.
+                if (stacked) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        amount()
+                        share()
+                    }
+                } else {
+                    amount()
+                    share()
+                }
             }
         }
     }
@@ -810,9 +837,11 @@ private fun MonthBars(bars: List<ChartMonthBar>, selected: Pair<Int, ChartBarSid
         labels = bars.map { it.label },
         tip = { slot ->
             selected?.let { (index, side) ->
+                // A selection that has no bar in the list draws no detail (as `BarChart` does).
+                val bar = bars.getOrNull(index) ?: return@let null
                 val offset = (TEAL_FINANCE_MONTH_BAR_WIDTH + TEAL_FINANCE_MONTH_BAR_GAP) / 2
                 PlotTip(
-                    if (side == ChartBarSide.Income) bars[index].incomeTapText else bars[index].expenseTapText,
+                    if (side == ChartBarSide.Income) bar.incomeTapText else bar.expenseTapText,
                     slot * index + slot / 2 + if (side == ChartBarSide.Income) -offset else offset,
                     TEAL_FINANCE_PLOT_BASELINE - heightOf(index, side),
                 )
@@ -830,7 +859,7 @@ private fun MonthBars(bars: List<ChartMonthBar>, selected: Pair<Int, ChartBarSid
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index, side) }
+                                .plainButton { onSelect(index, side) }
                                 .semantics { contentDescription = if (income) bar.incomeTapText else bar.expenseTapText },
                             contentAlignment = if (income) Alignment.BottomEnd else Alignment.BottomStart,
                         ) {
@@ -877,7 +906,9 @@ private fun MonthLine(points: List<ChartLinePoint>, selected: Int?, onSelect: (I
     fun yOf(index: Int): Dp = TEAL_FINANCE_LINE_BOTTOM - (TEAL_FINANCE_LINE_BOTTOM - TEAL_FINANCE_LINE_TOP) * fractions[index]
     MonthPlot(
         labels = points.map { it.label },
-        tip = { slot -> selected?.let { PlotTip(points[it].tapText, slot * it + slot / 2, yOf(it) - TEAL_FINANCE_LINE_DOT_SELECTED / 2) } },
+        tip = { slot ->
+            selected?.takeIf { it in points.indices }?.let { PlotTip(points[it].tapText, slot * it + slot / 2, yOf(it) - TEAL_FINANCE_LINE_DOT_SELECTED / 2) }
+        },
     ) { slot ->
         Canvas(Modifier.fillMaxSize()) {
             val centers = fractions.indices.map { Offset(slot.toPx() * (it + 0.5f), yOf(it).toPx()) }
@@ -898,7 +929,7 @@ private fun MonthLine(points: List<ChartLinePoint>, selected: Int?, onSelect: (I
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index) }
+                        .plainButton { onSelect(index) }
                         .semantics { contentDescription = point.tapText },
                 )
             }
@@ -916,7 +947,8 @@ private class PlotTip(val text: String, val anchorX: Dp, val anchorY: Dp)
 @Composable
 private fun MonthPlot(labels: List<String>, tip: (Dp) -> PlotTip?, content: @Composable BoxScope.(Dp) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val labelled = monthAxisLabelIndexes(labels.size)
+    val fontScale = LocalDensity.current.fontScale
+    val labelled = monthAxisLabelIndexes(labels.size, if (fontScale > MONTH_AXIS_LARGE_FONT_SCALE) MONTH_AXIS_LARGE_FONT_STEP else MONTH_AXIS_LABEL_STEP)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val slot = maxWidth / labels.size.coerceAtLeast(1)
         Column(Modifier.fillMaxWidth()) {
@@ -997,6 +1029,11 @@ internal fun ChartSkeletonCard(title: String, loadingText: String, modifier: Mod
         }
     }
 }
+
+/** The tap area of a month chart part: it takes a tap as a button, and shows no ripple (the selected part is drawn by the chart). */
+@Composable
+private fun Modifier.plainButton(onClick: () -> Unit): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button, onClick = onClick)
 
 /**
  * A text that is as high as the layer box of its frame ([box]) at the normal font size, and as high as the line height of its style at a larger
