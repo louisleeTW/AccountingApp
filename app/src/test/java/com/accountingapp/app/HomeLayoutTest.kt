@@ -1,7 +1,14 @@
 package com.accountingapp.app
 
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performScrollToNode
+import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.card.CardDraft
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The 首頁 page as a phone draws it (frames 97:2, 97:80, 97:97 of `HomeScreen`): the title row with the buttons 週期紀錄 and 商店, the
@@ -10,6 +17,12 @@ import kotlin.test.assertEquals
 class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     /** The fixed labels of the page: with the largest font they still take one line, whole, inside the window. */
     private val tight = setOf("首頁", "週期紀錄", "商店", "新增紀錄") + BOTTOM_BAR
+
+    /** The fixed labels that the stage-4 page adds: the hint, the figures of the total card, the label 帳戶 and the title 點數. */
+    private val tightStage4 = tight + setOf("上個月尚未對帳", "總資產", "信用卡未繳", "淨資產", "帳戶", "點數")
+
+    /** A points account name of the longest length that the app accepts (20 characters). */
+    private val longPointsName = "全國加油站與便利商店聯名會員紅利點數專用"
 
     @Test
     fun withTheDataOfTheDesignNoTextWrapsOrIsCutAndNoPartsOverlap() {
@@ -52,5 +65,47 @@ class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         open()
 
         check("empty", Allowed(wraps = setOf("尚無帳戶*")), tight)
+    }
+
+    @Test
+    fun withACreditCardAPointsAccountAndTheHintNoTextWrapsOrIsCutAndTheCardLineStandsUnderTheType() {
+        seed { s ->
+            val salary = seedTypical(s, today).salary
+            s.cards.create(CardDraft("玉山卡", salary, initialUnpaid = 12_800))
+            s.accounts.create("商店會員點數", AccountType.POINTS, 0, pointsUnit = "點", initialPoints = 1_234)
+        }
+        open()
+
+        val page = check("typicalWithCardPointsAndHint", tight = tightStage4)
+
+        assertTrue(page.texts.any { it.text == "上個月尚未對帳" }, "the hint shows. Texts: ${page.texts.map { it.text }}")
+        // The row of the account is below the window with a larger font (the page scrolls): it comes into the window first.
+        compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText("信用卡未繳 NT$ 12,800"))
+        compose.waitForIdle()
+        val shown = audit()
+        val name = shown.text("薪資帳戶").laidOut
+        val type = shown.textsOf("活存").first { it.laidOut.left == name.left }.laidOut
+        val cardLine = shown.text("信用卡未繳 NT$ 12,800")
+        // The line stands under the type, from the same left edge, and takes one line.
+        assertEquals(name.left, cardLine.laidOut.left)
+        assertTrue(cardLine.laidOut.top >= type.bottom, "the card line is under the type: $type, ${cardLine.laidOut}")
+        assertEquals(1, cardLine.lines)
+    }
+
+    @Test
+    fun withTheLongestNamesAndAmountsAndTwoCardsAPointsAccountAndTheHintEveryAmountAndTheCardLineShowWhole() {
+        seed { s ->
+            val ids = seedLongest(s, today)
+            s.cards.create(CardDraft("甲卡", ids.a, initialUnpaid = Longest.MAX_TWD))
+            s.cards.create(CardDraft("乙卡", ids.a, initialUnpaid = Longest.MAX_TWD))
+            s.accounts.create(longPointsName, AccountType.POINTS, 0, pointsUnit = "點", initialPoints = 999_999_999)
+        }
+        open()
+
+        // A name takes one line and ends with an ellipsis; the amounts of the total card may take a second line (as in the case of the longest data).
+        val page = check("longestWithCardsPointsAndHint", Allowed(ellipsis = Longest.ACCOUNT_NAMES + longPointsName, wraps = setOf("NT$ *", "-NT$ *")), tightStage4)
+
+        assertTrue(page.texts.any { it.text == "上個月尚未對帳" }, "the hint shows. Texts: ${page.texts.map { it.text }}")
+        // The line 信用卡未繳 of the account with the two cards is not allowed to wrap: `check` reads it at every scroll position of the page.
     }
 }

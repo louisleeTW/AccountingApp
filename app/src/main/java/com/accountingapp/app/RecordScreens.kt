@@ -977,29 +977,30 @@ private fun HomeFigure(label: String, amountText: String, modifier: Modifier = M
 }
 
 /**
- * One account: name (with the warning mark when below its minimum balance) and type on the left, then under the type the line 信用卡未繳
- * with the unpaid sum of its cards when it has one; the balance on the right. A foreign account has the approximate TWD value as a second,
- * muted line under the balance (frames 244:2, 244:212). A points account has its points balance only.
+ * One account: name (with the warning mark when below its minimum balance) and type on the left, the balance on the right. A foreign account
+ * has the approximate TWD value as a second, muted line under the balance (frames 244:2, 244:212). A points account has its points balance only.
+ * The line 信用卡未繳 of an account with an active card stands under the type, from the left edge, over the whole width of the card: the
+ * balance column keeps its width first, so a line in the left column would wrap with a larger font or a long amount.
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
-    Row(
-        Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            AccountNameRow(account.name, account.warningHint)
-            homeInfoLines(account).forEach {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+    val info = homeInfoLines(account)
+    Column(Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+                AccountNameRow(account.name, account.warningHint)
+                Text(info.first(), style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            }
+            val lines = homeBalanceLines(account)
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                lines.getOrNull(1)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme), maxLines = 1)
+                }
             }
         }
-        val lines = homeBalanceLines(account)
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            lines.getOrNull(1)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme), maxLines = 1)
-            }
+        info.drop(1).forEach {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         }
     }
 }
@@ -1023,7 +1024,7 @@ internal fun homeSections(body: HomeBody): HomeSections = when {
 /** The text of the hint 上個月尚未對帳, or null when the hint does not show (the view says so; it is false without content). */
 internal fun homeHint(view: HomeView): String? = HomeModel.UNRECONCILED_HINT.takeIf { view.showsUnreconciledHint }
 
-/** The lines of the left column of a home card under the name: the type, and for an account with an active card the line 信用卡未繳. */
+/** The lines of a home card under the name: the type (beside the balance), and for an account with an active card the line 信用卡未繳 (under the row, over its whole width). */
 internal fun homeInfoLines(account: HomeAccount): List<String> = listOfNotNull(account.typeLabel, account.cardUnpaidLine)
 
 /** The lines of the balance column of a home card: the balance, and for a foreign account the approximate TWD value. */
