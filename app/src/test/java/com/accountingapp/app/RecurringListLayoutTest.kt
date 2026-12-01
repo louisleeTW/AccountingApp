@@ -66,6 +66,46 @@ class RecurringListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         check("longest", Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *", "${Longest.EXPENSE}（*")), tight)
     }
 
+    /**
+     * Taps each bar of the two bar charts and checks the page with its detail ([checkChartDetail]): the detail never lies over the title of its card
+     * or over a text, at every phone and font scale; it may lie only over a tap column of the plot, as the frame draws it (node 240:1002). The card
+     * comes to the top of the list first, so that its title is on the screen with the detail.
+     */
+    private fun checkEveryBarDetail(case: String, allowed: Allowed) {
+        // Each bar with the ASCII name of its case, for the file of the report.
+        val charts = listOf(
+            RecurringListTexts.MONTHLY_BARS to listOf("每月收入" to "monthly-income", "每月支出" to "monthly-expense"),
+            RecurringListTexts.YEARLY_BARS to listOf("每年收入" to "yearly-income", "每年支出" to "yearly-expense"),
+        )
+        for ((title, bars) in charts) {
+            for ((bar, name) in bars) {
+                compose.onAllNodes(hasScrollToNodeAction()).onLast().performScrollToNode(hasText(title))
+                compose.waitForIdle()
+                tap(bar)
+                settle()
+                val detail = audit().texts.firstOrNull { it.text.startsWith("$bar NT$") }?.text
+                    ?: error("No detail of [$bar] on $phone. Texts: ${audit().texts.map { it.text }}")
+                checkChartDetail("$case $name", allowed, tight, detail)
+            }
+        }
+    }
+
+    @Test
+    fun aTapOnABarWithTheDataOfTheDesignShowsItsDetailClearOfTheTitleAndOfEveryText() {
+        seed { seedTypical(it, today) }
+        openList()
+
+        checkEveryBarDetail("bar-detail", Allowed())
+    }
+
+    @Test
+    fun aTapOnABarWithTheLongestDataShowsItsDetailClearOfTheTitleAndOfEveryText() {
+        seed { seedLongest(it, today) }
+        openList()
+
+        checkEveryBarDetail("bar-detail-longest", Allowed(ellipsis = Longest.ACCOUNT_NAMES + setOf(Longest.EXPENSE, Longest.NOTE, "${Longest.ACCOUNT_A} → *", "${Longest.EXPENSE}（*")))
+    }
+
     @Test
     fun theDeleteDialogShowsItsTextAndButtonsWhole() {
         seed { seedLongest(it, today) }

@@ -124,28 +124,13 @@ class MonthListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     /** The month of the first bar and the first point (11 months before the month in view). */
     private fun firstMonth(): YearMonth = (1..11).fold(today.yearMonth) { month, _ -> month.previous() }
 
-    /** The detail that [label] shows is a text on the screen: whole, and inside the window. */
-    private fun assertDetailShowsWhole(label: String) {
-        val detail = audit().texts.firstOrNull { it.text == label } ?: error("No detail [$label] on the screen. Texts: ${audit().texts.map { it.text }}")
-        assertTrue(!detail.cut, "the detail [$label] shows whole: $detail")
-        assertTrue(detail.shown.left >= 0f && detail.shown.right <= phone.widthDp, "the detail [$label] is inside the window: ${detail.shown}")
-    }
-
     /**
      * The checks of [check] for a page that shows the detail [detail] of a bar or a point. The detail floats over the plot (frames 251:434, 252:2),
      * above the columns that take the taps of the bars and the points, so the audit finds the detail text on a column: that overlap is the design of
-     * the frame and is the only finding that this check leaves out. Every other finding fails, also a cut of the detail.
+     * the frame and is the only finding that this check leaves out ([checkChartDetail]: the column is found by its test tag). Every other finding
+     * fails, also the detail text on another control and a cut of the detail.
      */
-    private fun checkDetail(case: String, allowed: Allowed, detail: String) {
-        assertDetailShowsWhole(detail)
-        val audits = mutableListOf(audit())
-        var steps = 0
-        while (steps++ < MAX_PAGES && scrollDown()) audits += audit()
-        val found = audits.flatMap { if (largestFont) it.findingsOf(chartTight, allowed) else it.findings(allowed) }
-            .filterNot { it.kind == Finding.Kind.OVERLAP && it.subject == detail && it.detail.startsWith("on control [") }
-            .distinctBy { it.kind to it.subject }
-        assertEquals(emptyList(), found, "$case on $phone: layout defects\n${found.joinToString("\n")}\n")
-    }
+    private fun checkDetail(case: String, allowed: Allowed, detail: String) = checkChartDetail(case, allowed, chartTight, detail)
 
     @Test
     fun theChartViewWithTheDataOfTheDesignHasNoDefectAndEveryShareShowsWhole() {

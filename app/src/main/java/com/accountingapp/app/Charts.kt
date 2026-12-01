@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,8 +52,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_AMOUNT_WIDTH
@@ -149,6 +153,9 @@ private val CHART_CARD_GAP: Dp = 12.dp
 /** The smallest touch height of a bar column, so that a bar of 0 can still be tapped. */
 private val CHART_BAR_TOUCH_HEIGHT: Dp = 48.dp
 
+/** The test tag of a column of a chart that takes the tap of one bar or one point; the detail of the chart floats over such columns by design. */
+internal const val CHART_TAP_COLUMN_TAG = "chart-tap-column"
+
 // --- the decisions of the drawing ---
 
 /** The heights of the bars of [values]: the largest is [max], the others in proportion to it (whole dp, half up), none below [min]. */
@@ -213,6 +220,30 @@ internal fun ringPartAt(point: Offset, size: Float, thickness: Float, sweeps: Li
 internal fun barTooltipLeft(columnLeft: Int, areaWidth: Int, tooltipWidth: Int, shift: Int): Int =
     (columnLeft - shift).coerceIn(0, (areaWidth - tooltipWidth).coerceAtLeast(0))
 
+/**
+ * The top padding (pixels) that the bars side by side get so that the detail of the tapped bar stays clear of the title of the card: the detail
+ * ([tipLeft], [tipWidth], [tipHeight]) stands [gap] above the top of its column, which is [columnTop] below the top of the bars. When the detail
+ * and the title ([titleLeft] to [titleRight], [titleTop] to [titleBottom]) share a part of their width, the detail stays below the title;
+ * else it may stand beside the title (frame node 240:1002 at 390 dp) but stays inside the card ([cardPadding] above the title). The y values
+ * are from the top of the chart area. A result that is not larger than the free room above the bars changes nothing.
+ */
+internal fun barDetailTopRoom(
+    tipLeft: Int,
+    tipWidth: Int,
+    tipHeight: Int,
+    gap: Int,
+    columnTop: Int,
+    titleLeft: Int,
+    titleRight: Int,
+    titleTop: Int,
+    titleBottom: Int,
+    cardPadding: Int,
+): Int {
+    val besideTitle = tipLeft >= titleRight || tipLeft + tipWidth <= titleLeft
+    val limit = if (besideTitle) titleTop - cardPadding else titleBottom
+    return (limit + gap + tipHeight - columnTop).coerceAtLeast(0)
+}
+
 /** How much wider than its column a figure may be at its own size: the layout shrinks it by up to this share before it gives the figures more room. */
 internal const val CHART_FIT_RATIO = 1.25f
 
@@ -272,6 +303,7 @@ internal fun ChartCard(
     titleLine: Dp = 17.dp,
     action: (@Composable () -> Unit)? = null,
     gap: Dp = CHART_CARD_GAP,
+    onTitleSized: ((IntSize) -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -285,7 +317,9 @@ internal fun ChartCard(
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text(
                         title,
-                        Modifier.weight(1f, fill = false).then(if (titleStyle != null) Modifier.textLine(titleLine) else Modifier.lineBox(titleLine)),
+                        Modifier.weight(1f, fill = false)
+                            .then(if (onTitleSized != null) Modifier.onSizeChanged(onTitleSized) else Modifier)
+                            .then(if (titleStyle != null) Modifier.textLine(titleLine) else Modifier.lineBox(titleLine)),
                         style = titleStyle ?: MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -345,26 +379,38 @@ internal fun ChartTooltip(text: String, modifier: Modifier = Modifier, compact: 
 /** A card with a bar chart, or with [emptyText] when the caller has no figure to draw. [selected] is the bar whose detail shows. */
 @Composable
 internal fun BarChartCard(title: String, bars: List<ChartBar>, emptyText: String?, selected: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
-    ChartCard(title, modifier) {
-        if (emptyText != null) ChartEmpty(emptyText) else BarChart(bars, selected, onTap)
+    var titleSize by remember { mutableStateOf<IntSize?>(null) }
+    ChartCard(title, modifier, onTitleSized = { titleSize = it }) {
+        if (emptyText != null) ChartEmpty(emptyText) else BarChart(bars, selected, onTap, titleSize = titleSize)
     }
 }
 
 /**
  * The bars side by side, bottom aligned and centred, each with its amount above and its name below. A tap on a column (the bar and its two texts) calls
- * [onTap] with its index. The detail of the [selected] bar shows above the column, 24 to the left of it as the frame draws it (node 240:1002).
+ * [onTap] with its index. The detail of the [selected] bar shows above the column, 24 to the left of it as the frame draws it (node 240:1002). The
+ * detail never lies over the title of the card ([titleSize]: the title stands at the start of the card, [CHART_CARD_GAP] above the bars) or over the
+ * texts of another bar: the bars side by side move down by the room that it needs ([barDetailTopRoom]); the bars one above the other get the room
+ * of the detail above the tapped bar. The room comes from sizes only, never from a position on the screen, so a scroll of the page does not change it.
  */
 @Composable
-internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit, modifier: Modifier = Modifier, titleSize: IntSize? = null) {
     if (bars.isEmpty()) return
     val heights = barHeights(bars.map { it.value })
     val scheme = MaterialTheme.colorScheme
     val extra = MaterialTheme.extraColors
+    val density = LocalDensity.current
     var areaOrigin by remember { mutableStateOf(Offset.Zero) }
     var columns by remember { mutableStateOf(emptyMap<Int, Offset>()) }
+    var columnHeights by remember { mutableStateOf(emptyMap<Int, Int>()) }
+    var tipSize by remember { mutableStateOf(IntSize.Zero) }
     val amountStyle = MaterialTheme.typography.labelMedium
+    val gap = with(density) { 17.dp.roundToPx() }
+    val shift = with(density) { 24.dp.roundToPx() }
+    val anchor = selected?.let { columns[it] }
+    val detail = selected?.let { bars.getOrNull(it) }
     BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = CHART_BAR_AREA_HEIGHT).onGloballyPositioned { areaOrigin = it.positionInRoot() }) {
         val columnMax = (maxWidth - CHART_BAR_GAP * (bars.size - 1)) / bars.size
+        val areaWidth = constraints.maxWidth
         // The bars stand side by side as the frames draw them; when an amount is too long for its column (a large system font, a huge amount) they
         // stand one above the other, each with the whole width, so that no amount is cut.
         val sideBySide = textsFitSideBySide(bars.map { it.amountText }, amountStyle, columnMax)
@@ -376,11 +422,33 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
                 color = chartBarColor(bar.kind, scheme, extra),
                 onClick = { onTap(index) },
                 onPlaced = { columns = columns + (index to it) },
+                onSized = { columnHeights = columnHeights + (index to it) },
             )
         }
+        val showsDetail = anchor != null && detail != null && tipSize.height > 0
         if (sideBySide) {
+            val tapped = selected?.let { columnHeights[it] }
+            val room = if (showsDetail && titleSize != null && tapped != null && columnHeights.size == bars.size) {
+                // The bars and their columns stand at the bottom of the row, which is as high as the highest column (at least the touch height).
+                val rowHeight = maxOf(columnHeights.values.max(), with(density) { CHART_BAR_TOUCH_HEIGHT.roundToPx() })
+                val titleBottom = -with(density) { CHART_CARD_GAP.roundToPx() }
+                barDetailTopRoom(
+                    tipLeft = barTooltipLeft((anchor!!.x - areaOrigin.x).roundToInt(), areaWidth, tipSize.width, shift),
+                    tipWidth = tipSize.width,
+                    tipHeight = tipSize.height,
+                    gap = gap,
+                    columnTop = rowHeight - tapped,
+                    titleLeft = 0,
+                    titleRight = titleSize.width,
+                    titleTop = titleBottom - titleSize.height,
+                    titleBottom = titleBottom,
+                    cardPadding = with(density) { CHART_CARD_PADDING.roundToPx() },
+                )
+            } else {
+                0
+            }
             Row(
-                Modifier.fillMaxWidth().align(Alignment.BottomCenter),
+                Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(top = with(density) { room.toDp() }),
                 Arrangement.spacedBy(CHART_BAR_GAP, Alignment.CenterHorizontally),
                 Alignment.Bottom,
             ) {
@@ -388,17 +456,17 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
             }
         } else {
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), Arrangement.spacedBy(CHART_CARD_GAP), Alignment.CenterHorizontally) {
-                bars.forEachIndexed { index, bar -> column(index, bar) }
+                bars.forEachIndexed { index, bar ->
+                    // The detail stands in this room, below the bar above (or the top of the area) and above the tapped bar.
+                    if (showsDetail && index == selected) Spacer(Modifier.height(with(density) { (tipSize.height + gap).toDp() }))
+                    column(index, bar)
+                }
             }
         }
-        val anchor = selected?.let { columns[it] }
-        val detail = selected?.let { bars.getOrNull(it) }
         if (anchor != null && detail != null) {
-            val gap = with(LocalDensity.current) { 17.dp.roundToPx() }
-            val shift = with(LocalDensity.current) { 24.dp.roundToPx() }
             ChartTooltip(
                 detail.tapText,
-                Modifier.layout { measurable, constraints ->
+                Modifier.onSizeChanged { tipSize = it }.layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                     layout(placeable.width, placeable.height) {
                         val x = barTooltipLeft((anchor.x - areaOrigin.x).roundToInt(), constraints.maxWidth, placeable.width, shift)
@@ -411,17 +479,18 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
 }
 
 @Composable
-private fun BarColumn(bar: ChartBar, height: Dp, maxWidth: Dp, color: Color, onClick: () -> Unit, onPlaced: (Offset) -> Unit) {
+private fun BarColumn(bar: ChartBar, height: Dp, maxWidth: Dp, color: Color, onClick: () -> Unit, onPlaced: (Offset) -> Unit, onSized: (Int) -> Unit) {
     val amountStyle = MaterialTheme.typography.labelMedium
     Box(
         Modifier
             .widthIn(min = CHART_BAR_WIDTH, max = maxWidth)
             .heightIn(min = CHART_BAR_TOUCH_HEIGHT)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .testTag(CHART_TAP_COLUMN_TAG),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.onGloballyPositioned { onPlaced(it.positionInRoot()) },
+            Modifier.onGloballyPositioned { onPlaced(it.positionInRoot()) }.onSizeChanged { onSized(it.height) },
             Arrangement.spacedBy(4.dp),
             Alignment.CenterHorizontally,
         ) {
@@ -860,7 +929,8 @@ private fun MonthBars(bars: List<ChartMonthBar>, selected: Pair<Int, ChartBarSid
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .plainButton { onSelect(index, side) }
-                                .semantics { contentDescription = if (income) bar.incomeTapText else bar.expenseTapText },
+                                .semantics { contentDescription = if (income) bar.incomeTapText else bar.expenseTapText }
+                                .testTag(CHART_TAP_COLUMN_TAG),
                             contentAlignment = if (income) Alignment.BottomEnd else Alignment.BottomStart,
                         ) {
                             Box(
@@ -930,7 +1000,8 @@ private fun MonthLine(points: List<ChartLinePoint>, selected: Int?, onSelect: (I
                         .weight(1f)
                         .fillMaxHeight()
                         .plainButton { onSelect(index) }
-                        .semantics { contentDescription = point.tapText },
+                        .semantics { contentDescription = point.tapText }
+                        .testTag(CHART_TAP_COLUMN_TAG),
                 )
             }
         }

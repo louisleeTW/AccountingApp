@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -46,6 +47,7 @@ import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Rule
@@ -262,6 +264,47 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         )
         assertEquals(emptyList(), found, "$case on $phone: layout defects\n${found.joinToString("\n")}\n")
         return first
+    }
+
+    /**
+     * The checks of [check] for a page that shows the detail [detail] of a bar or a point of a chart. The detail floats over the plot, above the
+     * columns that take the taps of the bars and the points (test tag [CHART_TAP_COLUMN_TAG]), so the audit finds the detail text on such a column:
+     * that overlap is the design of the frames and is the only finding that this check leaves out. A finding of the detail text on any other
+     * control, on a text, or of any other kind fails, and so does a cut of the detail or a detail outside the window. The left-out findings are
+     * written to the report in `build/reports/layout-audit` too.
+     */
+    protected fun checkChartDetail(case: String, allowed: Allowed, tight: Set<String>, detail: String) {
+        val shown = audit().texts.firstOrNull { it.text == detail } ?: error("No detail [$detail] on the screen. Texts: ${audit().texts.map { it.text }}")
+        assertTrue(!shown.cut, "the detail [$detail] shows whole: $shown")
+        assertTrue(shown.shown.left >= 0f && shown.shown.right <= phone.widthDp, "the detail [$detail] is inside the window: ${shown.shown}")
+        val all = mutableListOf<Finding>()
+        val dropped = mutableListOf<Finding>()
+        var steps = 0
+        do {
+            val audit = audit()
+            // The ids of the nodes change when a list draws new rows: the columns are read at the same scroll position as the audit.
+            val columns = compose.onAllNodes(hasTestTag(CHART_TAP_COLUMN_TAG), useUnmergedTree = true).fetchSemanticsNodes().map { it.id }.toSet()
+            for (finding in if (largestFont) audit.findingsOf(tight, allowed) else audit.findings(allowed)) {
+                if (finding.isDetailOnTapColumn(audit, detail, columns)) dropped += finding else all += finding
+            }
+        } while (steps++ < MAX_SCROLL_STEPS && scrollDown())
+        val found = all.distinctBy { it.kind to it.subject }
+        val file = File("build/reports/layout-audit/${this::class.java.simpleName}/${"$case $phone".replace(Regex("[^A-Za-z0-9._-]+"), "_")}.txt")
+        file.parentFile?.mkdirs()
+        file.writeText(
+            "detail [$detail]\nleft out (${dropped.size}): the detail on a tap column\n${dropped.joinToString("\n")}\n" +
+                "\ndefects that fail the test:\n${found.joinToString("\n")}\n",
+        )
+        assertEquals(emptyList(), found, "$case on $phone: layout defects\n${found.joinToString("\n")}\n")
+    }
+
+    /** True when this finding is the detail text [detail] on a control of [audit] that is a tap column of a chart (its id is in [columns]). */
+    private fun Finding.isDetailOnTapColumn(audit: LayoutAudit, detail: String, columns: Set<Int>): Boolean {
+        if (kind != Finding.Kind.OVERLAP || subject != detail || !this.detail.startsWith("on control [")) return false
+        val label = this.detail.removePrefix("on control [").substringBeforeLast("] by ")
+        val controls = audit.controlsOf(label)
+        // Every control with this label must be a tap column: a label that a tap column shares with another control does not leave the finding out.
+        return controls.isNotEmpty() && controls.all { it.id in columns }
     }
 
     /**

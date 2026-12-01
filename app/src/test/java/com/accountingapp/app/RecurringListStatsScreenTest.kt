@@ -364,6 +364,27 @@ class RecurringListStatsScreenTest {
     }
 
     @Test
+    fun theBarsGetNoRoomWhenTheDetailStandsBesideTheTitleAsInTheFrame() {
+        // The frame (390 wide, font 1.0): the title is 0 to 98 wide and 29 to 12 above the area; the detail of the tallest bar is 36 high at x 178
+        // and its column starts 23 below the top of the bars, so the detail stands beside the title, inside the card.
+        assertEquals(0, barDetailTopRoom(tipLeft = 178, tipWidth = 147, tipHeight = 36, gap = 17, columnTop = 23, titleLeft = 0, titleRight = 98, titleTop = -29, titleBottom = -12, cardPadding = 17))
+        assertEquals(0, barDetailTopRoom(tipLeft = 98, tipWidth = 147, tipHeight = 36, gap = 17, columnTop = 23, titleLeft = 0, titleRight = 98, titleTop = -29, titleBottom = -12, cardPadding = 17), "touching the end of the title")
+    }
+
+    @Test
+    fun theBarsMoveDownSoThatADetailUnderTheTitleStaysBelowIt() {
+        // The detail shares a part of the width of the title: its top must be at the bottom of the title (-12), so the bars move down by 18.
+        assertEquals(18, barDetailTopRoom(tipLeft = 97, tipWidth = 147, tipHeight = 36, gap = 17, columnTop = 23, titleLeft = 0, titleRight = 98, titleTop = -29, titleBottom = -12, cardPadding = 17))
+        assertEquals(0, barDetailTopRoom(tipLeft = 0, tipWidth = 147, tipHeight = 36, gap = 17, columnTop = 41, titleLeft = 0, titleRight = 98, titleTop = -29, titleBottom = -12, cardPadding = 17), "the free room is enough")
+    }
+
+    @Test
+    fun aDetailBesideTheTitleStaysInsideTheCard() {
+        // Beside the title, the detail may rise to the top of the card (17 above the title top) and not higher: here it needs 18 more.
+        assertEquals(18, barDetailTopRoom(tipLeft = 178, tipWidth = 147, tipHeight = 60, gap = 17, columnTop = 13, titleLeft = 0, titleRight = 98, titleTop = -29, titleBottom = -12, cardPadding = 17))
+    }
+
+    @Test
     fun theDetailOfABarIsPushedBackInsideTheCardAtEitherEnd() {
         assertEquals(145, barTooltipLeft(columnLeft = 175, areaWidth = 294, tooltipWidth = 149, shift = 24), "pushed in from the right")
         assertEquals(0, barTooltipLeft(columnLeft = 10, areaWidth = 294, tooltipWidth = 149, shift = 24), "pushed in from the left")
