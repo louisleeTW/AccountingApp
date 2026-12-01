@@ -900,7 +900,8 @@ class MonthlyStage4ContentTest {
         compose.runOnUiThread { first.value = chartItems(charts = MonthFrames.charts.copy(bars = MonthFrames.bars.copy(items = MonthFrames.bars.items.dropLast(1) + MonthFrames.bars.items.last().copy(expense = 99, expenseTapText = "2026/10 支出 NT$ 99")))) }
         compose.waitForIdle()
 
-        compose.assertNotShown("2026/10 支出 NT$ 3,640")
+        // The selection of the bar is gone, not moved to the new figures: the bar of the same place shows no detail.
+        compose.assertNotShown("2026/10 支出 NT$ 3,640", "2026/10 支出 NT$ 99")
     }
 
     @Test
@@ -1032,6 +1033,9 @@ class MonthlyStage4ContentTest {
         // The income bar stands at the right end of the left half of the slot, the expense bar at the left end of the right half (the density is 1).
         assertEquals(extra.success.toArgb(), bitmap.getPixel((income.right - 1f - 4f).toInt(), (income.bottom - 3f).toInt()), "the income bar, dark=$dark")
         assertEquals(scheme.error.toArgb(), bitmap.getPixel((expense.left + 1f + 4f).toInt(), (expense.bottom - 1f).toInt()), "the expense bar, dark=$dark")
+        // The income bar of the month is the highest bar (110 high), the expense bar is 8 high: 20 above the baseline only the income bar stands.
+        assertEquals(extra.success.toArgb(), bitmap.getPixel((income.right - 1f - 4f).toInt(), (income.bottom - 100f).toInt()), "the income bar is 110 high, dark=$dark")
+        assertNotEquals(scheme.error.toArgb(), bitmap.getPixel((expense.left + 1f + 4f).toInt(), (expense.bottom - 20f).toInt()), "the expense bar is 8 high, dark=$dark")
     }
 
     @Test
@@ -1341,6 +1345,29 @@ class MonthlyStage4SessionTest {
         assertEquals(september, session.listPage.month)
         assertEquals(1, session.listPage.content!!.records.size)
         assertEquals("table-EXPENSE", keys(session)[1])
+    }
+
+    @Test
+    fun theLoadThatStillRunsForTheViewThatIsHiddenIsNotStartedAgainByASwitchOfTheView() {
+        spend(november, 3, 120)
+        listGate = kotlinx.coroutines.CompletableDeferred()
+        val session = session()
+
+        kotlinx.coroutines.runBlocking {
+            val entering = launch { session.enter(returning = false) }
+            untilTrue { listReads == 1 }
+            // A list load that is started a second time waits for the gate again: the timeout ends the test with a failure instead of a hang.
+            kotlinx.coroutines.withTimeout(5_000) { session.selectView(MonthlyView.CHARTS, returning = false) }
+
+            assertEquals(1, listReads, "the list load that runs is not started a second time")
+            assertEquals(1, chartsReads)
+
+            listGate!!.complete(Unit)
+            entering.join()
+        }
+
+        assertEquals(1, listReads)
+        assertEquals(emptyMap(), session.switch.loads)
     }
 
     @Test
@@ -1858,6 +1885,8 @@ class MonthlyStage4AppTest : ReconciliationCatchUpScreenTest() {
 
         assertTrue(lastMonthPageText in compose.shownTexts(), "the month that was selected shows again. Texts: ${compose.shownTexts()}")
         assertTrue("NT$ 700" in compose.shownTexts(), "the payment of that month shows. Texts: ${compose.shownTexts()}")
+        // The return goes to the month list directly, not through the page of a card (a missing card would leave that page with a message).
+        compose.assertNotShown("查詢失敗，請重新操作。")
     }
 
     @Test
