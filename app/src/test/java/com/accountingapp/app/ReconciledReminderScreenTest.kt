@@ -695,7 +695,7 @@ class RecordReminderScreenTest {
     }
 
     private fun waitFor(condition: () -> Boolean) {
-        compose.waitUntil(WAIT_MS, condition)
+        compose.waitUntilAfterIdle(WAIT_MS, condition)
         compose.waitForIdle()
     }
 
@@ -899,7 +899,7 @@ class PaymentReminderWiringTest {
     private fun shows(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitFor(condition: () -> Boolean) {
-        compose.waitUntil(15_000L, condition)
+        compose.waitUntilAfterIdle(15_000L, condition)
         compose.waitForIdle()
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
@@ -311,6 +312,18 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
  */
 @OptIn(ExperimentalTestApi::class)
 fun layoutComposeRule() = createComposeRule(effectContext = MainThreadTestDispatcher(TestCoroutineScheduler()))
+
+/**
+ * Waits until [condition] is true, and lets the main thread run its queued work before each check. Under Robolectric, `waitUntil` of the
+ * Compose rule only advances the test clock and sleeps: it does not run the main looper. With [layoutComposeRule], the code after a read or
+ * a save off the main thread is posted to the main looper ([MainThreadTestDispatcher]), so a condition that reads no node (for example a
+ * list that an `onDone` callback fills) stayed false for the whole wait when the save ended after the last wait for idle.
+ */
+fun ComposeContentTestRule.waitUntilAfterIdle(timeoutMillis: Long, condition: () -> Boolean) =
+    waitUntil(timeoutMillis) {
+        waitForIdle()
+        condition()
+    }
 
 /** The ids of the data that [seedTypical] wrote. */
 class Seeded(

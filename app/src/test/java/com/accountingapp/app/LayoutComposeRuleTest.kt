@@ -1,13 +1,18 @@
 package com.accountingapp.app
 
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.junit.Rule
 import kotlin.test.Test
@@ -53,7 +58,34 @@ class LayoutComposeRuleTest {
         compose.onNodeWithText("read ended").assertExists()
     }
 
+    /**
+     * A save off the main thread can end after the last wait for idle of the test (a slow write under host load). The code after it is
+     * posted to the main looper, and a wait for a value that this code sets (a list that `onDone` fills, not a node) must see it.
+     */
+    @Test
+    fun theWaitOfTheLayoutTestsSeesAValueThatTheCodeAfterASlowSaveSets() {
+        var done: String? = null
+
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            Button(onClick = {
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) { Thread.sleep(SLOW_SAVE_MS); "saved" }
+                    done = saved
+                }
+            }) { Text("儲存") }
+        }
+        compose.onNodeWithText("儲存").performClick()
+        compose.waitForIdle()
+        compose.waitUntilAfterIdle(WAIT_MS) { done != null }
+
+        assertEquals("saved", done)
+    }
+
     private companion object {
         const val WAIT_MS = 10_000L
+
+        /** Longer than the wait for idle after a tap, which does not wait for work off the main thread. */
+        const val SLOW_SAVE_MS = 500L
     }
 }
