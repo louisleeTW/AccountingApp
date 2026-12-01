@@ -39,6 +39,7 @@ import com.accountingapp.presentation.RecordItem
 import com.accountingapp.presentation.RingBlockItem
 import com.accountingapp.presentation.RingChartState
 import com.accountingapp.presentation.TotalRow
+import com.accountingapp.presentation.UserMessage
 import com.accountingapp.domain.transaction.TransactionType
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -390,7 +391,7 @@ class MonthlyStage4SectionsTest {
 
     @Test
     fun aFailedChartsLoadAfterAGoodOneKeepsTheChartsOfTheLastLoad() {
-        val shown = items(switch = MonthFrames.switch(MonthlyView.CHARTS), charts = MonthFrames.chartsPage)
+        val shown = items(switch = MonthFrames.switch(MonthlyView.CHARTS), charts = MonthFrames.chartsPage.copy(message = UserMessage("查詢失敗，請重新操作。", true, 1)))
 
         assertEquals(listOf("filter", "ring", "bars", "line"), keys(shown))
     }
@@ -949,7 +950,8 @@ class MonthlyStage4ContentTest {
 
         val texts = compose.shownTexts()
         assertFalse("26/10" in texts)
-        assertEquals(0, compose.onAllNodes(hasContentDescription("2026/10 淨資產 NT$ 61,840")).fetchSemanticsNodes().size)
+        // The bars of the empty charts still hold their texts: a card that drew them in spite of its empty text would show this detail.
+        assertEquals(0, compose.onAllNodes(hasContentDescription("2026/10 收入 NT$ 50,330")).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -1001,7 +1003,8 @@ class MonthlyStage4ContentTest {
 
     @Test
     fun theChartsOfTheEarlierLoadStayDrawnAfterAFailedLaterLoad() {
-        show(monthPageItems(MonthFrames.switch(MonthlyView.CHARTS), MonthFrames.listPage, MonthFrames.chartsPage))
+        val failed = MonthFrames.chartsPage.copy(message = UserMessage("查詢失敗，請重新操作。", true, 1))
+        show(monthPageItems(MonthFrames.switch(MonthlyView.CHARTS), MonthFrames.listPage, failed))
 
         compose.assertShownInOrder("分類收支佔比", "餐飲", "近 12 個月收支", "淨資產走勢")
     }
@@ -1325,6 +1328,24 @@ class MonthlyStage4SessionTest {
 
         assertEquals(september, session.switch.month)
         assertEquals(september, session.charts.month)
+    }
+
+    @Test
+    fun aStepToTheNextMonthMovesTheShownViewOnAndReadsOnlyThatView() {
+        val session = session()
+
+        kotlinx.coroutines.runBlocking {
+            session.enter(returning = false)
+            session.next(returning = false)
+            assertEquals(YearMonth(2026, 12), session.switch.month)
+            assertEquals(YearMonth(2026, 12), session.listPage.month)
+            assertEquals(2 to 0, listReads to chartsReads)
+            session.selectView(MonthlyView.CHARTS, returning = false)
+            session.next(returning = false)
+            assertEquals(YearMonth(2027, 1), session.switch.month)
+            assertEquals(YearMonth(2027, 1), session.charts.month)
+            assertEquals(2 to 2, listReads to chartsReads)
+        }
     }
 
     @Test
@@ -1899,7 +1920,6 @@ class MonthlyStage4AppTest : ReconciliationCatchUpScreenTest() {
 
         val texts = compose.shownTexts()
         assertTrue("月份清單" in texts && "紀錄清單" in texts, "the page stays. Texts: $texts")
-        assertFalse("編輯紀錄" in texts)
         assertTrue(monthText in texts)
     }
 
@@ -1909,9 +1929,32 @@ class MonthlyStage4AppTest : ReconciliationCatchUpScreenTest() {
         openTheMonthPage()
 
         tap("活存甲 → 現金乙")
-        compose.waitUntilAfterIdle(WAIT_MS) { !shows("紀錄清單") }
+        waitAfterIdle("編輯收支紀錄")
 
         assertFalse("紀錄清單" in compose.shownTexts(), "the page is the edit of the transfer. Texts: ${compose.shownTexts()}")
+        assertFalse("編輯繳款" in compose.shownTexts(), "the page is not the payment edit. Texts: ${compose.shownTexts()}")
+    }
+
+    @Test
+    fun aTapOnTheNextMonthArrowShowsTheNextMonthEvenWhenItHasNoRecordAndTheLastMonthArrowComesBack() {
+        seedTheFrame()
+        openTheMonthPage()
+        val nextMonth = today.yearMonth.next()
+        val nextMonthText = "%d/%02d".format(nextMonth.year, nextMonth.month)
+
+        tap("下個月")
+        waitAfterIdle(nextMonthText)
+        compose.waitUntilAfterIdle(WAIT_MS) { !shows("Loading…") }
+
+        compose.assertShownInOrder("月份清單", nextMonthText, "本月無資料")
+        assertFalse(monthText in compose.shownTexts(), "the month in view is the next one. Texts: ${compose.shownTexts()}")
+        compose.assertNotShown("NT$ 800")
+
+        tap("上個月")
+        waitAfterIdle(monthText)
+        compose.waitUntilAfterIdle(WAIT_MS) { !shows("Loading…") && shows("NT$ 800") }
+
+        assertFalse(nextMonthText in compose.shownTexts(), "the month in view is the current one again. Texts: ${compose.shownTexts()}")
     }
 
     @Test

@@ -13,12 +13,15 @@ import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
+import com.accountingapp.domain.transaction.Transaction
+import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -30,7 +33,7 @@ class MonthlyScreenWiringTest {
     private val october = YearMonth(2026, 10)
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
-    private val transactionRepo = InMemoryTransactionRepository()
+    private val transactionRepo = HookedRecords(InMemoryTransactionRepository())
     private val storeRepo = InMemoryStoreRepository()
     private val cash = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository()).create("現金", AccountType.CASH, 0)
     private val food = CategoryService(categoryRepo).add(CategoryType.EXPENSE, "餐飲")
@@ -59,14 +62,32 @@ class MonthlyScreenWiringTest {
     @Test
     fun aReadThatEndsAfterAShowOfAnotherMonthChangesNothing() {
         page.open()
-
         page.show(YearMonth(2026, 7))
-        val first = page.load()
-        page.show(YearMonth(2026, 6))
+        // The month switch comes while the read of July runs: the hook runs inside the read.
+        transactionRepo.onRead = { page.show(YearMonth(2026, 6)) }
 
-        assertEquals(YearMonth(2026, 7), first.month)
-        assertEquals(YearMonth(2026, 6), page.state.month)
-        assertTrue(page.state.loading)
+        val late = page.load()
+
+        assertTrue(late.loading)
+        assertEquals(YearMonth(2026, 6), late.month)
+        assertNull(late.content)
+        assertEquals(late, page.state)
+    }
+
+    @Test
+    fun theReadOfTheMonthThatTheLastShowAskedForEndsTheLoadingOfThatMonth() {
+        spend(2026, 6, 5, 70)
+        page.open()
+        page.show(YearMonth(2026, 7))
+        transactionRepo.onRead = { page.show(YearMonth(2026, 6)) }
+        page.load()
+
+        val loaded = page.load()
+
+        assertFalse(loaded.loading)
+        assertEquals(YearMonth(2026, 6), loaded.month)
+        assertEquals(1, loaded.content?.records?.size)
+        assertEquals(loaded, page.state)
     }
 
     @Test
@@ -112,5 +133,17 @@ class MonthlyScreenWiringTest {
         assertEquals("分類月度合計", MonthlyScreenTexts.TOTALS_LOADING_TITLE)
         assertEquals("紀錄清單", MonthlyScreenTexts.RECORDS)
         assertEquals("Loading…", MonthlyScreenTexts.LOADING_TEXT)
+    }
+
+    /** A record repository that runs one action when the next read starts, as a tap that comes while a read runs. */
+    private class HookedRecords(private val inner: TransactionRepository) : TransactionRepository by inner {
+        var onRead: (() -> Unit)? = null
+
+        override fun getAllWithItems(): List<Transaction> {
+            val hook = onRead
+            onRead = null
+            hook?.invoke()
+            return inner.getAllWithItems()
+        }
     }
 }
