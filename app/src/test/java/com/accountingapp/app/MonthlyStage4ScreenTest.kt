@@ -598,7 +598,7 @@ class MonthlyStage4ContentTest {
     }
 
     @Test
-    fun theViewSwitchIsToTheRightOfTheMonthAndTheListOptionIsSelected() {
+    fun theViewSwitchIsToTheRightOfTheMonthAndItsOptionsAre60By40() {
         show(listItems())
 
         val list = compose.onAllNodes(hasClickAction() and hasText("清單"))[0].fetchSemanticsNode().boundsInRoot
@@ -1063,7 +1063,7 @@ class MonthlyStage4ContentTest {
     }
 
     @Test
-    fun theFirstBlockOfTheExpenseRingIsThePrimaryColourInBothSchemes() {
+    fun theFirstBlockOfTheExpenseRingIsThePrimaryColourUnderTheLightScheme() {
         assertRingFirstBlock(ChartType.EXPENSE, dark = false) { scheme, _ -> scheme.primary }
     }
 

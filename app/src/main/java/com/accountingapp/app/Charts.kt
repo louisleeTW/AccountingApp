@@ -404,7 +404,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
     var columnHeights by remember { mutableStateOf(emptyMap<Int, Int>()) }
     var tipSize by remember { mutableStateOf(IntSize.Zero) }
     val amountStyle = MaterialTheme.typography.labelMedium
-    val gap = with(density) { 17.dp.roundToPx() }
+    val tipGap = with(density) { 17.dp.roundToPx() }
     val shift = with(density) { 24.dp.roundToPx() }
     val anchor = selected?.let { columns[it] }
     val detail = selected?.let { bars.getOrNull(it) }
@@ -422,7 +422,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
                 color = chartBarColor(bar.kind, scheme, extra),
                 onClick = { onTap(index) },
                 onPlaced = { columns = columns + (index to it) },
-                onSized = { columnHeights = columnHeights + (index to it) },
+                onHeightChanged = { columnHeights = columnHeights + (index to it) },
             )
         }
         val showsDetail = anchor != null && detail != null && tipSize.height > 0
@@ -436,7 +436,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
                     tipLeft = barTooltipLeft((anchor!!.x - areaOrigin.x).roundToInt(), areaWidth, tipSize.width, shift),
                     tipWidth = tipSize.width,
                     tipHeight = tipSize.height,
-                    gap = gap,
+                    gap = tipGap,
                     columnTop = rowHeight - tapped,
                     titleLeft = 0,
                     titleRight = titleSize.width,
@@ -458,7 +458,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
             Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter), Arrangement.spacedBy(CHART_CARD_GAP), Alignment.CenterHorizontally) {
                 bars.forEachIndexed { index, bar ->
                     // The detail stands in this room, below the bar above (or the top of the area) and above the tapped bar.
-                    if (showsDetail && index == selected) Spacer(Modifier.height(with(density) { (tipSize.height + gap).toDp() }))
+                    if (showsDetail && index == selected) Spacer(Modifier.height(with(density) { (tipSize.height + tipGap).toDp() }))
                     column(index, bar)
                 }
             }
@@ -470,7 +470,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
                     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                     layout(placeable.width, placeable.height) {
                         val x = barTooltipLeft((anchor.x - areaOrigin.x).roundToInt(), constraints.maxWidth, placeable.width, shift)
-                        placeable.place(x, (anchor.y - areaOrigin.y).roundToInt() - gap - placeable.height)
+                        placeable.place(x, (anchor.y - areaOrigin.y).roundToInt() - tipGap - placeable.height)
                     }
                 },
             )
@@ -479,7 +479,7 @@ internal fun BarChart(bars: List<ChartBar>, selected: Int?, onTap: (Int) -> Unit
 }
 
 @Composable
-private fun BarColumn(bar: ChartBar, height: Dp, maxWidth: Dp, color: Color, onClick: () -> Unit, onPlaced: (Offset) -> Unit, onSized: (Int) -> Unit) {
+private fun BarColumn(bar: ChartBar, height: Dp, maxWidth: Dp, color: Color, onClick: () -> Unit, onPlaced: (Offset) -> Unit, onHeightChanged: (Int) -> Unit) {
     val amountStyle = MaterialTheme.typography.labelMedium
     Box(
         Modifier
@@ -490,7 +490,7 @@ private fun BarColumn(bar: ChartBar, height: Dp, maxWidth: Dp, color: Color, onC
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.onGloballyPositioned { onPlaced(it.positionInRoot()) }.onSizeChanged { onSized(it.height) },
+            Modifier.onGloballyPositioned { onPlaced(it.positionInRoot()) }.onSizeChanged { onHeightChanged(it.height) },
             Arrangement.spacedBy(4.dp),
             Alignment.CenterHorizontally,
         ) {
