@@ -1099,13 +1099,13 @@ class MonthlyStage4ContentTest {
     private fun assertCardFill(dark: Boolean, items: List<MonthPageItem>, vararg texts: String) {
         show(items, dark = dark)
         val surface = if (dark) Color(0xFF18211F) else Color(0xFFFFFFFF)
-        val scheme = if (dark) "dark" else "light"
+        val schemeName = if (dark) "dark" else "light"
         val bitmap = drawn()
         texts.forEach { text ->
             val box = compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
             assertTrue(box.left > 24f, "the text [$text] starts right of the pixel that is read: ${box.left}")
             val y = ((box.top + box.bottom) / 2f).toInt()
-            assertEquals(surface.toArgb(), bitmap.getPixel(20, y), "the fill of the card of [$text] under the $scheme scheme")
+            assertEquals(surface.toArgb(), bitmap.getPixel(20, y), "the fill of the card of [$text] under the $schemeName scheme")
         }
     }
 
@@ -2175,15 +2175,15 @@ class MonthlyStage4AppTest : ReconciliationCatchUpScreenTest() {
     private fun assertTheColoursOfThePage(dark: Boolean, vararg texts: String) {
         val background = if (dark) Color(0xFF0F1514) else Color(0xFFF4FAF8)
         val surface = if (dark) Color(0xFF18211F) else Color(0xFFFFFFFF)
-        val scheme = if (dark) "dark" else "light"
+        val schemeName = if (dark) "dark" else "light"
         val density = compose.density.density
         val bitmap = drawnWindow()
         texts.forEach { text ->
             val box = compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
             assertTrue(box.left > 24f * density, "the text [$text] starts right of the pixel that is read: ${box.left}")
             val y = ((box.top + box.bottom) / 2f).toInt()
-            assertEquals(background.toArgb(), bitmap.getPixel((4 * density).toInt(), y), "the background of the page at [$text] under the $scheme scheme")
-            assertEquals(surface.toArgb(), bitmap.getPixel((20 * density).toInt(), y), "the fill of the card of [$text] under the $scheme scheme")
+            assertEquals(background.toArgb(), bitmap.getPixel((4 * density).toInt(), y), "the background of the page at [$text] under the $schemeName scheme")
+            assertEquals(surface.toArgb(), bitmap.getPixel((20 * density).toInt(), y), "the fill of the card of [$text] under the $schemeName scheme")
         }
     }
 
