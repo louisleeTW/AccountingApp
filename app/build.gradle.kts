@@ -24,6 +24,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // The layout tests (Robolectric) draw a screen part with the real text layout and read the resources of the app.
         unitTests.isIncludeAndroidResources = true
+        // The Robolectric suite of this module outgrew the 512 MB default heap of the test JVM: late test classes time out while the JVM collects garbage.
+        unitTests.all { it.maxHeapSize = "2g" }
     }
 }
 
