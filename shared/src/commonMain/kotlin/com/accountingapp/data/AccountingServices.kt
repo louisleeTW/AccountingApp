@@ -9,6 +9,7 @@ import com.accountingapp.domain.card.CardPaymentService
 import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.card.CardUnpaidService
 import com.accountingapp.domain.category.CategoryService
+import com.accountingapp.domain.monthly.MonthlyChartsService
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.points.PointsService
 import com.accountingapp.domain.reconciliation.ReconciliationService
@@ -65,6 +66,10 @@ class AccountingServices(database: AccountingDatabase, today: () -> CalendarDate
     val points = PointsService(pointsRecordRepository, accountRepository)
     val monthly = MonthlyService(
         transactionRepository, categoryRepository, accountRepository, storeRepository, cards = cardRepository, payments = cardPaymentRepository,
+    )
+    val monthlyCharts = MonthlyChartsService(
+        transactionRepository, categoryRepository, accountRepository, cards = cardRepository, payments = cardPaymentRepository,
+        pointsRecords = pointsRecordRepository,
     )
     val budgets = BudgetService(budgetRepository, accounts, categories, transactionRepository)
     val stores = StoreService(storeRepository, transactionRepository)

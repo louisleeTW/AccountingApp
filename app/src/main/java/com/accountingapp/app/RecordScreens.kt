@@ -77,6 +77,33 @@ import com.accountingapp.presentation.RecordRead
 import com.accountingapp.presentation.RecordSaveRequest
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.FormLink
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import com.accountingapp.app.theme.TEAL_FINANCE_TOGGLE_BORDER
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_TOGGLE_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_TOGGLE_OPTION_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_VIEW_TOGGLE_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_VIEW_TOGGLE_OPTION_WIDTH
+import com.accountingapp.app.theme.tealFinanceTypeToggleTextStyle
+import com.accountingapp.app.theme.tealFinanceViewToggleTextStyle
+import com.accountingapp.presentation.BarChartState
+import com.accountingapp.presentation.ChartType
+import com.accountingapp.presentation.ChartsBody
+import com.accountingapp.presentation.LineChartState
+import com.accountingapp.presentation.MonthRowKind
+import com.accountingapp.presentation.MonthTap
+import com.accountingapp.presentation.MonthlyChartTexts
+import com.accountingapp.presentation.MonthlyChartsPageModel
+import com.accountingapp.presentation.MonthlyChartsPageState
+import com.accountingapp.presentation.MonthlyChartsViewModel
+import com.accountingapp.presentation.MonthlyView
+import com.accountingapp.presentation.MonthlyViewSwitch
+import com.accountingapp.presentation.MonthlyViewSwitchState
+import com.accountingapp.presentation.RingChartState
+import com.accountingapp.presentation.UserMessage
+import com.accountingapp.presentation.chartsBody
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1305,12 +1332,15 @@ internal fun totalsTable(type: TransactionType, content: MonthlyState): TotalsTa
 }
 
 /** The colour role of a tag. */
-internal enum class TagRole { Danger, Success, Accent, Muted }
+internal enum class TagRole { Danger, Success, Accent, Muted, Warning }
 
 internal enum class MonthTagKind(val role: TagRole) {
     Expense(TagRole.Danger),
     Income(TagRole.Success),
     Transfer(TagRole.Accent),
+
+    /** The tag 繳款 of a card payment: the warning colour (frame `stage-4 月份清單 清單檢視 ...`, node 248:2). */
+    Payment(TagRole.Warning),
     ItemCount(TagRole.Muted),
 }
 
@@ -1335,10 +1365,11 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
     val transfer = item.type == TransactionType.TRANSFER
     val typeTag = MonthTag(
         item.typeLabel,
-        when (item.type) {
-            TransactionType.EXPENSE -> MonthTagKind.Expense
-            TransactionType.INCOME -> MonthTagKind.Income
-            TransactionType.TRANSFER -> MonthTagKind.Transfer
+        when {
+            item.rowKind == MonthRowKind.PAYMENT -> MonthTagKind.Payment
+            item.type == TransactionType.EXPENSE -> MonthTagKind.Expense
+            item.type == TransactionType.INCOME -> MonthTagKind.Income
+            else -> MonthTagKind.Transfer
         },
     )
     return MonthRecordCard(
@@ -1347,12 +1378,13 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
         summary = listOfNotNull(item.dateText, item.accountText.takeIf { !transfer }, MonthlyScreenTexts.storeNoteSummary(item.storeText, item.noteText)),
         // Frame 102:186: the first line is 18 bold in the colour of the type (a transfer: the normal text colour); the second line of a
         // foreign expense or income is the TWD value, 14 regular and muted; the second line of a transfer is the amount in, 16 medium
-        // in the normal text colour.
+        // in the normal text colour. The fee line of a transfer is the last line: 14 regular and muted (frame node 248:2).
         amountLines = listOfNotNull(
             MonthText(item.amountText, MonthTextRole.AmountFirst, AmountRole.ByType),
             item.secondAmountText?.let {
                 if (transfer) MonthText(it, MonthTextRole.TransferIn, AmountRole.Normal) else MonthText(it, MonthTextRole.AmountSecond, AmountRole.Muted)
             },
+            item.feeText?.let { MonthText(it, MonthTextRole.AmountSecond, AmountRole.Muted) },
         ),
         type = item.type,
     )
@@ -1407,6 +1439,12 @@ internal enum class MonthEntry { Open, Reload }
 internal class MonthlyPageKeeper {
     var model: MonthlyPageModel? = null
 
+    /** The switch 清單 / 圖表 of the page: it keeps the month and the view while the edit of a row is open. */
+    var switch: MonthlyViewSwitch? = null
+
+    /** The model of the chart view, made together with [model] (one database open). */
+    var charts: MonthlyChartsPageModel? = null
+
     /** The return from the edit of a record reads the month that was selected; every other entry opens the current month. */
     fun enter(returning: Boolean): MonthEntry = if (returning && model != null) MonthEntry.Reload else MonthEntry.Open
 
@@ -1451,6 +1489,14 @@ internal class MonthlyScreenState(private val model: MonthlyPageModel) {
         page = model.reload()
     }
 
+    /** Shows [month], the month that the switch 清單 / 圖表 holds, and waits for its read. */
+    fun show(month: YearMonth) {
+        page = model.show(month)
+    }
+
+    /** What a tap on [row] does ([MonthlyPageModel.tap]). */
+    fun tap(row: RecordItem): MonthTap = model.tap(row)
+
     /** The read of the waiting query; call it off the main thread. */
     fun read(): MonthlyPageState = model.load()
 
@@ -1476,19 +1522,21 @@ internal class MonthlyScreenState(private val model: MonthlyPageModel) {
 
     /**
      * The end of a step: reads the waiting query with [read] and shows its result; the message of the result shows once. A failure
-     * outside the model stops the loading and shows the query failure message. A cancelled read shows nothing.
+     * outside the model stops the loading and shows the query failure message. A cancelled read shows nothing. Gives the page that the
+     * step ended on (the page after a failure outside the model).
      */
-    suspend fun finish(read: suspend () -> MonthlyPageState, onMessage: (String, Boolean) -> Unit) {
+    suspend fun finish(read: suspend () -> MonthlyPageState, onMessage: (String, Boolean) -> Unit): MonthlyPageState =
         try {
             val end = read()
             publish(end)
             takeMessage(end)?.let { onMessage(it.message, true) }
+            end
         } catch (e: Exception) {
             rethrowCancellation(e)
             stopWithQueryFailure()
             onMessage(QUERY_FAILED_MESSAGE, true)
+            page
         }
-    }
 }
 
 /**
@@ -1528,6 +1576,22 @@ internal class MonthlyPageSession(
         s.step()
         finish(s)
     }
+
+    /**
+     * Shows [month] (the month that the switch holds) and reads it. Gives the page that the read ended on, or null when the entry failed (a
+     * second call tries the entry again).
+     */
+    suspend fun showMonth(month: YearMonth, returning: Boolean): MonthlyPageState? {
+        val s = screenOrEntry(returning) ?: return null
+        s.show(month)
+        return finish(s)
+    }
+
+    /** True when the models exist; a failed entry is tried again. */
+    suspend fun ready(returning: Boolean): Boolean = screenOrEntry(returning) != null
+
+    /** What a tap on [row] does; nothing before the entry worked. */
+    fun tap(row: RecordItem): MonthTap = screen?.tap(row) ?: MonthTap.Ignored
 
     /** A tap on `chevron_left`: one month back. */
     suspend fun previous(returning: Boolean) = act({ previous() }, returning)
@@ -1569,51 +1633,409 @@ internal class MonthlyPageSession(
     private suspend fun finish(s: MonthlyScreenState) = s.finish({ read(s) }, onMessage)
 }
 
+/** The two models that the page needs, made together in one open of the database. */
+internal class MonthlyModels(val list: MonthlyPageModel, val charts: MonthlyChartsPageModel)
+
+/** One Loading card of the month page: its [title] and, for the card of the ring, the type switch with the type that is [typeToggle]. */
+internal data class SkeletonCard(val title: String, val typeToggle: ChartType? = null)
+
+/** One part of the month page under the top bar, top to bottom; [key] is its key in the lazy list. */
+internal sealed class MonthPageItem(val key: String) {
+    /** The month switcher and the view switch (frame node 251:336). */
+    data class Filter(val monthText: String, val view: MonthlyView) : MonthPageItem("filter")
+
+    /** The Loading cards of a view: two for the list (frame 252:178), three for the charts (frame 252:4). */
+    data class Skeleton(val id: String, val cards: List<SkeletonCard>) : MonthPageItem(id)
+
+    /** A part of the list view that [monthListItems] gives: a table, the label, a record card, or the no-data card. */
+    data class OfList(val item: MonthListItem) : MonthPageItem(item.key)
+
+    data class RingCard(val type: ChartType, val ring: RingChartState) : MonthPageItem("ring")
+
+    data class BarsCard(val bars: BarChartState) : MonthPageItem("bars")
+
+    data class LineCard(val line: LineChartState) : MonthPageItem("line")
+}
+
 /**
- * The month list, drawn like the `stage-3 月份清單` frames: top bar, month switcher, the expense and income tables, and the record
- * cards. Every decision (which items show and in which order, which rows keep after a failed query, which month the switcher shows,
- * how the page is entered) comes from [MonthlyPageSession], [MonthlyPageModel], and [monthListItems]; the Compose state is
- * [MonthlyScreenState.page]. [returning] is true when this entry is the return from the edit of a record ([MonthReturnSignal]).
+ * The parts of the month page for the state of the switch (月度檢視-月份清單.md 篩選, 情境, 圖表; frames `stage-4 月份清單 ...` and
+ * `stage-4 月份圖表 ...`): the filter, then the area of the shown view. While the switch loads the shown view the area is its Loading cards,
+ * also when the list model still holds the rows of an earlier visit. A first failure shows nothing under the filter.
+ */
+internal fun monthPageItems(switch: MonthlyViewSwitchState, list: MonthlyPageState, charts: MonthlyChartsPageState): List<MonthPageItem> {
+    val area = when (switch.view) {
+        MonthlyView.LIST -> {
+            val loading = MonthPageItem.Skeleton(
+                "skeleton-list", listOf(SkeletonCard(MonthlyScreenTexts.TOTALS_LOADING_TITLE), SkeletonCard(MonthlyScreenTexts.RECORDS)),
+            )
+            if (MonthlyView.LIST in switch.loads) listOf(loading)
+            else monthListItems(list).drop(1).map { if (it is MonthListItem.Loading) loading else MonthPageItem.OfList(it) }
+        }
+        MonthlyView.CHARTS -> when (val body = chartsBody(charts, loading = MonthlyView.CHARTS in switch.loads)) {
+            ChartsBody.Loading -> listOf(
+                MonthPageItem.Skeleton(
+                    "skeleton-charts",
+                    listOf(SkeletonCard(MonthlyChartTexts.RING_TITLE, charts.type), SkeletonCard(MonthlyChartTexts.BARS_TITLE), SkeletonCard(MonthlyChartTexts.LINE_TITLE)),
+                ),
+            )
+            is ChartsBody.Charts -> listOf(MonthPageItem.RingCard(body.type, body.ring), MonthPageItem.BarsCard(body.state.bars), MonthPageItem.LineCard(body.state.line))
+            ChartsBody.Unavailable -> emptyList()
+        }
+    }
+    return listOf(MonthPageItem.Filter(switch.monthText, switch.view)) + area
+}
+
+/** The parts of a ring as `:shared` gives them; the arc of a block follows its amount. */
+internal fun monthRingParts(ring: RingChartState): List<ChartPart> =
+    ring.blocks.map { ChartPart(it.name, it.amountText, it.percentText, it.amount, it.isOthers, it.tapText) }
+
+/** The twelve months of the bars as `:shared` gives them. */
+internal fun monthChartBars(bars: BarChartState): List<ChartMonthBar> =
+    bars.items.map { ChartMonthBar(it.label, it.income, it.expense, it.incomeTapText, it.expenseTapText) }
+
+/** The twelve points of the line as `:shared` gives them. */
+internal fun monthLinePoints(line: LineChartState): List<ChartLinePoint> = line.points.map { ChartLinePoint(it.label, it.netAssets, it.tapText) }
+
+/**
+ * Everything that the month page does from the entry on: the switch 清單 / 圖表 ([MonthlyViewSwitch]) with its tickets, the list ([MonthlyPageSession]) and
+ * the charts ([MonthlyChartsPageModel]) that it loads, the messages, and the reload key. The composable only forwards to it. After each call of
+ * the switch, the loads that the call started run (the contract of [MonthlyViewSwitch]); the end of a load goes through `settle`, so a load that
+ * a newer one replaced changes nothing. The switch, the list page, and the chart page are immutable values in Compose state, so the page
+ * draws again when one of them changes.
+ */
+internal class MonthlyViewSession(
+    private val keeper: MonthlyPageKeeper,
+    private val today: () -> CalendarDate,
+    createModels: suspend () -> MonthlyModels,
+    readList: suspend (MonthlyScreenState) -> MonthlyPageState,
+    private val readCharts: suspend (MonthlyChartsPageModel, YearMonth, Int) -> MonthlyChartsPageState,
+    private val onMessage: (String, Boolean) -> Unit,
+    reloadKey: Int,
+) {
+    private val list = MonthlyPageSession(
+        keeper = keeper,
+        today = today,
+        createModel = { createModels().also { keeper.charts = it.charts }.list },
+        read = readList,
+        onMessage = onMessage,
+        reloadKey = reloadKey,
+    )
+
+    /** The switch as the page draws it; before the entry it is the list of the current month, loading. */
+    var switch: MonthlyViewSwitchState by mutableStateOf(MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, mapOf(MonthlyView.LIST to 0)))
+        private set
+
+    /** The chart page as the page draws it. */
+    var charts: MonthlyChartsPageState by mutableStateOf(MonthlyChartsPageState(today().yearMonth, content = null, type = ChartType.EXPENSE, message = null))
+        private set
+
+    val listPage: MonthlyPageState get() = list.page
+
+    /** What the page draws. */
+    val items: List<MonthPageItem> get() = monthPageItems(switch, listPage, charts)
+
+    private var seenReloadKey = reloadKey
+    private var reportedChartsMessage: UserMessage? = null
+
+    private fun switchModel(): MonthlyViewSwitch = keeper.switch ?: MonthlyViewSwitch(today).also { keeper.switch = it }
+
+    /**
+     * Opens the page ([returning]: coming back from the edit of a row, which reads the month in view of the same view again; any other entry opens
+     * the list on the current month and forgets the charts of an earlier visit) and runs the load that this starts.
+     */
+    suspend fun enter(returning: Boolean) {
+        val entry = keeper.enter(returning)
+        val model = switchModel()
+        val before = model.state.loads
+        switch = if (entry == MonthEntry.Reload) model.reload() else model.open()
+        keeper.charts?.let { charts = if (entry == MonthEntry.Open) it.open(model.state.month) else it.state }
+        runStarted(before, returning)
+    }
+
+    /** A tap on `chevron_left`: one month back, for the shown view only. */
+    suspend fun previous(returning: Boolean) = step(returning) { it.previousMonth() }
+
+    /** A tap on `chevron_right`: one month on, for the shown view only. */
+    suspend fun next(returning: Boolean) = step(returning) { it.nextMonth() }
+
+    /** A tap on an option of the view switch. */
+    suspend fun selectView(view: MonthlyView, returning: Boolean) = step(returning) { it.select(view) }
+
+    /** A tap on an option of the type switch of the ring: no read. */
+    fun selectType(type: ChartType) {
+        keeper.charts?.let { charts = it.selectType(type) }
+    }
+
+    /** The first key enters the page (also again after a failed entry); a later key reads the shown view again. */
+    suspend fun onReloadKey(key: Int, returning: Boolean) {
+        if (list.screen == null) {
+            seenReloadKey = key
+            enter(returning)
+            return
+        }
+        if (key == seenReloadKey) return
+        seenReloadKey = key
+        step(returning) { it.reload() }
+    }
+
+    /** What a tap on the row [id] of the list does: nothing outside the list view or for a row that is not shown. */
+    fun tap(id: String): MonthTap {
+        if (switch.view != MonthlyView.LIST) return MonthTap.Ignored
+        val row = listPage.content?.records?.firstOrNull { it.id == id } ?: return MonthTap.Ignored
+        return list.tap(row)
+    }
+
+    private suspend fun step(returning: Boolean, change: (MonthlyViewSwitch) -> MonthlyViewSwitchState) {
+        val model = switchModel()
+        val before = model.state.loads
+        switch = change(model)
+        runStarted(before, returning)
+    }
+
+    /** Runs the loads that the last call of the switch started: each entry of the loads whose ticket is new, for the month of the state. */
+    private suspend fun runStarted(before: Map<MonthlyView, Int>, returning: Boolean) {
+        val after = switchModel().state
+        after.loads.filter { (view, ticket) -> before[view] != ticket }.forEach { (view, ticket) ->
+            when (view) {
+                MonthlyView.LIST -> loadList(after.month, ticket, returning)
+                MonthlyView.CHARTS -> loadCharts(after.month, ticket, returning)
+            }
+        }
+    }
+
+    private suspend fun loadList(month: YearMonth, ticket: Int, returning: Boolean) {
+        val end = list.showMonth(month, returning)
+        switch = switchModel().settle(MonthlyView.LIST, end?.month ?: month, ticket)
+    }
+
+    private suspend fun loadCharts(month: YearMonth, ticket: Int, returning: Boolean) {
+        val model = if (list.ready(returning)) keeper.charts else null
+        if (model == null) {
+            switch = switchModel().settle(MonthlyView.CHARTS, month, ticket)
+            return
+        }
+        val end = try {
+            readCharts(model, month, ticket)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            null
+        }
+        if (end == null) {
+            onMessage(QUERY_FAILED_MESSAGE, true)
+            switch = switchModel().settle(MonthlyView.CHARTS, month, ticket)
+            return
+        }
+        charts = end
+        end.message?.takeIf { it != reportedChartsMessage }?.let {
+            reportedChartsMessage = it
+            onMessage(it.text, it.isError)
+        }
+        switch = switchModel().settle(MonthlyView.CHARTS, end.month, ticket)
+    }
+}
+
+/** The chart whose detail shows, and the part of it: the block of the ring, the month and the side of a bar, or the point of the line. */
+internal enum class MonthChart { Ring, Bars, Line }
+
+internal data class ChartSelection(val chart: MonthChart, val index: Int, val side: ChartBarSide = ChartBarSide.Income)
+
+/**
+ * The month page below the top bar, drawn from [items] (frames `stage-4 月份清單 ...`, `stage-4 月份圖表 ...`): the filter, then the area of the
+ * view. A tap on a bar, a block, or a point shows its detail; a tap anywhere else closes it, and so does a change of the figures. The page has no
+ * state of its own for the data: [MonthlyViewSession] decides, and the handlers send the taps out.
  */
 @Composable
-fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, returning: Boolean, onOpenRecord: (String) -> Unit) {
+internal fun MonthPageContent(
+    items: List<MonthPageItem>,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSelectView: (MonthlyView) -> Unit,
+    onSelectType: (ChartType) -> Unit,
+    onTapRow: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val figures = items.filter { it is MonthPageItem.RingCard || it is MonthPageItem.BarsCard || it is MonthPageItem.LineCard }
+    val selection = remember(figures) { mutableStateOf<ChartSelection?>(null) }
+    val close = remember(selection) { { selection.value = null } }
+    val scheme = MaterialTheme.colorScheme
+    val extra = MaterialTheme.extraColors
+    LazyColumn(
+        modifier.fillMaxSize().onAnyTap(close),
+        contentPadding = PaddingValues(TEAL_FINANCE_MONTH_LIST_PADDING),
+        verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
+    ) {
+        items(items, key = { it.key }) { item ->
+            when (item) {
+                is MonthPageItem.Filter -> MonthFilterRow(item, onPrevious, onNext, onSelectView)
+                is MonthPageItem.Skeleton -> Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP)) {
+                    item.cards.forEach { card ->
+                        ChartSkeletonCard(
+                            card.title, MonthlyScreenTexts.LOADING_TEXT,
+                            action = card.typeToggle?.let { type -> { TypeToggle(type, onSelectType) } },
+                        )
+                    }
+                }
+                is MonthPageItem.OfList -> when (val part = item.item) {
+                    is MonthListItem.Empty -> EmptyCard(part.text)
+                    is MonthListItem.Table -> TotalsCard(part.table)
+                    is MonthListItem.Label -> MonthLineText(part.text, type = null)
+                    is MonthListItem.Record -> MonthRecordCardView(part.card) { onTapRow(part.id) }
+                    is MonthListItem.Switcher, is MonthListItem.Loading -> Unit
+                }
+                is MonthPageItem.RingCard -> MonthRingCard(
+                    title = MonthlyChartTexts.RING_TITLE,
+                    typeToggle = { TypeToggle(item.type, onSelectType) },
+                    parts = monthRingParts(item.ring),
+                    emptyText = item.ring.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Ring }?.index,
+                    onSelect = { index -> selection.value = index?.let { ChartSelection(MonthChart.Ring, it) } },
+                    colorOf = { index, isOther -> monthRingColor(item.type, index, isOther, scheme, extra) },
+                    ringDescription = MonthlyChartTexts.RING_TITLE,
+                )
+                is MonthPageItem.BarsCard -> MonthBarsCard(
+                    title = MonthlyChartTexts.BARS_TITLE,
+                    legend = listOf(ChartType.INCOME.label to ChartBarKind.Income, ChartType.EXPENSE.label to ChartBarKind.Expense),
+                    bars = monthChartBars(item.bars),
+                    emptyText = item.bars.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Bars }?.let { it.index to it.side },
+                    onSelect = { index, side -> selection.value = ChartSelection(MonthChart.Bars, index, side) },
+                )
+                is MonthPageItem.LineCard -> MonthLineCard(
+                    title = MonthlyChartTexts.LINE_TITLE,
+                    points = monthLinePoints(item.line),
+                    emptyText = item.line.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Line }?.index,
+                    onSelect = { index -> selection.value = ChartSelection(MonthChart.Line, index) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The month page, drawn like the `stage-4 月份清單` and `stage-4 月份圖表` frames: top bar, month switcher with the view switch, and the area of the
+ * shown view. Every decision (which parts show, which month the switcher shows, which load runs, how the page is entered) comes from
+ * [MonthlyViewSession], [monthPageItems], and the models of `:shared`. [returning] is true when this entry is the return from the edit of a record
+ * or of a payment ([MonthReturnSignal]). A tap on a payment row opens the payment edit with [onOpenPayment] (its month is the month that the
+ * page shows again).
+ */
+@Composable
+fun MonthlyScreen(
+    app: AppContainer,
+    reloadKey: Int,
+    onMessage: (String, Boolean) -> Unit,
+    returning: Boolean,
+    onOpenRecord: (String) -> Unit,
+    onOpenPayment: (String, YearMonth) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val latestMessage by rememberUpdatedState(onMessage)
     val session = remember {
-        MonthlyPageSession(
+        MonthlyViewSession(
             keeper = app.monthlyPageKeeper,
             today = ::systemToday,
-            createModel = { app.db { monthlyPageModel(it.monthly, ::systemToday) } },
-            read = { s -> app.db { s.read() } },
+            createModels = {
+                app.db { services ->
+                    MonthlyModels(
+                        monthlyPageModel(services.monthly, ::systemToday),
+                        MonthlyChartsPageModel(MonthlyChartsViewModel(services.monthlyCharts), systemToday().yearMonth),
+                    )
+                }
+            },
+            readList = { s -> app.db { s.read() } },
+            readCharts = { model, month, ticket -> app.db { model.load(month, ticket) } },
             onMessage = { text, error -> latestMessage(text, error) },
             reloadKey = reloadKey,
         )
     }
 
-    // The first run enters the page; a later change of the reload key (a catch-up that generated records, or a tap on the tab)
-    // reads the month in view again.
+    // The first run enters the page; a later change of the reload key (a catch-up that generated records, or a tap on the tab) reads the shown
+    // view again.
     LaunchedEffect(reloadKey) { session.onReloadKey(reloadKey, returning) }
 
     Column(Modifier.fillMaxSize()) {
         PageTopBar(MonthlyScreenTexts.TITLE)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(TEAL_FINANCE_MONTH_LIST_PADDING),
-            verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
-        ) {
-            items(monthListItems(session.page), key = { it.key }) { item ->
-                when (item) {
-                    is MonthListItem.Switcher -> MonthPillSwitcher(
-                        item.text,
-                        onPrevious = { scope.launch { session.previous(returning) } },
-                        onNext = { scope.launch { session.next(returning) } },
-                    )
-                    is MonthListItem.Loading -> LoadingCard(item.site, margin = item.margin)
-                    is MonthListItem.Empty -> EmptyCard(item.text)
-                    is MonthListItem.Table -> TotalsCard(item.table)
-                    is MonthListItem.Label -> MonthLineText(item.text, type = null)
-                    is MonthListItem.Record -> MonthRecordCardView(item.card) { onOpenRecord(item.id) }
+        MonthPageContent(
+            session.items,
+            onPrevious = { scope.launch { session.previous(returning) } },
+            onNext = { scope.launch { session.next(returning) } },
+            onSelectView = { view -> scope.launch { session.selectView(view, returning) } },
+            onSelectType = session::selectType,
+            onTapRow = { id ->
+                when (val tap = session.tap(id)) {
+                    is MonthTap.OpenRecord -> onOpenRecord(tap.id)
+                    is MonthTap.OpenPayment -> onOpenPayment(tap.id, tap.month)
+                    is MonthTap.Message -> latestMessage(tap.message.text, tap.message.isError)
+                    MonthTap.Ignored -> Unit
                 }
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** The month switcher at the start and the view switch at the end (frame node 251:336); they wrap onto two lines when the row has no room. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthFilterRow(filter: MonthPageItem.Filter, onPrevious: () -> Unit, onNext: () -> Unit, onSelectView: (MonthlyView) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        MonthPillSwitcher(MonthText(filter.monthText, MonthTextRole.Switcher, AmountRole.Normal), onPrevious, onNext)
+        PillToggle(
+            MonthlyView.entries.map { it to it.label }, filter.view,
+            TEAL_FINANCE_VIEW_TOGGLE_OPTION_WIDTH, TEAL_FINANCE_VIEW_TOGGLE_OPTION_HEIGHT,
+            ::tealFinanceViewToggleTextStyle, onSelectView,
+        )
+    }
+}
+
+/** The type switch of the ring (frame node 251:345): 支出 and 收入. */
+@Composable
+private fun TypeToggle(type: ChartType, onSelect: (ChartType) -> Unit) {
+    PillToggle(
+        ChartType.entries.map { it to it.label }, type,
+        TEAL_FINANCE_TYPE_TOGGLE_OPTION_WIDTH, TEAL_FINANCE_TYPE_TOGGLE_OPTION_HEIGHT,
+        ::tealFinanceTypeToggleTextStyle, onSelect,
+    )
+}
+
+/**
+ * A pill with one option beside the other (frame nodes 251:337, 251:345): the surface fill, the 1 dp border, and the selected option filled with
+ * the primary colour and its text in the colour on it. An option is at least [optionWidth] x [optionHeight].
+ */
+@Composable
+private fun <T> PillToggle(
+    options: List<Pair<T, String>>,
+    selected: T,
+    optionWidth: Dp,
+    optionHeight: Dp,
+    textStyle: (Typography, Boolean) -> TextStyle,
+    onSelect: (T) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .clip(TealFinancePillShape)
+            .background(scheme.surface)
+            .border(TEAL_FINANCE_TOGGLE_BORDER, tealFinanceFieldOutlineColor(scheme), TealFinancePillShape)
+            .padding(TEAL_FINANCE_TOGGLE_BORDER),
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            Box(
+                Modifier
+                    .widthIn(min = optionWidth)
+                    .heightIn(min = optionHeight)
+                    .then(if (isSelected) Modifier.background(scheme.primary) else Modifier)
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(value) })
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = textStyle(MaterialTheme.typography, isSelected), color = if (isSelected) scheme.onPrimary else scheme.onSurface, maxLines = 1, softWrap = false)
             }
         }
     }

@@ -302,7 +302,12 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                             ) { pendingCategoryAdd = null }
-                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturn.returning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Month -> MonthlyScreen(
+                app, reload, ::say, monthReturn.returning,
+                onOpenRecord = { returnTab = Tab.Month; page = Page.RecordForm(it) },
+                // The edit of a payment row: it returns to the month list of the month in view (the card is not needed to return there).
+                onOpenPayment = { paymentId, month -> returnTab = Tab.Month; page = Page.PaymentForm("", PaymentFormEntry.Edit(paymentId), PaymentFormOrigin.MonthList(month)) },
+            )
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
                         is Page.StoreList -> StoreListScreen(

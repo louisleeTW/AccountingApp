@@ -1682,6 +1682,7 @@ internal fun tagColor(role: TagRole, scheme: ColorScheme, extra: TealFinanceExtr
     TagRole.Success -> extra.success
     TagRole.Accent -> scheme.primary
     TagRole.Muted -> tealFinanceSecondaryTextColor(scheme)
+    TagRole.Warning -> extra.warning
 }
 
 /** A tag of the month list: the text and the outline have the colour of its kind (frames 102:2, 102:186). */

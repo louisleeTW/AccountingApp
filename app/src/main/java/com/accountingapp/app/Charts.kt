@@ -16,14 +16,20 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,13 +63,51 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_AMOUNT_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_DOT
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_ROW_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_ROW_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_ROW_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_LEGEND_SHARE_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_LINE_BOTTOM
+import com.accountingapp.app.theme.TEAL_FINANCE_LINE_DOT
+import com.accountingapp.app.theme.TEAL_FINANCE_LINE_DOT_SELECTED
+import com.accountingapp.app.theme.TEAL_FINANCE_LINE_STROKE
+import com.accountingapp.app.theme.TEAL_FINANCE_LINE_TOP
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_BAR_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_BAR_SELECTED_BORDER
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_BAR_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_RING_SIZE
+import com.accountingapp.app.theme.TEAL_FINANCE_PLOT_BASELINE
+import com.accountingapp.app.theme.TEAL_FINANCE_PLOT_GRID_MIDDLE
+import com.accountingapp.app.theme.TEAL_FINANCE_PLOT_GRID_TOP
+import com.accountingapp.app.theme.TEAL_FINANCE_PLOT_LABEL_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_PLOT_LABEL_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_SKELETON_BAR_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_SKELETON_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_SKELETON_WIDTH_SHARES
+import com.accountingapp.app.theme.TEAL_FINANCE_TIP_ARROW_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_TIP_ARROW_INSET
+import com.accountingapp.app.theme.TEAL_FINANCE_TIP_ARROW_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_TIP_LEADER_WIDTH
+import com.accountingapp.app.theme.TealFinanceChartBarShape
+import com.accountingapp.app.theme.TealFinanceChartSwatchShape
 import com.accountingapp.app.theme.TealFinanceCheckboxShape
+import com.accountingapp.app.theme.TealFinancePillShape
 import com.accountingapp.app.theme.TealFinanceExtraColors
 import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.lineBox
 import com.accountingapp.app.theme.tealFinanceBudgetSummaryAutoSize
+import com.accountingapp.app.theme.tealFinanceChartAxisTextStyle
+import com.accountingapp.app.theme.tealFinanceChartLegendTextStyle
+import com.accountingapp.app.theme.tealFinanceChartRingValueStyle
+import com.accountingapp.app.theme.tealFinanceChartSmallTextStyle
+import com.accountingapp.app.theme.tealFinanceChartTipTextStyle
+import com.accountingapp.app.theme.tealFinanceChartTitleStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.presentation.ChartType
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.roundToInt
@@ -214,12 +258,20 @@ internal fun Modifier.onAnyTap(onTap: () -> Unit): Modifier = pointerInput(onTap
 
 // --- the card ---
 
-/** The card of a chart: [title] and the [content] below it. [overlay] draws over the card (the detail of a ring part). */
+/**
+ * The card of a chart: [title] and the [content] below it. [overlay] draws over the card (the detail of a ring part). [action] stands at the end of
+ * the title row (the type switch of the month ring). [titleStyle] and [titleLine] are the style and the line box of the title (the month charts
+ * draw 16 Bold in 19), [gap] the space between the title row and the parts of the content.
+ */
 @Composable
 internal fun ChartCard(
     title: String,
     modifier: Modifier = Modifier,
     overlay: @Composable BoxScope.() -> Unit = {},
+    titleStyle: TextStyle? = null,
+    titleLine: Dp = 17.dp,
+    action: (@Composable () -> Unit)? = null,
+    gap: Dp = CHART_CARD_GAP,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -229,8 +281,16 @@ internal fun ChartCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box {
-            Column(Modifier.fillMaxWidth().padding(CHART_CARD_PADDING), Arrangement.spacedBy(CHART_CARD_GAP)) {
-                Text(title, Modifier.lineBox(17.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.fillMaxWidth().padding(CHART_CARD_PADDING), Arrangement.spacedBy(gap)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        Modifier.weight(1f, fill = false).then(if (titleStyle != null) Modifier.textLine(titleLine) else Modifier.lineBox(titleLine)),
+                        style = titleStyle ?: MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    action?.invoke()
+                }
                 content()
             }
             overlay()
@@ -240,8 +300,8 @@ internal fun ChartCard(
 
 /** The message that a chart draws in place of its figure (尚無可統計的規則 and the others): 57 high, the text 20 from the top, centred. */
 @Composable
-internal fun ChartEmpty(text: String) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 57.dp), contentAlignment = Alignment.TopCenter) {
+internal fun ChartEmpty(text: String, minHeight: Dp = 57.dp) {
+    Box(Modifier.fillMaxWidth().heightIn(min = minHeight), contentAlignment = Alignment.TopCenter) {
         Text(
             text,
             Modifier.padding(top = 20.dp).lineBox(17.dp),
@@ -252,16 +312,30 @@ internal fun ChartEmpty(text: String) {
     }
 }
 
-/** The detail that a tap shows: the text on the inverse colour of the theme, 8 high above and below, 12 left and right (frame node 240:1002). */
+/**
+ * The detail that a tap shows: the text on the inverse colour of the theme, 8 high above and below, 12 left and right (frame node 240:1002). The
+ * [compact] detail of the month charts is 12 Medium with 6 above and below and 10 left and right (frame node 251:434).
+ */
 @Composable
-internal fun ChartTooltip(text: String, modifier: Modifier = Modifier) {
+internal fun ChartTooltip(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     Surface(modifier, shape = MaterialTheme.shapes.extraSmall, color = MaterialTheme.colorScheme.inverseSurface) {
-        Text(
-            text,
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp).lineBox(17.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.inverseOnSurface,
-        )
+        if (compact) {
+            Text(
+                text,
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp).textLine(14.dp),
+                style = tealFinanceChartTipTextStyle(MaterialTheme.typography),
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                maxLines = 1,
+                softWrap = false,
+            )
+        } else {
+            Text(
+                text,
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp).lineBox(17.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+            )
+        }
     }
 }
 
@@ -406,13 +480,27 @@ internal fun RingChartCard(
     }
 }
 
-/** The ring of [parts] with [centerLabel] and [centerValue] in its hole. A tap calls [onTap] with the part that it hits, or null. */
+/**
+ * The ring of [parts] with [centerLabel] and [centerValue] in its hole. A tap calls [onTap] with the part that it hits, or null. The month ring is
+ * [ringSize] across, takes its colours from [colorOf], and draws [center] in its hole in place of the two texts (nothing, when it is null and the
+ * texts are empty).
+ */
 @Composable
-internal fun RingChart(parts: List<ChartPart>, centerLabel: String, centerValue: String, onTap: (Int?) -> Unit, description: String, modifier: Modifier = Modifier) {
+internal fun RingChart(
+    parts: List<ChartPart>,
+    centerLabel: String,
+    centerValue: String,
+    onTap: (Int?) -> Unit,
+    description: String,
+    modifier: Modifier = Modifier,
+    ringSize: Dp = CHART_RING_SIZE,
+    colorOf: ((Int, Boolean) -> Color)? = null,
+    center: (@Composable BoxScope.() -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val extra = MaterialTheme.extraColors
     val sweeps = ringSweeps(parts.map { it.weight })
-    val colors = parts.mapIndexed { index, part -> chartPartColor(index, part.isOther, scheme, extra) }
+    val colors = parts.mapIndexed { index, part -> colorOf?.invoke(index, part.isOther) ?: chartPartColor(index, part.isOther, scheme, extra) }
     val latestTap by rememberUpdatedState(onTap)
     // The ring is 140 across at the normal font size (frame node 240:181) and grows with a larger system font, so that the hole keeps the text of its middle whole.
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -420,7 +508,7 @@ internal fun RingChart(parts: List<ChartPart>, centerLabel: String, centerValue:
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier
-                .size(CHART_RING_SIZE * scale)
+                .size(ringSize * scale)
                 .semantics { contentDescription = description }
                 .pointerInput(sweeps, thickness) {
                     detectTapGestures { offset -> latestTap(ringPartAt(offset, size.width.toFloat(), thickness.toPx(), sweeps)) }
@@ -446,25 +534,29 @@ internal fun RingChart(parts: List<ChartPart>, centerLabel: String, centerValue:
                 }
             }
             val valueStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
-            Column(Modifier.align(Alignment.Center).width(100.dp * scale), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-                Text(
-                    centerLabel,
-                    Modifier.lineBox(14.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tealFinanceSecondaryTextColor(scheme),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    autoSize = tealFinanceBudgetSummaryAutoSize(MaterialTheme.typography.bodySmall),
-                )
-                Text(
-                    centerValue,
-                    Modifier.exactLineBox(17.dp),
-                    style = valueStyle,
-                    color = scheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    autoSize = tealFinanceBudgetSummaryAutoSize(valueStyle),
-                )
+            if (center != null) {
+                center()
+            } else if (centerLabel.isNotEmpty() || centerValue.isNotEmpty()) {
+                Column(Modifier.align(Alignment.Center).width(100.dp * scale), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+                    Text(
+                        centerLabel,
+                        Modifier.lineBox(14.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tealFinanceSecondaryTextColor(scheme),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        autoSize = tealFinanceBudgetSummaryAutoSize(MaterialTheme.typography.bodySmall),
+                    )
+                    Text(
+                        centerValue,
+                        Modifier.exactLineBox(17.dp),
+                        style = valueStyle,
+                        color = scheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        autoSize = tealFinanceBudgetSummaryAutoSize(valueStyle),
+                    )
+                }
             }
         }
     }
@@ -536,4 +628,383 @@ private fun LegendRow(part: ChartPart, color: Color) {
             }
         }
     }
+}
+
+// --- the month charts (frames `stage-4 月份圖表 ...`, nodes 251:2 to 252:134) ---
+
+/** One month of the bars: the label under the bars and the two amounts; the texts are what a tap on a bar shows. */
+internal data class ChartMonthBar(val label: String, val income: Long, val expense: Long, val incomeTapText: String, val expenseTapText: String)
+
+/** One point of the line: the label under it, its value, and the text that a tap on it shows. */
+internal data class ChartLinePoint(val label: String, val value: Long, val tapText: String)
+
+/** Which of the two bars of a month a tap or a detail belongs to. */
+internal enum class ChartBarSide { Income, Expense }
+
+/**
+ * The months that have a label under the bars and under the line: the last month, and every second month before it (frame nodes 251:428 to
+ * 251:433: 25/12, 26/02, ... 26/10 of the months 25/11 to 26/10).
+ */
+internal fun monthAxisLabelIndexes(count: Int): List<Int> = (0 until count).filter { (count - 1 - it) % 2 == 0 }
+
+/**
+ * The height of each point of the line as a share from 0 (the lowest value) to 1 (the highest), in proportion to its value. Equal values stand
+ * in the middle. The calculation is in `Double`, so values up to the limits of a 64-bit integer do not overflow.
+ */
+internal fun linePointFractions(values: List<Long>): List<Float> {
+    if (values.isEmpty()) return emptyList()
+    val low = values.min()
+    val high = values.max()
+    if (low == high) return values.map { 0.5f }
+    val span = high.toDouble() - low.toDouble()
+    return values.map { ((it.toDouble() - low.toDouble()) / span).toFloat() }
+}
+
+/**
+ * The colour of the block [index] of the month ring: the theme colours in turn, in the order of the frames (the expense ring starts with the
+ * accent, the income ring with the success colour; node 251:2, 251:159); the fifth is the accent at half strength; the merged block 其他 is muted.
+ */
+internal fun monthRingColor(type: ChartType, index: Int, isOther: Boolean, scheme: ColorScheme, extra: TealFinanceExtraColors): Color {
+    if (isOther) return scheme.onSurfaceVariant
+    val half = scheme.primary.copy(alpha = 0.5f)
+    val order = if (type == ChartType.INCOME) listOf(extra.success, scheme.primary, extra.warning, scheme.error, half)
+    else listOf(scheme.primary, extra.warning, scheme.error, extra.success, half)
+    return order[index % order.size]
+}
+
+/**
+ * The card of the month ring: the title with the type switch [typeToggle] at its end, the ring (176 across) with the detail of the [selected]
+ * block in its hole, and the legend; [emptyText] replaces the ring and the legend. A tap on a block of the ring or on a row of the legend calls
+ * [onSelect] with its index; a tap in the hole calls it with null.
+ */
+@Composable
+internal fun MonthRingCard(
+    title: String,
+    typeToggle: @Composable () -> Unit,
+    parts: List<ChartPart>,
+    emptyText: String?,
+    selected: Int?,
+    onSelect: (Int?) -> Unit,
+    colorOf: (Int, Boolean) -> Color,
+    ringDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    ChartCard(title, modifier, titleStyle = tealFinanceChartTitleStyle(MaterialTheme.typography), titleLine = 19.dp, action = typeToggle) {
+        if (emptyText != null) {
+            ChartEmpty(emptyText, minHeight = 62.dp)
+        } else {
+            val detail = selected?.let { parts.getOrNull(it) }
+            RingChart(
+                parts, "", "", onSelect, ringDescription,
+                ringSize = TEAL_FINANCE_MONTH_RING_SIZE,
+                colorOf = colorOf,
+                center = detail?.let { part -> { MonthRingDetail(part) } },
+            )
+            MonthRingLegend(parts, selected, onSelect, colorOf)
+        }
+    }
+}
+
+/** The block that a tap selected, in the hole of the ring: its name, its amount, and its share, 2 apart (node 251:358). */
+@Composable
+private fun BoxScope.MonthRingDetail(part: ChartPart) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val small = tealFinanceChartSmallTextStyle(MaterialTheme.typography)
+    val value = tealFinanceChartRingValueStyle(MaterialTheme.typography)
+    Column(Modifier.align(Alignment.Center).width(100.dp * scale), Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+        Text(
+            part.name, Modifier.textLine(16.dp), style = small, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            part.amountText, Modifier.textLine(19.dp), style = value, color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center, maxLines = 1, autoSize = tealFinanceBudgetSummaryAutoSize(value),
+        )
+        Text(
+            part.shareText, Modifier.textLine(16.dp), style = small, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            textAlign = TextAlign.Center, maxLines = 1,
+        )
+    }
+}
+
+/**
+ * The legend of the month ring (node 251:362): one row for each block with its colour, name, amount, and share; the row of the [selected] block
+ * is filled with the border colour. A tap on a row selects its block.
+ */
+@Composable
+private fun MonthRingLegend(parts: List<ChartPart>, selected: Int?, onSelect: (Int?) -> Unit, colorOf: (Int, Boolean) -> Color) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_LEGEND_ROW_GAP)) {
+        parts.forEachIndexed { index, part ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.extraSmall)
+                    .then(if (selected == index) Modifier.background(scheme.outlineVariant) else Modifier)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index) }
+                    .padding(horizontal = TEAL_FINANCE_LEGEND_ROW_PADDING_HORIZONTAL, vertical = TEAL_FINANCE_LEGEND_ROW_PADDING_VERTICAL),
+                Arrangement.spacedBy(8.dp),
+                Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(TEAL_FINANCE_LEGEND_DOT).background(colorOf(index, part.isOther), TealFinancePillShape))
+                val style = tealFinanceChartLegendTextStyle(MaterialTheme.typography)
+                Text(part.name, Modifier.weight(1f).textLine(17.dp), style = style, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    part.amountText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_AMOUNT_WIDTH).textLine(17.dp), style = style,
+                    color = scheme.onSurface, textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                )
+                Text(
+                    part.shareText, Modifier.widthIn(min = TEAL_FINANCE_LEGEND_SHARE_WIDTH).textLine(17.dp), style = style,
+                    color = tealFinanceSecondaryTextColor(scheme), textAlign = TextAlign.End, maxLines = 1, softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The card of the bars of 12 months: the title, the legend of the two colours ([legend]: the word and the kind), and the plot with two bars for
+ * each month and the label of every second month; [emptyText] replaces the legend and the plot. A tap on a bar calls [onSelect]; the detail of
+ * the [selected] bar shows above the plot.
+ */
+@Composable
+internal fun MonthBarsCard(
+    title: String,
+    legend: List<Pair<String, ChartBarKind>>,
+    bars: List<ChartMonthBar>,
+    emptyText: String?,
+    selected: Pair<Int, ChartBarSide>?,
+    onSelect: (Int, ChartBarSide) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ChartCard(title, modifier, titleStyle = tealFinanceChartTitleStyle(MaterialTheme.typography), titleLine = 19.dp) {
+        if (emptyText != null) {
+            ChartEmpty(emptyText, minHeight = 61.dp)
+        } else {
+            val scheme = MaterialTheme.colorScheme
+            val extra = MaterialTheme.extraColors
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                legend.forEach { (word, kind) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(TEAL_FINANCE_LEGEND_DOT).background(chartBarColor(kind, scheme, extra), TealFinanceChartSwatchShape))
+                        Text(
+                            word, Modifier.textLine(16.dp), style = tealFinanceChartSmallTextStyle(MaterialTheme.typography),
+                            color = tealFinanceSecondaryTextColor(scheme), maxLines = 1, softWrap = false,
+                        )
+                    }
+                }
+            }
+            MonthBars(bars, selected, onSelect)
+        }
+    }
+}
+
+@Composable
+private fun MonthBars(bars: List<ChartMonthBar>, selected: Pair<Int, ChartBarSide>?, onSelect: (Int, ChartBarSide) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val extra = MaterialTheme.extraColors
+    // One scale for all 24 bars: the largest is 110 high (up to the upper gridline).
+    val heights = barHeights(bars.flatMap { listOf(it.income, it.expense) })
+    fun heightOf(index: Int, side: ChartBarSide): Dp = heights[index * 2 + if (side == ChartBarSide.Income) 0 else 1]
+    MonthPlot(
+        labels = bars.map { it.label },
+        tip = { slot ->
+            selected?.let { (index, side) ->
+                val offset = (TEAL_FINANCE_MONTH_BAR_WIDTH + TEAL_FINANCE_MONTH_BAR_GAP) / 2
+                PlotTip(
+                    if (side == ChartBarSide.Income) bars[index].incomeTapText else bars[index].expenseTapText,
+                    slot * index + slot / 2 + if (side == ChartBarSide.Income) -offset else offset,
+                    TEAL_FINANCE_PLOT_BASELINE - heightOf(index, side),
+                )
+            }
+        },
+    ) {
+        Row(Modifier.fillMaxWidth().height(TEAL_FINANCE_PLOT_BASELINE)) {
+            bars.forEachIndexed { index, bar ->
+                Row(Modifier.weight(1f).fillMaxHeight()) {
+                    ChartBarSide.entries.forEach { side ->
+                        val income = side == ChartBarSide.Income
+                        val kind = if (income) ChartBarKind.Income else ChartBarKind.Expense
+                        val isSelected = selected == index to side
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index, side) }
+                                .semantics { contentDescription = if (income) bar.incomeTapText else bar.expenseTapText },
+                            contentAlignment = if (income) Alignment.BottomEnd else Alignment.BottomStart,
+                        ) {
+                            Box(
+                                Modifier
+                                    .padding(start = if (income) 0.dp else TEAL_FINANCE_MONTH_BAR_GAP / 2, end = if (income) TEAL_FINANCE_MONTH_BAR_GAP / 2 else 0.dp)
+                                    .width(TEAL_FINANCE_MONTH_BAR_WIDTH)
+                                    .height(heightOf(index, side))
+                                    .then(
+                                        if (isSelected) Modifier.border(TEAL_FINANCE_MONTH_BAR_SELECTED_BORDER, scheme.onSurface, TealFinanceChartBarShape) else Modifier,
+                                    )
+                                    .background(chartBarColor(kind, scheme, extra), TealFinanceChartBarShape),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The card of the line of 12 points: the title and the plot with the line, a dot on each point, and the label of every second month; [emptyText]
+ * replaces the plot. The last point and the [selected] point are drawn larger. A tap on a point calls [onSelect].
+ */
+@Composable
+internal fun MonthLineCard(
+    title: String,
+    points: List<ChartLinePoint>,
+    emptyText: String?,
+    selected: Int?,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ChartCard(title, modifier, titleStyle = tealFinanceChartTitleStyle(MaterialTheme.typography), titleLine = 19.dp) {
+        if (emptyText != null) ChartEmpty(emptyText, minHeight = 61.dp) else MonthLine(points, selected, onSelect)
+    }
+}
+
+@Composable
+private fun MonthLine(points: List<ChartLinePoint>, selected: Int?, onSelect: (Int) -> Unit) {
+    val fractions = linePointFractions(points.map { it.value })
+    val lineColor = MaterialTheme.colorScheme.primary
+    fun yOf(index: Int): Dp = TEAL_FINANCE_LINE_BOTTOM - (TEAL_FINANCE_LINE_BOTTOM - TEAL_FINANCE_LINE_TOP) * fractions[index]
+    MonthPlot(
+        labels = points.map { it.label },
+        tip = { slot -> selected?.let { PlotTip(points[it].tapText, slot * it + slot / 2, yOf(it) - TEAL_FINANCE_LINE_DOT_SELECTED / 2) } },
+    ) { slot ->
+        Canvas(Modifier.fillMaxSize()) {
+            val centers = fractions.indices.map { Offset(slot.toPx() * (it + 0.5f), yOf(it).toPx()) }
+            val path = androidx.compose.ui.graphics.Path()
+            centers.forEachIndexed { index, center -> if (index == 0) path.moveTo(center.x, center.y) else path.lineTo(center.x, center.y) }
+            drawPath(
+                path, lineColor,
+                style = Stroke(width = TEAL_FINANCE_LINE_STROKE.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round),
+            )
+            centers.forEachIndexed { index, center ->
+                val big = index == centers.lastIndex || index == selected
+                drawCircle(lineColor, (if (big) TEAL_FINANCE_LINE_DOT_SELECTED else TEAL_FINANCE_LINE_DOT).toPx() / 2f, center)
+            }
+        }
+        Row(Modifier.fillMaxWidth().height(TEAL_FINANCE_PLOT_BASELINE)) {
+            points.forEachIndexed { index, point ->
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.Button) { onSelect(index) }
+                        .semantics { contentDescription = point.tapText },
+                )
+            }
+        }
+    }
+}
+
+/** The detail of a bar or a point: its [text], the x of its middle, and the y of its top, in dp from the top left of the plot. */
+private class PlotTip(val text: String, val anchorX: Dp, val anchorY: Dp)
+
+/**
+ * The plot of the bars and of the line (node 251:402): the two gridlines and the baseline, what [content] draws over them (it gets the width of
+ * the slot of a month), the detail [tip] of the selected bar or point, and under the baseline the labels of every second month.
+ */
+@Composable
+private fun MonthPlot(labels: List<String>, tip: (Dp) -> PlotTip?, content: @Composable BoxScope.(Dp) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val labelled = monthAxisLabelIndexes(labels.size)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val slot = maxWidth / labels.size.coerceAtLeast(1)
+        Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(TEAL_FINANCE_PLOT_BASELINE + 1.dp)) {
+                listOf(TEAL_FINANCE_PLOT_GRID_TOP, TEAL_FINANCE_PLOT_GRID_MIDDLE, TEAL_FINANCE_PLOT_BASELINE).forEach { y ->
+                    Box(Modifier.offset(y = y).fillMaxWidth().height(1.dp).background(scheme.outlineVariant))
+                }
+                content(slot)
+                tip(slot)?.let { PlotTipView(it) }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = TEAL_FINANCE_PLOT_LABEL_GAP)) {
+                labels.forEachIndexed { index, label ->
+                    Box(Modifier.weight(1f).heightIn(min = TEAL_FINANCE_PLOT_LABEL_LINE), contentAlignment = Alignment.Center) {
+                        if (index in labelled) {
+                            Text(
+                                label, Modifier.wrapContentWidth(unbounded = true).textLine(TEAL_FINANCE_PLOT_LABEL_LINE),
+                                style = tealFinanceChartAxisTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(scheme),
+                                maxLines = 1, softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The detail box at the top of the plot with the arrow under it and the leader line down to the bar or the point (nodes 251:434, 251:436,
+ * 252:2). The arrow stands at [PlotTip.anchorX]; the box stays inside the plot and ends 8 after the arrow where it can ([barTooltipLeft]).
+ */
+@Composable
+private fun PlotTipView(tip: PlotTip) {
+    val color = MaterialTheme.colorScheme.inverseSurface
+    val leader = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    Layout(
+        content = {
+            ChartTooltip(tip.text, compact = true)
+            Canvas(Modifier.size(TEAL_FINANCE_TIP_ARROW_WIDTH, TEAL_FINANCE_TIP_ARROW_HEIGHT)) {
+                val arrow = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width / 2f, size.height)
+                    close()
+                }
+                drawPath(arrow, color)
+            }
+            Box(Modifier.width(TEAL_FINANCE_TIP_LEADER_WIDTH).fillMaxHeight().background(leader))
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val box = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val arrow = measurables[1].measure(Constraints())
+        val anchorX = tip.anchorX.roundToPx()
+        val lineTop = box.height + arrow.height
+        val lineHeight = (tip.anchorY.roundToPx() - lineTop).coerceAtLeast(0)
+        val line = measurables[2].measure(Constraints.fixed(TEAL_FINANCE_TIP_LEADER_WIDTH.roundToPx().coerceAtLeast(1), lineHeight))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val left = barTooltipLeft(anchorX, constraints.maxWidth, box.width, box.width - TEAL_FINANCE_TIP_ARROW_INSET.roundToPx())
+            box.place(left, 0)
+            arrow.place(anchorX - arrow.width / 2, box.height)
+            line.place(anchorX - line.width / 2, lineTop)
+        }
+    }
+}
+
+/** One Loading card of the month page (node 252:48): the title, [loadingText], and three skeleton bars, all 10 apart; [action] stands at the end of the title row. */
+@Composable
+internal fun ChartSkeletonCard(title: String, loadingText: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    val scheme = MaterialTheme.colorScheme
+    ChartCard(
+        title, modifier, titleStyle = tealFinanceChartTitleStyle(MaterialTheme.typography), titleLine = 19.dp, action = action,
+        gap = TEAL_FINANCE_SKELETON_GAP,
+    ) {
+        Text(loadingText, Modifier.textLine(17.dp), style = tealFinanceChartLegendTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(scheme))
+        TEAL_FINANCE_SKELETON_WIDTH_SHARES.forEach { share ->
+            Box(Modifier.fillMaxWidth(share).height(TEAL_FINANCE_SKELETON_BAR_HEIGHT).background(scheme.outlineVariant, TealFinancePillShape))
+        }
+    }
+}
+
+/**
+ * A text that is as high as the layer box of its frame ([box]) at the normal font size, and as high as the line height of its style at a larger
+ * system font (the line height is [box] as sp): the text is centred in it. A line with CJK glyphs is higher than the layer box of the frame, so
+ * the layout does not take the height of the text.
+ */
+@Composable
+private fun Modifier.textLine(box: Dp): Modifier {
+    val scaled = with(LocalDensity.current) { box.value.sp.toDp() }
+    return exactLineBox(maxOf(box, scaled))
 }

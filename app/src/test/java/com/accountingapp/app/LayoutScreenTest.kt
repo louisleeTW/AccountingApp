@@ -133,10 +133,14 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         }
     }
 
-    /** Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen. */
+    /**
+     * Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen, and no Loading card of the month page
+     * (its word is Loading…, frames `stage-4 月份清單 Loading (切換檢視)`).
+     */
     protected fun settle() {
         compose.waitForIdle()
         waitUntilGone("載入中")
+        waitUntilGone("Loading…")
         compose.waitForIdle()
     }
 

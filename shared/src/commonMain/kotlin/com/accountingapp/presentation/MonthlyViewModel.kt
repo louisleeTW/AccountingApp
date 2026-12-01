@@ -43,6 +43,12 @@ object MonthlyScreenTexts {
     /** The message of a tap on a cash reward row (月度檢視-月份清單 情境: 點擊紀錄列; the text is an assumption of the specification). */
     const val CARD_REWARD_TAP_MESSAGE = "此筆為信用卡回饋，請至消費紀錄修改。"
 
+    /** The title of the Loading card of the category totals while the view 清單 loads (frame `stage-4 月份清單 Loading (切換檢視)`). */
+    const val TOTALS_LOADING_TITLE = "分類月度合計"
+
+    /** The text of a Loading card of the month page: the word of the frames, with the ellipsis U+2026. */
+    const val LOADING_TEXT = "Loading…"
+
     /** The tag of a record that has items: 明細 and the count. */
     fun itemCountTag(itemCountText: String): String = "明細 $itemCountText"
 
@@ -262,6 +268,12 @@ class MonthlyPageModel(
     fun reload(): MonthlyPageState = startLoad(state.month)
 
     /**
+     * Reads [month] (the month that the switch 清單 / 圖表 holds): the list shows it when the view returns from 圖表 after a month switch
+     * there, so the list never shows another month than the switcher.
+     */
+    fun show(month: YearMonth): MonthlyPageState = startLoad(month)
+
+    /**
      * Reads the month that is loading. Does nothing when no query is waiting. A cancelled read is thrown again. A read
      * that ends after a newer query started (a switch or a reload while it ran) changes nothing: the newer query decides.
      */
@@ -360,6 +372,8 @@ data class MonthlyViewSwitchState(val view: MonthlyView, val month: YearMonth, v
  * - [open] (and the constructor): view 清單, the current month, load 清單; every earlier load is stale.
  * - [select] the shown view: no change. [select] the other view: show it, same month, load it; a running load of it is stale.
  * - [previousMonth] / [nextMonth]: the month changes, load the shown view; a running load of it is stale; the other view is unchanged.
+ * - [reload]: the shown view loads again with the same month (back from an edit, after a catch-up that generated records); a running
+ *   load of it is stale; the other view is unchanged.
  * - [settle] with the newest ticket of a view: that view stops loading; the shown view takes the month of the end (on a failed query,
  *   the last month that loaded), and the other view keeps the month. [settle] with any other ticket: no change.
  */
@@ -383,6 +397,9 @@ class MonthlyViewSwitch(private val today: () -> CalendarDate) {
     fun previousMonth(): MonthlyViewSwitchState = moveTo(state.month.previous())
 
     fun nextMonth(): MonthlyViewSwitchState = moveTo(state.month.next())
+
+    /** Loads the shown view again for the same month, with a new ticket (the state differs from the state before). */
+    fun reload(): MonthlyViewSwitchState = moveTo(state.month)
 
     /**
      * Ends the load of [view] that has [ticket] (its value in [MonthlyViewSwitchState.loads] when the load started). A load that is not
