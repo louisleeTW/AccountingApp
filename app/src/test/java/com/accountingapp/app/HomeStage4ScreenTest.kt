@@ -198,18 +198,18 @@ class HomeStage4ContentTest {
     @get:Rule(order = 1)
     val compose = layoutComposeRule()
 
-    private var recurring = 0
-    private var stores = 0
-    private var reconciliation = 0
-    private var added = 0
-    private var refreshes = 0
+    private var recurringTaps = 0
+    private var storesTaps = 0
+    private var reconciliationTaps = 0
+    private var addTaps = 0
+    private var refreshCalls = 0
 
     private fun show(view: HomeView, dark: Boolean = false, refreshing: Boolean = false) {
         compose.setContent {
             AccountingAppTheme(dark = dark) {
                 HomeContent(
-                    view, refreshing, onRefresh = { refreshes++ }, onAddRecord = { added++ },
-                    onOpenRecurring = { recurring++ }, onOpenStores = { stores++ }, onOpenReconciliation = { reconciliation++ },
+                    view, refreshing, onRefresh = { refreshCalls++ }, onAddRecord = { addTaps++ },
+                    onOpenRecurring = { recurringTaps++ }, onOpenStores = { storesTaps++ }, onOpenReconciliation = { reconciliationTaps++ },
                 )
             }
         }
@@ -245,18 +245,43 @@ class HomeStage4ContentTest {
     }
 
     @Test
-    fun theButtonsOfTheTopBarAndTheAddButtonCallTheirOwnHandlerOnce() {
+    fun theRecurringButtonCallsOnlyItsOwnHandlerOnce() {
         show(HomeFrames.view(HomeFrames.loaded))
 
-        // Each tap moves the counter of its own handler and no other: after every click the four counters are compared as a whole.
         compose.onNode(hasClickAction() and hasText("週期紀錄")).performClick()
-        assertEquals(listOf(1, 0, 0, 0), listOf(recurring, stores, reconciliation, added), "after 週期紀錄")
+
+        // Only the handler of this button moved; the four counters are compared as a whole.
+        assertEquals(listOf(1, 0, 0, 0), listOf(recurringTaps, storesTaps, reconciliationTaps, addTaps))
+    }
+
+    @Test
+    fun theStoresButtonCallsOnlyItsOwnHandlerOnce() {
+        show(HomeFrames.view(HomeFrames.loaded))
+
         compose.onNode(hasClickAction() and hasText("商店")).performClick()
-        assertEquals(listOf(1, 1, 0, 0), listOf(recurring, stores, reconciliation, added), "after 商店")
+
+        // Only the handler of this button moved; the four counters are compared as a whole.
+        assertEquals(listOf(0, 1, 0, 0), listOf(recurringTaps, storesTaps, reconciliationTaps, addTaps))
+    }
+
+    @Test
+    fun theReconciliationButtonCallsOnlyItsOwnHandlerOnce() {
+        show(HomeFrames.view(HomeFrames.loaded))
+
         compose.onNode(hasClickAction() and hasText("對帳")).performClick()
-        assertEquals(listOf(1, 1, 1, 0), listOf(recurring, stores, reconciliation, added), "after 對帳")
+
+        // Only the handler of this button moved; the four counters are compared as a whole.
+        assertEquals(listOf(0, 0, 1, 0), listOf(recurringTaps, storesTaps, reconciliationTaps, addTaps))
+    }
+
+    @Test
+    fun theAddButtonCallsOnlyItsOwnHandlerOnce() {
+        show(HomeFrames.view(HomeFrames.loaded))
+
         compose.onNode(hasClickAction() and hasText("新增紀錄")).performClick()
-        assertEquals(listOf(1, 1, 1, 1), listOf(recurring, stores, reconciliation, added), "after 新增紀錄")
+
+        // Only the handler of this button moved; the four counters are compared as a whole.
+        assertEquals(listOf(0, 0, 0, 1), listOf(recurringTaps, storesTaps, reconciliationTaps, addTaps))
     }
 
     @Test
@@ -305,8 +330,8 @@ class HomeStage4ContentTest {
 
         compose.onNode(hasClickAction() and hasText("上個月尚未對帳")).performClick()
 
-        assertEquals(1, reconciliation, "the hint opens the reconciliation page, as the button 對帳 does")
-        assertEquals(0, recurring + stores + added)
+        assertEquals(1, reconciliationTaps, "the hint opens the reconciliation page, as the button 對帳 does")
+        assertEquals(0, recurringTaps + storesTaps + addTaps)
     }
 
     /** True when a pixel of the box ([left], [top]) to ([right], [bottom]) of [bitmap] has exactly the colour [color]. */
@@ -618,8 +643,8 @@ class HomeStage4AppTest : ReconciliationCatchUpScreenTest() {
         }
     }
 
-    @Test
-    fun aFailedLaterLoadShowsTheQueryFailureMessageAndKeepsTheContentAndTheHintThenTheNextGoodLoadClearsTheFailure() {
+    /** Opens the page with good data, then makes the next load fail (the table of the cards is renamed) and waits for the failure message. */
+    private fun openThenFailTheNextLoad() {
         seedAccountCardAndPoints()
         open()
         waitAfterIdle("上個月尚未對帳")
@@ -628,13 +653,23 @@ class HomeStage4AppTest : ReconciliationCatchUpScreenTest() {
         tap("首頁")
         waitAfterIdle("查詢失敗，請重新操作。")
         compose.waitForIdle()
+    }
+
+    @Test
+    fun aFailedLaterLoadShowsTheQueryFailureMessageAndKeepsTheContentAndTheHint() {
+        openThenFailTheNextLoad()
 
         assertTrue("NT$ 10,000" in compose.shownTexts() && "NT$ 8,657" in compose.shownTexts(), "the page keeps the earlier figures. Texts: ${compose.shownTexts()}")
         assertTrue("信用卡未繳 NT$ 1,343" in compose.shownTexts() && "商店會員點數" in compose.shownTexts(), "the page keeps the earlier rows. Texts: ${compose.shownTexts()}")
         assertTrue("上個月尚未對帳" in compose.shownTexts(), "the hint of the earlier content stays. Texts: ${compose.shownTexts()}")
+    }
 
+    @Test
+    fun theNextGoodLoadAfterAFailedLaterLoadReplacesTheContentWithTheNewFigures() {
+        openThenFailTheNextLoad()
         renameTable("card_unreadable", "card")
         seed { s -> s.cards.create(CardDraft("第二張卡", accountId, initialUnpaid = 200)) }
+
         tap("首頁")
         waitAfterIdle("NT$ 1,543")
         compose.waitForIdle()

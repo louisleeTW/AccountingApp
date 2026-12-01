@@ -985,20 +985,20 @@ private fun HomeFigure(label: String, amountText: String, modifier: Modifier = M
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
-    val info = homeInfoLines(account)
+    val infoLines = homeInfoLines(account)
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
-    val lines = homeBalanceLines(account)
+    val balanceLines = homeBalanceLines(account)
     Layout(
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 AccountNameRow(account.name, account.warningHint)
-                Text(info.first(), style = MaterialTheme.typography.bodyMedium, color = secondary)
+                Text(infoLines.first(), style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-                lines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1) }
+                Text(balanceLines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                balanceLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1) }
             }
-            info.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
+            infoLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
         },
         modifier = Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
     ) { measurables, constraints ->
@@ -1011,22 +1011,22 @@ private fun HomeAccountCard(account: HomeAccount) {
         val cardLine = measurables.getOrNull(2)
         when {
             cardLine == null -> {
-                val h = maxOf(left.height, balance.height)
-                layout(width, h) {
-                    left.placeRelative(0, (h - left.height) / 2)
-                    balance.placeRelative(width - balance.width, (h - balance.height) / 2)
+                val rowHeight = maxOf(left.height, balance.height)
+                layout(width, rowHeight) {
+                    left.placeRelative(0, (rowHeight - left.height) / 2)
+                    balance.placeRelative(width - balance.width, (rowHeight - balance.height) / 2)
                 }
             }
             // Frame layout: the line in the left column under the type, the balance centred on the whole block.
             cardLine.maxIntrinsicWidth(Constraints.Infinity) <= leftMax -> {
                 val line = cardLine.measure(Constraints(maxWidth = leftMax))
                 val block = left.height + lineGap + line.height
-                val h = maxOf(block, balance.height)
-                val top = (h - block) / 2
-                layout(width, h) {
+                val rowHeight = maxOf(block, balance.height)
+                val top = (rowHeight - block) / 2
+                layout(width, rowHeight) {
                     left.placeRelative(0, top)
                     line.placeRelative(0, top + left.height + lineGap)
-                    balance.placeRelative(width - balance.width, (h - balance.height) / 2)
+                    balance.placeRelative(width - balance.width, (rowHeight - balance.height) / 2)
                 }
             }
             // The line does not fit beside the balance: the balance is centred on name and type, the line takes the whole width under them.
