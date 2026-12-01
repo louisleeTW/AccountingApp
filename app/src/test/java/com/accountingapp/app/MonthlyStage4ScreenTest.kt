@@ -1089,6 +1089,80 @@ class MonthlyStage4ContentTest {
 
         assertEquals(scheme.outlineVariant.compositeOver(scheme.surface).toArgb(), pixel)
     }
+
+    // ---- the fill of the cards: the surface colour of the theme (style.json: light #FFFFFF, dark #18211F) ----
+
+    /**
+     * Draws [items] under the scheme and reads the pixel inside the card, 20 right of the page (the card starts at 16 and has a border of 1), at
+     * the height of the first text [texts] of the card. Only the fill of the card colours this pixel; each text starts right of it.
+     */
+    private fun assertCardFill(dark: Boolean, items: List<MonthPageItem>, vararg texts: String) {
+        show(items, dark = dark)
+        val surface = if (dark) Color(0xFF18211F) else Color(0xFFFFFFFF)
+        val scheme = if (dark) "dark" else "light"
+        val bitmap = drawn()
+        texts.forEach { text ->
+            val box = compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+            assertTrue(box.left > 24f, "the text [$text] starts right of the pixel that is read: ${box.left}")
+            val y = ((box.top + box.bottom) / 2f).toInt()
+            assertEquals(surface.toArgb(), bitmap.getPixel(20, y), "the fill of the card of [$text] under the $scheme scheme")
+        }
+    }
+
+    private val noRecordsList = { listItems(MonthFrames.listPage.copy(content = MonthlyState("2026/10", emptyList(), emptyList(), emptyList()))) }
+    private val listLoading = { monthPageItems(MonthFrames.switch(MonthlyView.LIST, mapOf(MonthlyView.LIST to 1)), MonthFrames.listPage, MonthFrames.noChartsPage) }
+
+    @Test
+    fun theTableCardAndTheRecordCardOfTheListUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(false, listItems(), "分類", "活存甲 → 信用卡丁", "NT$ 800")
+
+    @Test
+    fun theTableCardAndTheRecordCardOfTheListUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(true, listItems(), "分類", "活存甲 → 信用卡丁", "NT$ 800")
+
+    @Test
+    fun theNoDataCardOfTheListUnderTheLightSchemeIsFilledWithTheSurfaceOfStyleJson() = assertCardFill(false, noRecordsList(), "本月無資料")
+
+    @Test
+    fun theNoDataCardOfTheListUnderTheDarkSchemeIsFilledWithTheSurfaceOfStyleJson() = assertCardFill(true, noRecordsList(), "本月無資料")
+
+    @Test
+    fun theLoadingCardsOfTheListUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() = assertCardFill(false, listLoading(), "分類月度合計", "紀錄清單")
+
+    @Test
+    fun theLoadingCardsOfTheListUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() = assertCardFill(true, listLoading(), "分類月度合計", "紀錄清單")
+
+    @Test
+    fun theThreeCardsOfTheExpenseChartsUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(false, chartItems(), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeCardsOfTheExpenseChartsUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(true, chartItems(), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeCardsOfTheIncomeChartsUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(false, chartItems(type = ChartType.INCOME), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeCardsOfTheIncomeChartsUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(true, chartItems(type = ChartType.INCOME), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeCardsOfTheChartsWithNoDataUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(false, chartItems(charts = MonthFrames.emptyCharts), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeCardsOfTheChartsWithNoDataUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(true, chartItems(charts = MonthFrames.emptyCharts), "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeLoadingCardsOfTheChartsUnderTheLightSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(false, chartsLoading, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+
+    @Test
+    fun theThreeLoadingCardsOfTheChartsUnderTheDarkSchemeAreFilledWithTheSurfaceOfStyleJson() =
+        assertCardFill(true, chartsLoading, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
 }
 
 /** A record repository that fails the read of all records while [failing] is true (a broken file). */
@@ -2082,6 +2156,91 @@ class MonthlyStage4AppTest : ReconciliationCatchUpScreenTest() {
         compose.waitUntilAfterIdle(WAIT_MS) { !shows("Loading…") }
 
         compose.assertShownInOrder("分類收支佔比", "餐飲", "近 12 個月收支", "淨資產走勢")
+    }
+
+    /** The window of the app drawn into a bitmap (the capture of the compose test waits for a frame that this test environment never draws). */
+    private fun drawnWindow(): Bitmap {
+        val view = (compose as AndroidComposeTestRule<*, *>).activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        compose.runOnUiThread { view.draw(android.graphics.Canvas(bitmap)) }
+        return bitmap
+    }
+
+    /**
+     * The pixel 4 from the left edge is left of the cards, so only the background of the page colours it. The pixel 20 from the left edge is
+     * inside a card (it starts at 16 and has a border of 1), left of its first text, so only the fill of the card colours it. Both are read at the
+     * height of each text of [texts] (the first text of a card), with the values of style.json: light page #F4FAF8 and card #FFFFFF, dark page
+     * #0F1514 and card #18211F.
+     */
+    private fun assertTheColoursOfThePage(dark: Boolean, vararg texts: String) {
+        val background = if (dark) Color(0xFF0F1514) else Color(0xFFF4FAF8)
+        val surface = if (dark) Color(0xFF18211F) else Color(0xFFFFFFFF)
+        val scheme = if (dark) "dark" else "light"
+        val density = compose.density.density
+        val bitmap = drawnWindow()
+        texts.forEach { text ->
+            val box = compose.onAllNodes(hasText(text), useUnmergedTree = true)[0].fetchSemanticsNode().boundsInRoot
+            assertTrue(box.left > 24f * density, "the text [$text] starts right of the pixel that is read: ${box.left}")
+            val y = ((box.top + box.bottom) / 2f).toInt()
+            assertEquals(background.toArgb(), bitmap.getPixel((4 * density).toInt(), y), "the background of the page at [$text] under the $scheme scheme")
+            assertEquals(surface.toArgb(), bitmap.getPixel((20 * density).toInt(), y), "the fill of the card of [$text] under the $scheme scheme")
+        }
+    }
+
+    private fun openTheChartsOfTheMonthPage(dark: Boolean, income: Boolean) {
+        seedTheFrame()
+        openTheMonthPage(dark = dark)
+        tap("圖表")
+        waitAfterIdle("分類收支佔比")
+        if (income) {
+            tap("收入")
+            waitAfterIdle("信用卡回饋")
+        }
+        compose.waitUntilAfterIdle(WAIT_MS) { !shows("Loading…") }
+    }
+
+    @Test
+    fun theListOfTheMonthPageUnderTheLightSchemeDrawsThePageBackgroundAndTheCardFillOfStyleJson() {
+        seedTheFrame()
+        openTheMonthPage(dark = false)
+
+        assertTheColoursOfThePage(false, "合計", "活存甲 → 信用卡丁")
+    }
+
+    @Test
+    fun theListOfTheMonthPageUnderTheDarkSchemeDrawsThePageBackgroundAndTheCardFillOfStyleJson() {
+        seedTheFrame()
+        openTheMonthPage(dark = true)
+
+        assertTheColoursOfThePage(true, "合計", "活存甲 → 信用卡丁")
+    }
+
+    @Test
+    fun theExpenseChartsOfTheMonthPageUnderTheLightSchemeDrawThePageBackgroundAndTheCardFillOfStyleJson() {
+        openTheChartsOfTheMonthPage(dark = false, income = false)
+
+        assertTheColoursOfThePage(false, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+    }
+
+    @Test
+    fun theExpenseChartsOfTheMonthPageUnderTheDarkSchemeDrawThePageBackgroundAndTheCardFillOfStyleJson() {
+        openTheChartsOfTheMonthPage(dark = true, income = false)
+
+        assertTheColoursOfThePage(true, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+    }
+
+    @Test
+    fun theIncomeChartsOfTheMonthPageUnderTheLightSchemeDrawThePageBackgroundAndTheCardFillOfStyleJson() {
+        openTheChartsOfTheMonthPage(dark = false, income = true)
+
+        assertTheColoursOfThePage(false, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
+    }
+
+    @Test
+    fun theIncomeChartsOfTheMonthPageUnderTheDarkSchemeDrawThePageBackgroundAndTheCardFillOfStyleJson() {
+        openTheChartsOfTheMonthPage(dark = true, income = true)
+
+        assertTheColoursOfThePage(true, "分類收支佔比", "近 12 個月收支", "淨資產走勢")
     }
 
     /** Renames the table [from] of the real database of the app under its open connection, so that the next read of it fails (a broken file). */
