@@ -157,6 +157,7 @@ class BudgetPageModel(
     private var pendingMessage: ActionOutcome? = null
     private var lastContent: BudgetPageState? = null
     private var catchUpPending = false
+    private var reloadWaiting = false
 
     /** Starts as loading the current month, so a new model is ready for its first [load]. */
     var state: BudgetPageState = loadingState(settledMonth)
@@ -187,6 +188,20 @@ class BudgetPageModel(
         }
         return startLoad(state.month, message = null)
     }
+
+    /**
+     * A catch-up reload came while an action of the page runs (a tap, a month switch, an earlier reload): the screen starts no
+     * second action, so the model remembers the reload until [takeWaitingReload].
+     */
+    fun askReload() {
+        reloadWaiting = true
+    }
+
+    /**
+     * True once when a reload was asked by [askReload]: the action ended, and the screen calls [reloadAfterCatchUp] now. Many
+     * asks give one reload.
+     */
+    fun takeWaitingReload(): Boolean = reloadWaiting.also { reloadWaiting = false }
 
     fun previousMonth(): BudgetPageState = startLoad(state.month.previous(), message = null)
 

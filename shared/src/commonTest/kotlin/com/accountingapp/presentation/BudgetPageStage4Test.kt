@@ -276,6 +276,43 @@ class BudgetPageStage4Test {
         assertEquals(listOf("對帳調整", "不設限", "0", "-"), reloaded.categories[1].texts())
     }
 
+    // ---- a catch-up reload asked while an action of the page runs ----
+
+    @Test
+    fun aReloadAskedWhileATapRunsIsTakenOnceAndTheDialogHoldsItUntilTheCancelReadsTheRecordOfTheCatchUp() {
+        buildSecondExample()
+        model.load()
+        val adjustment = fixed("對帳調整")
+        model.askReload()
+        assertIs<BudgetTapResult.OpenDialog>(model.tapCategory(adjustment.id))
+        world.transactions.add(
+            TransactionDraft(TransactionType.EXPENSE, CalendarDate(2026, 11, 20), 60, world.cash("零用金", 0).id, categoryId = adjustment.id),
+        )
+
+        assertTrue(model.takeWaitingReload(), "the reload waits until the tap ends")
+        assertFalse(model.takeWaitingReload(), "it is taken once")
+        assertNull(model.reloadAfterCatchUp(), "the open dialog keeps its input")
+        val loading = model.cancelDialog()
+        val reloaded = model.load()
+
+        assertTrue(loading?.loading == true, "the cancel loads the page again")
+        assertEquals(listOf("對帳調整", "1,000", "100", "900"), reloaded.categories.first { it.name == "對帳調整" }.texts())
+    }
+
+    @Test
+    fun manyReloadsAskedWhileAnActionRunsGiveOneReload() {
+        model.askReload()
+        model.askReload()
+
+        assertTrue(model.takeWaitingReload())
+        assertFalse(model.takeWaitingReload())
+    }
+
+    @Test
+    fun noReloadWaitsWhenNoneWasAsked() {
+        assertFalse(model.takeWaitingReload())
+    }
+
     @Test
     fun theDialogOfARowWithABudgetStartsWithTheAmountInEffect() {
         val adjustment = fixed("對帳調整")

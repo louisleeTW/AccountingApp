@@ -51,7 +51,7 @@ class LayoutComposeRuleTest {
                 shown = read
             }
         }
-        compose.waitUntil(WAIT_MS) { after != null }
+        compose.waitUntilAfterIdle(WAIT_MS) { after != null }
         compose.waitForIdle()
 
         assertSame(main, after, "the code after the read runs on the main thread, not on ${after?.name}")

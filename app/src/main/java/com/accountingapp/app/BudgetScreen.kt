@@ -127,7 +127,19 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
         onMessage(BudgetPageModel.QUERY_FAILURE, true)
     }
 
-    /** Runs one page action. A failure that the model did not catch (the database cannot open) shows the query failure. */
+    /** The catch-up reload: the used amounts are read again, unless the model holds it (an open dialog, a waiting load). */
+    suspend fun reloadNow(m: BudgetPageModel) {
+        val loading = app.db { m.reloadAfterCatchUp() }
+        if (loading != null) {
+            state = loading
+            load(m)
+        }
+    }
+
+    /**
+     * Runs one page action. A failure that the model did not catch (the database cannot open) shows the query failure. A reload
+     * that the model holds for this action (see [BudgetPageModel.askReload]) runs when the action ends.
+     */
     fun launchAction(block: suspend () -> Unit) {
         if (working) return
         working = true
@@ -139,6 +151,8 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
                 failed()
             } finally {
                 working = false
+                val m = model
+                if (m != null && m.takeWaitingReload()) launchAction { reloadNow(m) }
             }
         }
     }
@@ -156,19 +170,18 @@ fun BudgetScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean)
     }
 
     // A new reload key after the first composition is a catch-up that generated records (or a tap on the tab): the used
-    // amounts are read again. An open dialog keeps its input (the model refuses), and a running action is not disturbed.
+    // amounts are read again. An open dialog keeps its input (the model refuses), and a running action is not disturbed: the model
+    // holds the reload, and it runs when the action ends.
     var seenReloadKey by remember { mutableIntStateOf(reloadKey) }
     LaunchedEffect(reloadKey) {
         if (reloadKey == seenReloadKey) return@LaunchedEffect
         seenReloadKey = reloadKey
         val m = model ?: return@LaunchedEffect
-        launchAction {
-            val loading = app.db { m.reloadAfterCatchUp() }
-            if (loading != null) {
-                state = loading
-                load(m)
-            }
+        if (working) {
+            m.askReload()
+            return@LaunchedEffect
         }
+        launchAction { reloadNow(m) }
     }
 
     fun switchMonth(next: Boolean) {
