@@ -84,12 +84,19 @@ class HomeLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         compose.waitForIdle()
         val shown = audit()
         val name = shown.text("薪資帳戶").laidOut
-        val type = shown.textsOf("活存").first { it.laidOut.left == name.left }.laidOut
+        // The type of the same row: the text 活存 nearest under the name, from the same left edge (the row 美元帳戶 above has a type 活存 too).
+        val type = shown.textsOf("活存").filter { it.laidOut.left == name.left && it.laidOut.top >= name.bottom }.minBy { it.laidOut.top }.laidOut
         val cardLine = shown.text("信用卡未繳 NT$ 12,800")
-        // The line stands under the type, from the same left edge, and takes one line.
+        val balance = shown.text("NT$ 1,389,250").laidOut
+        // Name, type and card line stand in this order, from the same left edge, with nothing between them; the line takes one line.
         assertEquals(name.left, cardLine.laidOut.left)
-        assertTrue(cardLine.laidOut.top >= type.bottom, "the card line is under the type: $type, ${cardLine.laidOut}")
+        assertTrue(type.top - name.bottom <= 4f, "the type is directly under the name: $name, $type")
+        assertTrue(cardLine.laidOut.top >= type.bottom && cardLine.laidOut.top - type.bottom <= 4f, "the card line is directly under the type: $type, ${cardLine.laidOut}")
         assertEquals(1, cardLine.lines)
+        // Frame 244:32: where the line stands beside the balance, the balance is centred on the three lines.
+        if (cardLine.laidOut.right <= balance.left - 12f) {
+            assertEquals((name.top + cardLine.laidOut.bottom) / 2, (balance.top + balance.bottom) / 2, 1f, "the balance is centred on the three lines: $name, ${cardLine.laidOut}, $balance")
+        }
     }
 
     @Test

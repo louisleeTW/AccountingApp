@@ -979,28 +979,66 @@ private fun HomeFigure(label: String, amountText: String, modifier: Modifier = M
 /**
  * One account: name (with the warning mark when below its minimum balance) and type on the left, the balance on the right. A foreign account
  * has the approximate TWD value as a second, muted line under the balance (frames 244:2, 244:212). A points account has its points balance only.
- * The line 信用卡未繳 of an account with an active card stands under the type, from the left edge, over the whole width of the card: the
- * balance column keeps its width first, so a line in the left column would wrap with a larger font or a long amount.
+ * The line 信用卡未繳 of an account with an active card stands in the left column under the type, and the balance is centred on the block of
+ * name, type and line (node 244:32). The balance column keeps its width first; when the line does not fit in the rest of the width (narrow
+ * phone with a larger font, a long amount), it takes its own row under the name row, from the left edge, over the whole width of the card.
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
     val info = homeInfoLines(account)
-    Column(Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(2.dp)) {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+    val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val lines = homeBalanceLines(account)
+    Layout(
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 AccountNameRow(account.name, account.warningHint)
-                Text(info.first(), style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+                Text(info.first(), style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
-            val lines = homeBalanceLines(account)
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-                lines.getOrNull(1)?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme), maxLines = 1)
+                lines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1) }
+            }
+            info.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
+        },
+        modifier = Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
+    ) { measurables, constraints ->
+        val gap = 12.dp.roundToPx()
+        val lineGap = 2.dp.roundToPx()
+        val width = constraints.maxWidth
+        val balance = measurables[1].measure(Constraints(maxWidth = width))
+        val leftMax = (width - balance.width - gap).coerceAtLeast(0)
+        val left = measurables[0].measure(Constraints(maxWidth = leftMax))
+        val cardLine = measurables.getOrNull(2)
+        when {
+            cardLine == null -> {
+                val h = maxOf(left.height, balance.height)
+                layout(width, h) {
+                    left.placeRelative(0, (h - left.height) / 2)
+                    balance.placeRelative(width - balance.width, (h - balance.height) / 2)
                 }
             }
-        }
-        info.drop(1).forEach {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+            // Frame layout: the line in the left column under the type, the balance centred on the whole block.
+            cardLine.maxIntrinsicWidth(Constraints.Infinity) <= leftMax -> {
+                val line = cardLine.measure(Constraints(maxWidth = leftMax))
+                val block = left.height + lineGap + line.height
+                val h = maxOf(block, balance.height)
+                val top = (h - block) / 2
+                layout(width, h) {
+                    left.placeRelative(0, top)
+                    line.placeRelative(0, top + left.height + lineGap)
+                    balance.placeRelative(width - balance.width, (h - balance.height) / 2)
+                }
+            }
+            // The line does not fit beside the balance: the balance is centred on name and type, the line takes the whole width under them.
+            else -> {
+                val line = cardLine.measure(Constraints(maxWidth = width))
+                val row = maxOf(left.height, balance.height)
+                layout(width, row + lineGap + line.height) {
+                    left.placeRelative(0, (row - left.height) / 2)
+                    balance.placeRelative(width - balance.width, (row - balance.height) / 2)
+                    line.placeRelative(0, row + lineGap)
+                }
+            }
         }
     }
 }
@@ -1024,7 +1062,7 @@ internal fun homeSections(body: HomeBody): HomeSections = when {
 /** The text of the hint 上個月尚未對帳, or null when the hint does not show (the view says so; it is false without content). */
 internal fun homeHint(view: HomeView): String? = HomeModel.UNRECONCILED_HINT.takeIf { view.showsUnreconciledHint }
 
-/** The lines of a home card under the name: the type (beside the balance), and for an account with an active card the line 信用卡未繳 (under the row, over its whole width). */
+/** The lines of a home card under the name: the type, and for an account with an active card the line 信用卡未繳 (in the left column, or under the row when it does not fit there). */
 internal fun homeInfoLines(account: HomeAccount): List<String> = listOfNotNull(account.typeLabel, account.cardUnpaidLine)
 
 /** The lines of the balance column of a home card: the balance, and for a foreign account the approximate TWD value. */
