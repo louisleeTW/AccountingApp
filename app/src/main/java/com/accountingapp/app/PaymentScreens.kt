@@ -80,7 +80,7 @@ internal enum class PaymentFormArea { Loading, Form, Blank }
 /**
  * What the form draws for a state (frames 202:584, 202:1005, 202:1050, 202:1152, 204:28, 204:139, 204:874): the title of the bar, the area
  * under it, whether the button row shows (the loading frame of an edit has none) and 刪除 above it (an edit only), whether the mask of a
- * save covers the whole screen, and which of the three dialogs shows.
+ * save covers the whole screen, and which of the four dialogs shows.
  */
 internal data class PaymentFormParts(
     val title: String,
@@ -414,7 +414,7 @@ internal fun PaymentFormScreen(
 }
 
 /**
- * What the form draws for the view on [screen]: the bar, the area under it, the buttons, the mask of a save over the whole screen, and the three
+ * What the form draws for the view on [screen]: the bar, the area under it, the buttons, the mask of a save over the whole screen, and the four
  * dialogs; and the system back key, which does what 取消 does. A test draws it over its own [screen] and [actions].
  */
 @Composable

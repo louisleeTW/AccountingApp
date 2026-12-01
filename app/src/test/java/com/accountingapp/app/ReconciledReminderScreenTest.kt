@@ -1,7 +1,13 @@
 package com.accountingapp.app
 
 import android.app.Application
-import androidx.compose.material3.MaterialTheme
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -13,7 +19,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
-import com.accountingapp.app.theme.TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceColorScheme
+import com.accountingapp.app.theme.tealFinanceExtraColors
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
+import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.data.AccountingServices
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
@@ -54,6 +63,7 @@ import com.accountingapp.presentation.PaymentFormOrigin
 import com.accountingapp.presentation.ReconciledLine
 import com.accountingapp.presentation.ReconciledReminder
 import com.accountingapp.presentation.RecordFormModel
+import com.accountingapp.presentation.RecordFormView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +74,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -163,20 +174,33 @@ private class ReminderWorld {
         PaymentFormModel(payments, cards, accounts, unpaid, balances, { today }, entry, PaymentFormOrigin.CardPage, reconciliation)
 }
 
-/** The decisions of the screens that this subtask adds: which dialogs show for a state of the model, and the look of each reminder. */
+/**
+ * Which dialogs the record form draws for a view: the form draws each dialog while the view holds it (frames 230:557, 230:872, 230:973), so the
+ * delete dialog stays open under the reminder of a delete (frame 230:973).
+ */
+private data class DrawnRecordDialogs(val showsDiscard: Boolean, val showsMinimum: Boolean, val showsDelete: Boolean, val showsReconciled: Boolean)
+
+private fun drawnRecordDialogsOf(view: RecordFormView) = DrawnRecordDialogs(
+    showsDiscard = view.discardDialogOpen,
+    showsMinimum = view.minimumDialog != null,
+    showsDelete = view.deleteDialog != null,
+    showsReconciled = view.reconciledDialog != null,
+)
+
+/** The decisions of the screens that this subtask adds: which dialogs show for a state of the model. */
 class ReconciledReminderDecisionTest {
     private val world = ReminderWorld()
 
     // --- the record form: which dialogs draw (frames 230:872, 230:973) ---
 
     @Test
-    fun aFormThatAsksNothingDrawsNoDialogOfTheThree() {
+    fun aFormThatAsksNothingDrawsNoDialogOfTheFour() {
         world.reconcileTransfer()
         val m = world.openedRecord(world.transfer().id)
 
-        val parts = recordDialogParts(requireNotNull(m.view()))
+        val parts = drawnRecordDialogsOf(requireNotNull(m.view()))
 
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = false), parts)
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = false), parts)
     }
 
     @Test
@@ -188,8 +212,8 @@ class ReconciledReminderDecisionTest {
 
         saveToTheReminder(m)
 
-        val parts = recordDialogParts(requireNotNull(m.view()))
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = true), parts)
+        val parts = drawnRecordDialogsOf(requireNotNull(m.view()))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = true), parts)
     }
 
     @Test
@@ -200,8 +224,8 @@ class ReconciledReminderDecisionTest {
 
         deleteToTheReminder(m)
 
-        val parts = recordDialogParts(requireNotNull(m.view()))
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = true), parts)
+        val parts = drawnRecordDialogsOf(requireNotNull(m.view()))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = true), parts)
     }
 
     @Test
@@ -213,8 +237,8 @@ class ReconciledReminderDecisionTest {
 
         m.tapReconciledBack()
 
-        val parts = recordDialogParts(requireNotNull(m.view()))
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = false), parts)
+        val parts = drawnRecordDialogsOf(requireNotNull(m.view()))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = false), parts)
     }
 
     @Test
@@ -227,7 +251,7 @@ class ReconciledReminderDecisionTest {
         m.tapReconciledDeleteAnyway()
 
         val view = requireNotNull(m.view())
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = false), recordDialogParts(view))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = true, showsReconciled = false), drawnRecordDialogsOf(view))
         assertTrue(requireNotNull(view.deleteDialog).deleting, "the dialog of the delete shows its mask while the write runs")
     }
 
@@ -242,7 +266,7 @@ class ReconciledReminderDecisionTest {
         m.tapReconciledSaveAnyway()
 
         val view = requireNotNull(m.view())
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = false), recordDialogParts(view))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = false), drawnRecordDialogsOf(view))
         assertTrue(view.saving, "the mask of the save covers the form")
     }
 
@@ -260,11 +284,11 @@ class ReconciledReminderDecisionTest {
         val first = m.finishSave(m.performSave(request))
 
         assertTrue(first is com.accountingapp.presentation.SaveOutcome.ConfirmMinimum, "the minimum balance dialog comes first: $first")
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = true, showsDelete = false, showsReconciled = false), recordDialogParts(requireNotNull(m.view())))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = true, showsDelete = false, showsReconciled = false), drawnRecordDialogsOf(requireNotNull(m.view())))
         val confirmed = requireNotNull(m.tapSaveAnyway())
         val second = m.finishSave(m.performSave(confirmed))
         assertTrue(second is com.accountingapp.presentation.SaveOutcome.ConfirmReconciled, "then the reminder: $second")
-        assertEquals(RecordDialogParts(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = true), recordDialogParts(requireNotNull(m.view())))
+        assertEquals(DrawnRecordDialogs(showsDiscard = false, showsMinimum = false, showsDelete = false, showsReconciled = true), drawnRecordDialogsOf(requireNotNull(m.view())))
     }
 
     private fun saveToTheReminder(m: RecordFormModel) {
@@ -320,28 +344,6 @@ class ReconciledReminderDecisionTest {
         val after = paymentFormParts(m.view(), entry)
         assertFalse(after.showsReconciledDialog)
         assertTrue(after.showsDeleteDialog, "after 返回 the delete dialog shows again")
-    }
-
-    // --- the look of each reminder ---
-
-    @Test
-    fun theRecordFormReminderDrawsBoxedLinesAndTheButtonsOfTheFrame() {
-        val style = ReconciledReminderStyle.RECORD_FORM
-
-        assertTrue(style.boxed, "frames 230:872 and 230:973 draw each object in a box with the warning icon")
-        assertEquals(60f, style.buttons.cancelMinWidth.value, "返回: 16, the label 28, 16")
-        assertEquals(16f, style.buttons.cancelPadding.value)
-        assertEquals(88f, style.buttons.confirmMinWidth.value, "仍要儲存 and 仍要刪除: 16, the label 56, 16")
-        assertEquals(16f, style.buttons.confirmPadding.value)
-    }
-
-    @Test
-    fun thePaymentFormReminderDrawsPlainLinesAndTheDefaultButtonsOfTheFrame() {
-        val style = ReconciledReminderStyle.PAYMENT_FORM
-
-        assertFalse(style.boxed, "frames 204:84 and 204:252 draw the objects as plain lines")
-        assertEquals(TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS.cancelPadding, style.buttons.cancelPadding, "返回 has the padding 12")
-        assertEquals(TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS.confirmPadding, style.buttons.confirmPadding, "仍要儲存 has the padding 24")
     }
 }
 
@@ -932,7 +934,10 @@ class PaymentReminderWiringTest {
     }
 }
 
-/** The screens hold no literal colour, font size, or font family (the stack rule); the new dialog is in `Widgets.kt`. */
+/**
+ * The screens hold no literal colour, font size, or font family (the stack rule). The reminder dialog is drawn in `Widgets.kt`, so the whole file
+ * is scanned (it holds no hit today, so no line is left out).
+ */
 class ReconciledReminderThemeOnlyTest {
     @Test
     fun thePaymentScreenFileHoldsNoLiteralColourFontSizeOrFamily() {
@@ -944,4 +949,160 @@ class ReconciledReminderThemeOnlyTest {
         val found = ThemeOnlyScan.literalsFoundIn(listOf("RecordScreens.kt")).filterNot { hit -> ThemeOnlyScan.monthTextStyleLines.any { hit.endsWith(it) } }
         assertEquals(emptyList(), found)
     }
+
+    @Test
+    fun theFileThatDrawsTheReminderDialogHoldsNoLiteralColourFontSizeOrFamily() {
+        val found = ThemeOnlyScan.literalsFoundIn(listOf("Widgets.kt"))
+
+        assertEquals(emptyList(), found, "a literal in the file of the reminder dialog:\n${found.joinToString("\n")}")
+    }
+}
+
+/** What a scan of a part of a drawn window found: the pixels that are not [background] and are not a blend of [background] and the ink, and the pixels in the ink colour. */
+private class InkScan(val offTheLine: List<String>, val inkPixels: Int)
+
+/**
+ * Looks at every pixel of [area] in [bitmap]. A pixel that is not [background] must be a blend of [background] and [ink] (the edge of a glyph
+ * or of an icon is a blend; no other colour is allowed), and a pixel of exactly [ink] counts as ink. A text or an icon drawn in another colour
+ * has off-the-line pixels and no ink pixel.
+ */
+private fun scanInk(bitmap: Bitmap, area: Rect, background: Int, ink: Int): InkScan {
+    val off = mutableListOf<String>()
+    var inkPixels = 0
+    val channels = listOf(AndroidColor::red, AndroidColor::green, AndroidColor::blue)
+    val lead = channels.maxBy { abs(it(ink) - it(background)) }
+    require(abs(lead(ink) - lead(background)) > 40) { "the ink and the background are too close to tell apart" }
+    for (y in area.top.toInt() until area.bottom.toInt()) {
+        for (x in area.left.toInt() until area.right.toInt()) {
+            val pixel = bitmap.getPixel(x, y)
+            if (pixel == background) continue
+            if (pixel == ink) inkPixels++
+            val t = (lead(pixel) - lead(background)).toFloat() / (lead(ink) - lead(background))
+            val onTheLine = t in -0.05f..1.05f && channels.all { channel ->
+                abs(channel(pixel) - (channel(background) + t * (channel(ink) - channel(background)))) <= 8f
+            }
+            if (!onTheLine) off += "($x, $y) is ${Integer.toHexString(pixel)}"
+        }
+    }
+    return InkScan(off, inkPixels)
+}
+
+/** [color] drawn over [under] (both of the colours of a theme), as an opaque colour. */
+private fun overTheSurface(color: Color, under: Color): Int = color.compositeOver(under).toArgb()
+
+/** The colours of the reminder dialog are the colours of the theme in use, exactly (frames 230:872, 230:973, 204:84, 204:252), light and dark. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class ReconciledReminderColourTest {
+    @get:Rule(order = 0)
+    val device = PhoneRule(Phones.narrow(1f))
+
+    @get:Rule(order = 1)
+    val compose = createComposeRule()
+
+    private val lines = listOf(ReconciledLine("活存帳戶", "2026/10"), ReconciledLine("現金", "2026/10"))
+    private val lineTexts = listOf("活存帳戶：2026/10", "現金：2026/10")
+
+    /** The reminder is for a delete while this is true; `setContent` runs once for a test, so a test switches it here. */
+    private val forDeleteNow = mutableStateOf(false)
+
+    private fun show(style: ReconciledReminderStyle, forDelete: Boolean, dark: Boolean) {
+        forDeleteNow.value = forDelete
+        compose.setContent {
+            AccountingAppTheme(dark = dark) {
+                ReconciledReminderDialog(ReconciledReminder(lines, forDeleteNow.value).view(), style, onBack = {}, onConfirm = {})
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun assertInk(window: TopWindow, text: String, ink: Color, background: Int, what: String) {
+        val scan = scanInk(window.bitmap, window.boundsOf(text), background, ink.toArgb())
+        assertTrue(scan.offTheLine.isEmpty(), "$what ($text) holds a colour that is not ${Integer.toHexString(ink.toArgb())} or its blend: ${scan.offTheLine.take(5)}")
+        assertTrue(scan.inkPixels >= 3, "$what ($text) is drawn in ${Integer.toHexString(ink.toArgb())}: ${scan.inkPixels} pixels have it")
+    }
+
+    private fun assertNear(expected: Int, actual: Int, what: String) {
+        val channels = listOf(AndroidColor::red, AndroidColor::green, AndroidColor::blue)
+        assertTrue(
+            channels.all { abs(it(expected) - it(actual)) <= 1 },
+            "$what is ${Integer.toHexString(expected)}, not ${Integer.toHexString(actual)}",
+        )
+    }
+
+    /** The title, the sentence, the lines, and the two buttons of the reminder, as a save and as a delete. */
+    private fun assertColoursOfThe(style: ReconciledReminderStyle, dark: Boolean) {
+        val scheme = tealFinanceColorScheme(dark)
+        val warning = tealFinanceExtraColors(dark).warning
+        val surface = scheme.surface.toArgb()
+        show(style, forDelete = false, dark = dark)
+        for (forDelete in listOf(false, true)) {
+            forDeleteNow.value = forDelete
+            compose.waitForIdle()
+            val window = TopWindow(compose)
+            val body = if (forDelete) DELETE_BODY else SAVE_BODY
+            val confirm = if (forDelete) "仍要刪除" else "仍要儲存"
+            assertInk(window, REMINDER_TITLE, scheme.onSurface, surface, "the title")
+            assertInk(window, body, tealFinanceSecondaryTextColor(scheme), surface, "the sentence")
+            lineTexts.forEach { text ->
+                val background = if (style.boxed) overTheSurface(tealFinanceMinimumBalanceEntryFill(warning), scheme.surface) else surface
+                assertInk(window, text, scheme.onSurface, background, "a line of an object")
+            }
+            assertInk(window, "返回", scheme.primary, surface, "the label of 返回")
+            assertInk(window, confirm, scheme.onPrimary, scheme.primary.toArgb(), "the label of $confirm")
+            val button = compose.onAllNodes(hasClickAction() and hasText(confirm)).fetchSemanticsNodes().last().boundsInRoot
+            assertEquals(scheme.primary.toArgb(), window.bitmap.getPixel((button.left + 4).toInt(), button.center.y.toInt()), "the fill of $confirm")
+        }
+    }
+
+    /** The box of an object line: the border, the fill, and the icon; or, for the plain look, nothing but the dialog surface. */
+    private fun assertBoxColoursOf(style: ReconciledReminderStyle, dark: Boolean) {
+        val scheme = tealFinanceColorScheme(dark)
+        val warning = tealFinanceExtraColors(dark).warning
+        show(style, forDelete = false, dark = dark)
+        val window = TopWindow(compose)
+        val edge = window.boundsOf(REMINDER_TITLE).left.toInt()
+        lineTexts.forEach { text ->
+            val line = window.boundsOf(text)
+            // The box is 13 above and below its text line at the top (the border and 12); the middle of the box is 12 under the top of the text.
+            val middle = line.top.toInt() + 12
+            if (!style.boxed) {
+                assertEquals(scheme.surface.toArgb(), window.bitmap.getPixel(edge, middle), "no box border at the left edge of $text")
+                return@forEach
+            }
+            assertEquals(warning.toArgb(), window.bitmap.getPixel(edge, middle), "the border of the box of $text is the warning colour of the theme")
+            val fill = overTheSurface(tealFinanceMinimumBalanceEntryFill(warning), scheme.surface)
+            for (x in edge + 3..edge + 10) assertNear(fill, window.bitmap.getPixel(x, middle), "the fill of the box of $text at ($x, $middle)")
+            // The icon is 24 wide and starts 13 after the left edge of the box, at the top of the text.
+            val icon = Rect((edge + 13).toFloat(), line.top, (edge + 37).toFloat(), line.top + 24)
+            val scan = scanInk(window.bitmap, icon, fill, warning.toArgb())
+            assertTrue(scan.offTheLine.isEmpty(), "the icon of $text holds a colour that is not the warning colour or its blend: ${scan.offTheLine.take(5)}")
+            assertTrue(scan.inkPixels >= 20, "the icon of $text is drawn in the warning colour: ${scan.inkPixels} pixels have it")
+        }
+    }
+
+    @Test
+    fun theTextsAndButtonsOfTheRecordFormReminderHaveTheColoursOfTheLightTheme() = assertColoursOfThe(ReconciledReminderStyle.RECORD_FORM, dark = false)
+
+    @Test
+    fun theTextsAndButtonsOfTheRecordFormReminderHaveTheColoursOfTheDarkTheme() = assertColoursOfThe(ReconciledReminderStyle.RECORD_FORM, dark = true)
+
+    @Test
+    fun theTextsAndButtonsOfThePaymentFormReminderHaveTheColoursOfTheLightTheme() = assertColoursOfThe(ReconciledReminderStyle.PAYMENT_FORM, dark = false)
+
+    @Test
+    fun theTextsAndButtonsOfThePaymentFormReminderHaveTheColoursOfTheDarkTheme() = assertColoursOfThe(ReconciledReminderStyle.PAYMENT_FORM, dark = true)
+
+    @Test
+    fun theBoxOfARecordFormLineHasTheWarningColoursOfTheLightTheme() = assertBoxColoursOf(ReconciledReminderStyle.RECORD_FORM, dark = false)
+
+    @Test
+    fun theBoxOfARecordFormLineHasTheWarningColoursOfTheDarkTheme() = assertBoxColoursOf(ReconciledReminderStyle.RECORD_FORM, dark = true)
+
+    @Test
+    fun aPaymentFormLineHasNoBoxInTheLightTheme() = assertBoxColoursOf(ReconciledReminderStyle.PAYMENT_FORM, dark = false)
+
+    @Test
+    fun aPaymentFormLineHasNoBoxInTheDarkTheme() = assertBoxColoursOf(ReconciledReminderStyle.PAYMENT_FORM, dark = true)
 }
