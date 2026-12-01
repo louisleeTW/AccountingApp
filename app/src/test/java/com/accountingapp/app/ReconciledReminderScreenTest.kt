@@ -89,8 +89,8 @@ import kotlin.test.assertTrue
 // takes them as they are and decides what to draw and what a tap sends.
 
 private const val REMINDER_TITLE = "紀錄所在月份已對帳"
-private const val SAVE_BODY = "儲存後，下列帳戶或信用卡在該月份將改為未對帳，是否仍要儲存？"
-private const val DELETE_BODY = "刪除後，下列帳戶或信用卡在該月份將改為未對帳，是否仍要刪除？"
+private const val REMINDER_SAVE_BODY = "儲存後，下列帳戶或信用卡在該月份將改為未對帳，是否仍要儲存？"
+private const val REMINDER_DELETE_BODY = "刪除後，下列帳戶或信用卡在該月份將改為未對帳，是否仍要刪除？"
 private const val RECORD_DELETE_BODY = "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。"
 private const val PAYMENT_DELETE_BODY = "是否確認刪除此筆繳款？刪除後無法復原，扣款帳戶的餘額與信用卡的未繳金額將重新計算。"
 private const val MINIMUM_TITLE = "餘額低於存款下限"
@@ -381,29 +381,29 @@ class ReconciledReminderDialogTest {
     fun theRecordFormSaveReminderDrawsTheTextsOfFrame230_872InOrder() {
         show(ReconciledReminderStyle.RECORD_FORM, forDelete = false)
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要儲存")
-        compose.assertNotShown("仍要刪除", DELETE_BODY)
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要儲存")
+        compose.assertNotShown("仍要刪除", REMINDER_DELETE_BODY)
     }
 
     @Test
     fun theRecordFormSaveReminderInTheDarkThemeDrawsTheSameTexts() {
         show(ReconciledReminderStyle.RECORD_FORM, forDelete = false, dark = true)
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要儲存")
     }
 
     @Test
     fun theRecordFormDeleteReminderDrawsTheTextsOfFrame230_973InLightAndDark() {
         show(ReconciledReminderStyle.RECORD_FORM, forDelete = true)
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
-        compose.assertNotShown("仍要儲存", SAVE_BODY)
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
+        compose.assertNotShown("仍要儲存", REMINDER_SAVE_BODY)
     }
 
     @Test
     fun theRecordFormDeleteReminderInTheDarkThemeDrawsTheSameTexts() {
         show(ReconciledReminderStyle.RECORD_FORM, forDelete = true, dark = true)
 
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
     }
 
     @Test
@@ -451,14 +451,14 @@ class ReconciledReminderDialogTest {
     @Test
     fun thePaymentFormDeleteReminderDrawsTheDeleteTextsInLightAndDark() {
         show(ReconciledReminderStyle.PAYMENT_FORM, forDelete = true)
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
     }
 
     @Test
     fun thePaymentFormDeleteReminderInTheDarkThemeDrawsTheSameTexts() {
         show(ReconciledReminderStyle.PAYMENT_FORM, forDelete = true, dark = true)
 
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：2026/10", "現金：2026/10", "返回", "仍要刪除")
     }
 
     @Test
@@ -526,7 +526,7 @@ class PaymentReminderScreenTest {
 
         editAmountAndSave("2500")
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要儲存")
         compose.assertNotShown("仍要刪除")
         assertEquals(2_000L, storedAmount(), "nothing is saved while the reminder asks")
         assertTrue(leaves.isEmpty())
@@ -538,7 +538,7 @@ class PaymentReminderScreenTest {
 
         editAmountAndSave("2500")
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要儲存")
     }
 
     @Test
@@ -587,7 +587,7 @@ class PaymentReminderScreenTest {
         button("確認").performClick()
         compose.waitForIdle()
 
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要刪除")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要刪除")
         assertEquals(0, count(PAYMENT_DELETE_BODY), "the frame draws no delete dialog under the reminder")
         assertEquals(1, world.payments.list(world.card.id).size, "nothing is deleted while the reminder asks")
         button("返回").performClick()
@@ -605,7 +605,7 @@ class PaymentReminderScreenTest {
         button("確認").performClick()
         compose.waitForIdle()
 
-        compose.assertShownInOrder(REMINDER_TITLE, DELETE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要刪除")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_DELETE_BODY, "卡A：2026/11", "玉山銀行活存帳戶：2026/11", "返回", "仍要刪除")
     }
 
     @Test
@@ -732,7 +732,7 @@ class RecordReminderScreenTest {
         tap("儲存")
         waitFor { shows(REMINDER_TITLE) }
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要儲存")
         assertEquals(1_990L, storedAmount(), "nothing is saved while the reminder asks")
         assertTrue(done.isEmpty())
     }
@@ -746,7 +746,7 @@ class RecordReminderScreenTest {
         tap("儲存")
         waitFor { shows(REMINDER_TITLE) }
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要儲存")
     }
 
     @Test
@@ -795,7 +795,7 @@ class RecordReminderScreenTest {
         tap("確認")
         waitFor { shows(REMINDER_TITLE) }
 
-        assertEquals(listOf(REMINDER_TITLE, DELETE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要刪除"), topTexts(), "the top window is the reminder")
+        assertEquals(listOf(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要刪除"), topTexts(), "the top window is the reminder")
         assertEquals(1, count(RECORD_DELETE_BODY), "the delete dialog stays open under the reminder")
         assertEquals(1_990L, storedAmount(), "nothing is deleted while the reminder asks")
         tap("返回")
@@ -814,7 +814,7 @@ class RecordReminderScreenTest {
         tap("確認")
         waitFor { shows(REMINDER_TITLE) }
 
-        assertEquals(listOf(REMINDER_TITLE, DELETE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要刪除"), topTexts())
+        assertEquals(listOf(REMINDER_TITLE, REMINDER_DELETE_BODY, "活存帳戶：$monthText", "現金：$monthText", "返回", "仍要刪除"), topTexts())
     }
 
     @Test
@@ -925,7 +925,7 @@ class PaymentReminderWiringTest {
         tap("儲存")
         waitFor { shows(REMINDER_TITLE) }
 
-        compose.assertShownInOrder(REMINDER_TITLE, SAVE_BODY, "卡A：$monthText", "玉山銀行活存帳戶：$monthText", "返回", "仍要儲存")
+        compose.assertShownInOrder(REMINDER_TITLE, REMINDER_SAVE_BODY, "卡A：$monthText", "玉山銀行活存帳戶：$monthText", "返回", "仍要儲存")
         assertEquals(2_000L, storedAmount(), "nothing is saved while the reminder asks")
         tap("仍要儲存")
         waitFor { leaves.isNotEmpty() }
@@ -1041,7 +1041,7 @@ class ReconciledReminderColourTest {
             forDeleteNow.value = forDelete
             compose.waitForIdle()
             val window = TopWindow(compose)
-            val body = if (forDelete) DELETE_BODY else SAVE_BODY
+            val body = if (forDelete) REMINDER_DELETE_BODY else REMINDER_SAVE_BODY
             val confirm = if (forDelete) "仍要刪除" else "仍要儲存"
             assertInk(window, REMINDER_TITLE, scheme.onSurface, surface, "the title")
             assertInk(window, body, tealFinanceSecondaryTextColor(scheme), surface, "the sentence")
