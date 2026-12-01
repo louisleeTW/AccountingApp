@@ -1,11 +1,14 @@
 package com.accountingapp.app
 
+import android.app.Application
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.app.theme.tealFinanceColorScheme
 import com.accountingapp.app.theme.tealFinanceExtraColors
@@ -575,6 +578,54 @@ class HomeStage4AppTest : ReconciliationCatchUpScreenTest() {
         // Between the button and the group no label 帳戶 stands (the tab 帳戶 of the bottom bar is another text).
         assertEquals(emptyList(), texts.dropWhile { it != "新增紀錄" }.drop(1).takeWhile { it != "點數" })
         compose.assertNotShown("尚無帳戶，請先新增帳戶", "上個月尚未對帳")
+    }
+
+    /** Renames the table [from] of the real database of the app under its open connection, so that the next read of it fails (a broken file). */
+    private fun renameTable(from: String, to: String) {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val database = SQLiteDatabase.openDatabase(context.getDatabasePath("accounting.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        try {
+            database.execSQL("ALTER TABLE $from RENAME TO $to")
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun aFailedLaterLoadShowsTheQueryFailureMessageAndKeepsTheContentAndTheHintThenTheNextGoodLoadClearsTheFailure() {
+        seedAccountCardAndPoints()
+        open()
+        waitForText("上個月尚未對帳")
+
+        renameTable("card", "card_unreadable")
+        tap("首頁")
+        waitForText("查詢失敗，請重新操作。")
+        compose.waitForIdle()
+
+        assertTrue("NT$ 10,000" in texts && "NT$ 8,657" in texts, "the page keeps the earlier figures. Texts: $texts")
+        assertTrue("信用卡未繳 NT$ 1,343" in texts && "商店會員點數" in texts, "the page keeps the earlier rows. Texts: $texts")
+        assertTrue("上個月尚未對帳" in texts, "the hint of the earlier content stays. Texts: $texts")
+
+        renameTable("card_unreadable", "card")
+        seed { s -> s.cards.create(CardDraft("第二張卡", accountId, initialUnpaid = 200)) }
+        tap("首頁")
+        waitForText("NT$ 1,543")
+        compose.waitForIdle()
+
+        assertTrue("NT$ 8,457" in texts, "the next good load replaces the content. Texts: $texts")
+    }
+
+    @Test
+    fun aFailedFirstLoadShowsTheQueryFailureMessageAndNoFigureNoLabelAndNoList() {
+        seedAccountCardAndPoints()
+        renameTable("card", "card_unreadable")
+
+        open()
+        waitForText("查詢失敗，請重新操作。")
+        compose.waitForIdle()
+
+        compose.assertNotShown("總資產", "信用卡未繳", "淨資產", "載入中", "—", "玉山銀行活存帳戶", "點數", "上個月尚未對帳")
+        assertTrue("新增紀錄" in texts)
     }
 
     @Test
