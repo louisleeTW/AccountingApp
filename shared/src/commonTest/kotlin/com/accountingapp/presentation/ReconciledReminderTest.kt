@@ -1733,15 +1733,15 @@ class ReconciledReminderTest {
         assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
-    @Test
-    fun aFailedRecordWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() {
+    /** A failed write after 仍要儲存 ends the mask, draws the message, shows no reminder, and writes nothing more; [failTheWrite] says how the write fails. */
+    private fun assertFailedSaveAnywayEndsTheMask(failTheWrite: () -> Unit) {
         val record = world.expense(bank, 500, day(2026, 10, 10))
         world.reconcile(bank, october)
         val rowBefore = world.rowOf(bank, october)
         val m = opened(record.id)
         m.setAmount("600")
         save(m)
-        world.flakyTransactions.failNextSave = true
+        failTheWrite()
 
         saveAnywayReconciled(m)
 
@@ -1756,26 +1756,12 @@ class ReconciledReminderTest {
     }
 
     @Test
-    fun aFailedStatusWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() {
-        val record = world.expense(bank, 500, day(2026, 10, 10))
-        world.reconcile(bank, october)
-        val rowBefore = world.rowOf(bank, october)
-        val m = opened(record.id)
-        m.setAmount("600")
-        save(m)
-        world.entryRepo.failOnSave = true
+    fun aFailedRecordWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() =
+        assertFailedSaveAnywayEndsTheMask { world.flakyTransactions.failNextSave = true }
 
-        saveAnywayReconciled(m)
-
-        val view = m.view()
-        assertFalse(view.saving, "the mask is gone")
-        assertEquals(RecordBanner("儲存失敗，請重新操作。", null), view.banner)
-        assertNull(view.reconciledDialog)
-        assertEquals("600", view.form.amountText, "the form keeps its input")
-        assertNull(m.tapReconciledSaveAnyway(), "no reminder is open to confirm again")
-        assertEquals(500, stored(record)?.amount)
-        assertEquals(rowBefore, world.rowOf(bank, october), "nothing more is written")
-    }
+    @Test
+    fun aFailedStatusWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() =
+        assertFailedSaveAnywayEndsTheMask { world.entryRepo.failOnSave = true }
 
     // ---- the state of the form while the reminder is open ----
 

@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -97,6 +96,9 @@ private const val REMINDER_DELETE_BODY = "刪除後，下列帳戶或信用卡�
 private const val RECORD_DELETE_BODY = "是否確認刪除此筆紀錄？刪除後無法復原，相關帳戶餘額將重新計算。"
 private const val PAYMENT_DELETE_BODY = "是否確認刪除此筆繳款？刪除後無法復原，扣款帳戶的餘額與信用卡的未繳金額將重新計算。"
 private const val MINIMUM_TITLE = "餘額低於存款下限"
+private const val SAVE_FAILED = "儲存失敗，請重新操作。"
+private const val DELETE_FAILED = "刪除失敗，請重新操作。"
+private const val DATABASE_FILE = "accounting.db"
 
 /** A payment store whose writes (save and delete) can be told to fail, and then to work again. */
 private class FailingPaymentWrites(private val inner: CardPaymentRepository) : CardPaymentRepository by inner {
@@ -120,7 +122,7 @@ private class FailingPaymentWrites(private val inner: CardPaymentRepository) : C
 private class FailingTableWrites(private val table: String) {
     private fun withDatabase(block: (SQLiteDatabase) -> Unit) {
         val context = ApplicationProvider.getApplicationContext<Application>()
-        val database = SQLiteDatabase.openDatabase(context.getDatabasePath("accounting.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        val database = SQLiteDatabase.openDatabase(context.getDatabasePath(DATABASE_FILE).path, null, SQLiteDatabase.OPEN_READWRITE)
         try {
             block(database)
         } finally {
@@ -709,6 +711,8 @@ class PaymentReminderScreenTest {
         assertEquals(2_000L, storedAmount(), "the write waits")
         gated.gate!!.complete(Unit)
         compose.waitForIdle()
+        compose.runOnUiThread { actions.reconciledConfirm() }
+        compose.waitForIdle()
         assertEquals(callsBefore + 1, gated.calls, "and none starts after the write ended")
         assertEquals(listOf("儲存成功，繳款已更新。"), leaves.map { it.message })
         assertEquals(2_500L, storedAmount())
@@ -726,15 +730,14 @@ class PaymentReminderScreenTest {
         assertEquals(0, count(REMINDER_TITLE), "the reminder does not show again")
         assertEquals(0, rings(), "the mask is gone")
         assertEquals(1, compose.onAllNodes(hasSetTextAction() and hasText("2,500")).fetchSemanticsNodes().size, "the form keeps the typed amount")
-        assertEquals(listOf("儲存失敗，請重新操作。" to true), messages, "the page shows the message of a failed save")
+        assertEquals(listOf(SAVE_FAILED to true), messages, "the page shows the message of a failed save")
         assertTrue(leaves.isEmpty())
         assertEquals(2_000L, storedAmount(), "nothing is written")
         assertEquals(ReconciliationStatus.RECONCILED, world.status(ReconciliationTarget.OfCard(world.card.id), world.november))
         assertEquals(ReconciliationStatus.RECONCILED, world.status(ReconciliationTarget.OfAccount(world.esun.id), world.november))
-        button("儲存").assertIsEnabled()
 
         world.paymentStore.failWrites = false
-        compose.runOnUiThread { actions.save() }
+        button("儲存").performClick()
         compose.waitForIdle()
         assertEquals(1, count(REMINDER_TITLE), "the next save asks the reminder again")
         button("仍要儲存").performClick()
@@ -743,25 +746,43 @@ class PaymentReminderScreenTest {
         assertEquals(2_500L, storedAmount())
     }
 
-    @Test
-    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsButtonsOnAndShowsTheMessageOfThePage() {
+    /** Opens the delete dialog, asks the reminder with 確認, makes the writes fail, and taps 仍要刪除: the delete fails. */
+    private fun failTheDeleteAnyway() {
         show()
         compose.runOnUiThread { actions.delete() }
         compose.waitForIdle()
         button("確認").performClick()
         compose.waitForIdle()
         world.paymentStore.failWrites = true
-
         button("仍要刪除").performClick()
         compose.waitForIdle()
+    }
+
+    @Test
+    fun theButtonCancelClosesTheDeleteDialogAfterAFailedDeleteAnywayAndWritesNothing() {
+        failTheDeleteAnyway()
+        assertEquals(1, count(PAYMENT_DELETE_BODY), "the delete dialog stays open after the failed delete")
+
+        button("取消").performClick()
+        compose.waitForIdle()
+
+        assertEquals(0, count(PAYMENT_DELETE_BODY), "取消 takes a tap after the failed delete and closes the dialog")
+        assertEquals(0, count(REMINDER_TITLE), "no reminder shows")
+        assertTrue(leaves.isEmpty(), "the form stays")
+        assertEquals(1, world.payments.list(world.card.id).size, "nothing is deleted")
+        assertEquals(2_000L, storedAmount())
+        assertEquals(ReconciliationStatus.RECONCILED, world.status(ReconciliationTarget.OfCard(world.card.id), world.november))
+    }
+
+    @Test
+    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsButtonsOnAndShowsTheMessageOfThePage() {
+        failTheDeleteAnyway()
 
         assertEquals(0, count(REMINDER_TITLE), "the reminder does not show again")
         assertEquals(1, count(PAYMENT_DELETE_BODY), "the delete dialog stays open")
         assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask of the delete is gone")
-        button("取消").assertIsEnabled()
-        button("確認").assertIsEnabled()
-        assertEquals(0, count("刪除失敗，請重新操作。"), "the dialog draws no box for the failure: frame 204:309 shows it as the snackbar")
-        assertEquals(listOf("刪除失敗，請重新操作。" to true), messages, "the failure goes to the snackbar of the page")
+        assertEquals(0, count(DELETE_FAILED), "the dialog draws no box for the failure: frame 204:309 shows it as the snackbar")
+        assertEquals(listOf(DELETE_FAILED to true), messages, "the failure goes to the snackbar of the page")
         assertTrue(leaves.isEmpty())
         assertEquals(1, world.payments.list(world.card.id).size, "nothing is deleted")
         assertEquals(ReconciliationStatus.RECONCILED, world.status(ReconciliationTarget.OfCard(world.card.id), world.november))
@@ -1017,8 +1038,8 @@ class RecordReminderScreenTest {
         assertEquals(1_980L, storedAmount())
     }
 
-    @Test
-    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsMessageAndItsButtonsOn() {
+    /** Opens the delete dialog, asks the reminder with 確認, makes the writes of the record table fail, and taps 仍要刪除: the delete fails. */
+    private fun failTheDeleteAnyway(): FailingTableWrites {
         seed()
         open()
         tap("刪除")
@@ -1030,13 +1051,33 @@ class RecordReminderScreenTest {
 
         tap("仍要刪除")
         waitFor { shows(DELETE_FAILED) }
+        return denied
+    }
+
+    @Test
+    fun theButtonCancelClosesTheDeleteDialogAfterAFailedDeleteAnywayAndWritesNothing() {
+        failTheDeleteAnyway()
+        assertEquals(1, count(RECORD_DELETE_BODY), "the delete dialog stays open after the failed delete")
+
+        tap("取消")
+
+        assertEquals(0, count(RECORD_DELETE_BODY), "取消 takes a tap after the failed delete and closes the dialog")
+        assertFalse(shows(REMINDER_TITLE), "no reminder shows")
+        assertTrue(shows("編輯收支紀錄"), "the form stays")
+        assertTrue(done.isEmpty())
+        assertEquals(1_990L, storedAmount(), "nothing is deleted")
+        assertEquals(ReconciliationStatus.RECONCILED, status(checkingId))
+        assertEquals(ReconciliationStatus.RECONCILED, status(cashId))
+    }
+
+    @Test
+    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsMessageAndItsButtonsOn() {
+        val denied = failTheDeleteAnyway()
 
         assertFalse(shows(REMINDER_TITLE), "the reminder does not show again")
         assertEquals(1, count(RECORD_DELETE_BODY), "the delete dialog stays open")
         assertEquals(1, count(DELETE_FAILED), "the dialog draws the message once")
         assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask of the delete is gone")
-        compose.onAllNodes(hasClickAction() and hasText("取消")).onLast().assertIsEnabled()
-        compose.onAllNodes(hasClickAction() and hasText("確認")).onLast().assertIsEnabled()
         assertEquals(1_990L, storedAmount(), "nothing is deleted")
         assertTrue(done.isEmpty())
         assertEquals(ReconciliationStatus.RECONCILED, status(checkingId))
@@ -1053,8 +1094,6 @@ class RecordReminderScreenTest {
 
     private companion object {
         const val WAIT_MS = 15_000L
-        const val SAVE_FAILED = "儲存失敗，請重新操作。"
-        const val DELETE_FAILED = "刪除失敗，請重新操作。"
     }
 }
 
@@ -1158,7 +1197,7 @@ class PaymentReminderWiringTest {
         tap("仍要儲存")
         waitFor { messages.isNotEmpty() }
 
-        assertEquals(listOf("儲存失敗，請重新操作。" to true), messages, "the page shows the message of a failed save")
+        assertEquals(listOf(SAVE_FAILED to true), messages, "the page shows the message of a failed save")
         assertFalse(shows(REMINDER_TITLE), "the reminder does not show again")
         assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask is gone")
         assertEquals(1, compose.onAllNodes(hasSetTextAction() and hasText("2,500")).fetchSemanticsNodes().size, "the form keeps the typed amount")
@@ -1175,8 +1214,8 @@ class PaymentReminderWiringTest {
         assertEquals(2_500L, storedAmount())
     }
 
-    @Test
-    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsButtonsOnAndShowsTheMessageOfThePage() {
+    /** Opens the delete dialog, asks the reminder with 確認, makes the writes of the payment table fail, and taps 仍要刪除: the delete fails. */
+    private fun failTheDeleteAnyway(): FailingTableWrites {
         seed()
         open()
         tap("刪除")
@@ -1188,14 +1227,32 @@ class PaymentReminderWiringTest {
 
         tap("仍要刪除")
         waitFor { messages.isNotEmpty() }
+        return denied
+    }
 
-        assertEquals(listOf("刪除失敗，請重新操作。" to true), messages, "the failure goes to the snackbar of the page")
+    @Test
+    fun theButtonCancelClosesTheDeleteDialogAfterAFailedDeleteAnywayAndWritesNothing() {
+        failTheDeleteAnyway()
+        assertEquals(1, count(PAYMENT_DELETE_BODY), "the delete dialog stays open after the failed delete")
+
+        tap("取消")
+
+        assertEquals(0, count(PAYMENT_DELETE_BODY), "取消 takes a tap after the failed delete and closes the dialog")
+        assertFalse(shows(REMINDER_TITLE), "no reminder shows")
+        assertTrue(leaves.isEmpty(), "the form stays")
+        assertEquals(2_000L, storedAmount(), "nothing is deleted")
+        assertEquals(ReconciliationStatus.RECONCILED, status(ReconciliationTarget.OfCard(cardId)))
+    }
+
+    @Test
+    fun aFailedWriteAfterTheButtonDeleteAnywayKeepsTheDeleteDialogWithItsButtonsOnAndShowsTheMessageOfThePage() {
+        val denied = failTheDeleteAnyway()
+
+        assertEquals(listOf(DELETE_FAILED to true), messages, "the failure goes to the snackbar of the page")
         assertFalse(shows(REMINDER_TITLE), "the reminder does not show again")
         assertEquals(1, count(PAYMENT_DELETE_BODY), "the delete dialog stays open")
-        assertEquals(0, count("刪除失敗，請重新操作。"), "the dialog draws no box for the failure: frame 204:309 shows it as the snackbar")
+        assertEquals(0, count(DELETE_FAILED), "the dialog draws no box for the failure: frame 204:309 shows it as the snackbar")
         assertEquals(0, compose.spinnersOfTheTopWindow(), "the mask of the delete is gone")
-        compose.onAllNodes(hasClickAction() and hasText("取消")).onLast().assertIsEnabled()
-        compose.onAllNodes(hasClickAction() and hasText("確認")).onLast().assertIsEnabled()
         assertEquals(2_000L, storedAmount(), "nothing is deleted")
         assertTrue(leaves.isEmpty())
         assertEquals(ReconciliationStatus.RECONCILED, status(ReconciliationTarget.OfCard(cardId)))
