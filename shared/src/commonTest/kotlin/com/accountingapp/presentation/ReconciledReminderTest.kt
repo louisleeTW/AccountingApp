@@ -1733,6 +1733,50 @@ class ReconciledReminderTest {
         assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
     }
 
+    @Test
+    fun aFailedRecordWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val rowBefore = world.rowOf(bank, october)
+        val m = opened(record.id)
+        m.setAmount("600")
+        save(m)
+        world.flakyTransactions.failNextSave = true
+
+        saveAnywayReconciled(m)
+
+        val view = m.view()
+        assertFalse(view.saving, "the mask is gone")
+        assertEquals(RecordBanner("儲存失敗，請重新操作。", null), view.banner)
+        assertNull(view.reconciledDialog)
+        assertEquals("600", view.form.amountText, "the form keeps its input")
+        assertNull(m.tapReconciledSaveAnyway(), "no reminder is open to confirm again")
+        assertEquals(500, stored(record)?.amount)
+        assertEquals(rowBefore, world.rowOf(bank, october), "nothing more is written")
+    }
+
+    @Test
+    fun aFailedStatusWriteAfterSaveAnywayEndsTheMaskDrawsTheMessageAndShowsNoReminder() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val rowBefore = world.rowOf(bank, october)
+        val m = opened(record.id)
+        m.setAmount("600")
+        save(m)
+        world.entryRepo.failOnSave = true
+
+        saveAnywayReconciled(m)
+
+        val view = m.view()
+        assertFalse(view.saving, "the mask is gone")
+        assertEquals(RecordBanner("儲存失敗，請重新操作。", null), view.banner)
+        assertNull(view.reconciledDialog)
+        assertEquals("600", view.form.amountText, "the form keeps its input")
+        assertNull(m.tapReconciledSaveAnyway(), "no reminder is open to confirm again")
+        assertEquals(500, stored(record)?.amount)
+        assertEquals(rowBefore, world.rowOf(bank, october), "nothing more is written")
+    }
+
     // ---- the state of the form while the reminder is open ----
 
     private fun openedWithTheReminderOfASave(): RecordFormModel {
@@ -1983,6 +2027,22 @@ class ReconciledReminderTest {
         assertNull(m.view().reconciledDialog)
         assertNotNull(stored(record))
         assertEquals(ReconciliationStatus.RECONCILED, statusOf(bank))
+    }
+
+    @Test
+    fun aRetryAfterAFailedDeleteAsksForTheReminderAgainAndThenDeletes() {
+        val record = world.expense(bank, 500, day(2026, 10, 10))
+        world.reconcile(bank, october)
+        val m = opened(record.id)
+        deleteOf(m)
+        world.entryRepo.failOnSave = true
+        deleteAnyway(m)
+        world.entryRepo.failOnSave = false
+
+        assertEquals(listOf("活存：2026/10"), deleteLines(m.finishDelete(m.performDelete(assertNotNull(m.beginDelete())))))
+        assertEquals(DeleteOutcome.Deleted("刪除成功，紀錄已被刪除。"), deleteAnyway(m))
+        assertNull(stored(record))
+        assertEquals(ReconciliationStatus.UNRECONCILED, statusOf(bank))
     }
 
     @Test
@@ -2752,6 +2812,64 @@ class ReconciledReminderTest {
     }
 
     @Test
+    fun saveAnywayOfAPaymentStartsOneSaveOnlyAndTheSecondTapStartsNothing() {
+        world.reconcile(payCard, october)
+        val m = payAdd(day(2026, 10, 20))
+        paySave(m)
+
+        val first = assertNotNull(m.tapReconciledSaveAnyway())
+
+        assertNull(m.tapReconciledSaveAnyway(), "a second tap while the save runs starts nothing")
+        assertTrue(m.state.saving)
+        assertEquals(PaymentSaveOutcome.Saved("新增成功，繳款已儲存。", PaymentFormOrigin.CardPage), m.finishSave(m.performSave(first)))
+        assertEquals(1, world.paymentRepo.getAll().size, "the save wrote one payment")
+        assertNull(m.tapReconciledSaveAnyway(), "a tap after the save ended starts nothing")
+        assertEquals(1, world.paymentRepo.getAll().size, "and still one payment")
+    }
+
+    @Test
+    fun aFailedStatusWriteAfterSaveAnywayOfAPaymentEndsTheMaskDrawsTheMessageAndShowsNoReminder() {
+        world.reconcile(payCard, october)
+        world.reconcile(bank, october)
+        val cardRowBefore = world.rowOf(payCard, october)
+        val bankRowBefore = world.rowOf(bank, october)
+        val m = payAdd(day(2026, 10, 20))
+        paySave(m)
+        val accountBefore = m.state.form.accountId
+        world.entryRepo.failOnSave = true
+
+        paySaveAnywayReconciled(m)
+
+        val view = m.view()
+        assertFalse(view.saving, "the mask is gone")
+        val message = assertNotNull(view.message)
+        assertEquals("儲存失敗，請重新操作。", message.text)
+        assertTrue(message.isError)
+        assertNull(view.reconciledDialog)
+        assertEquals("500", view.form.amountText, "the form keeps its input")
+        assertEquals(accountBefore, view.form.accountId)
+        assertNull(m.tapReconciledSaveAnyway(), "no reminder is open to confirm again")
+        assertTrue(world.paymentRepo.getAll().isEmpty())
+        assertEquals(cardRowBefore, world.rowOf(payCard, october), "nothing more is written")
+        assertEquals(bankRowBefore, world.rowOf(bank, october), "nothing more is written")
+    }
+
+    @Test
+    fun aRetryAfterAFailedWriteOfAPaymentAsksForTheReminderAgainAndThenSaves() {
+        world.reconcile(payCard, october)
+        val m = payAdd(day(2026, 10, 20))
+        paySave(m)
+        world.entryRepo.failOnSave = true
+        paySaveAnywayReconciled(m)
+        world.entryRepo.failOnSave = false
+
+        assertEquals(listOf("卡A：2026/10"), payLines(paySave(m)))
+        assertEquals(PaymentSaveOutcome.Saved("新增成功，繳款已儲存。", PaymentFormOrigin.CardPage), paySaveAnywayReconciled(m))
+        assertEquals(1, world.paymentRepo.getAll().size)
+        assertEquals(ReconciliationStatus.UNRECONCILED, statusOf(payCard))
+    }
+
+    @Test
     fun theSaveAfterBackOfAPaymentAsksForTheReminderAgain() {
         world.reconcile(payCard, october)
         val m = payAdd(day(2026, 10, 20))
@@ -2976,6 +3094,43 @@ class ReconciledReminderTest {
         assertFalse(delete.deleting)
         assertNotNull(storedPayment(payment))
         assertEquals(ReconciliationStatus.RECONCILED, statusOf(payCard))
+    }
+
+    @Test
+    fun aFailedWriteOfAPaymentDeleteEndsTheMaskKeepsTheDialogWithTheMessageAndShowsNoReminder() {
+        val payment = world.pay(payCard, 500, day(2026, 10, 10), bank)
+        world.reconcile(payCard, october)
+        val rowBefore = world.rowOf(payCard, october)
+        val m = openedPay(PaymentFormEntry.Edit(payment.id))
+        payDelete(m)
+        world.entryRepo.failOnSave = true
+
+        payDeleteAnyway(m)
+
+        val view = m.view()
+        assertNull(view.reconciledDialog)
+        val delete = assertNotNull(view.deleteDialog)
+        assertFalse(delete.deleting, "the mask is gone")
+        assertEquals("刪除失敗，請重新操作。", delete.error)
+        assertNull(m.tapReconciledDeleteAnyway(), "no reminder is open to confirm again")
+        assertNotNull(storedPayment(payment))
+        assertEquals(rowBefore, world.rowOf(payCard, october), "nothing more is written")
+    }
+
+    @Test
+    fun aRetryAfterAFailedDeleteOfAPaymentAsksForTheReminderAgainAndThenDeletes() {
+        val payment = world.pay(payCard, 500, day(2026, 10, 10), bank)
+        world.reconcile(payCard, october)
+        val m = openedPay(PaymentFormEntry.Edit(payment.id))
+        payDelete(m)
+        world.entryRepo.failOnSave = true
+        payDeleteAnyway(m)
+        world.entryRepo.failOnSave = false
+
+        assertEquals(listOf("卡A：2026/10"), payDeleteLines(m.finishDelete(m.performDelete(assertNotNull(m.beginDelete())))))
+        assertEquals(PaymentDeleteOutcome.Deleted("刪除成功，繳款已被刪除。", PaymentFormOrigin.CardPage), payDeleteAnyway(m))
+        assertNull(storedPayment(payment))
+        assertEquals(ReconciliationStatus.UNRECONCILED, statusOf(payCard))
     }
 
     @Test
