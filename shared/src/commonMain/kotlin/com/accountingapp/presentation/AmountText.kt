@@ -45,7 +45,7 @@ internal sealed interface AmountCheck {
 
 private const val INTEGER_LIMIT_TEXT = "999,999,999"
 private const val DECIMAL_LIMIT_TEXT = "999,999,999.99"
-private const val WHOLE_DIGITS_LIMIT = 9
+internal const val WHOLE_DIGITS_LIMIT = 9
 
 /** `金額須為大於 0 的整數。` for an integer currency, `金額須為大於 0 的數字，最多 2 位小數。` for the others. */
 internal fun amountFormatMessage(subject: String, currency: Currency): String =

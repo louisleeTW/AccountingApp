@@ -2,11 +2,14 @@ package com.accountingapp.app
 
 import android.app.Application
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,6 +27,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.accountingapp.app.theme.AccountingAppTheme
 import com.accountingapp.data.AccountingServices
+import com.accountingapp.data.SqlDelightCategoryRepository
+import com.accountingapp.data.openAccountingDatabase
 import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.account.AccountType
@@ -42,7 +47,9 @@ import com.accountingapp.domain.transaction.TransactionDraft
 import com.accountingapp.domain.transaction.TransactionType
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
@@ -62,7 +69,7 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     val device = PhoneRule(phone)
 
     @get:Rule(order = 1)
-    val compose = createComposeRule()
+    val compose = layoutComposeRule()
 
     private val app: AppContainer by lazy { AppContainer(ApplicationProvider.getApplicationContext<Application>()) }
 
@@ -72,9 +79,23 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     /** Writes the data of the test with the services of the app, before the app shows. */
     protected fun seed(block: (AccountingServices) -> Unit) = runBlocking { app.db(block) }
 
-    /** Shows the app. The home page is the first page. */
-    protected fun open() {
-        compose.setContent { AccountingAppTheme(dark = false) { AppRoot(app) } }
+    /**
+     * Leaves no enabled expense category, for the screens that show the hint 尚無可用分類. The app always has the fixed categories
+     * 手續費 and 對帳調整, and no service can disable them (stage 4), so a second handle of the same database file turns them
+     * into ordinary disabled categories after the app opened it; the screen then reads the same state as an app with no category.
+     */
+    protected fun seedWithoutEnabledExpenseCategories() {
+        seed { s -> s.categories.list(CategoryType.EXPENSE).filterNot { it.fixed }.forEach { s.categories.disable(it.id) } }
+        val categories = SqlDelightCategoryRepository(openAccountingDatabase(ApplicationProvider.getApplicationContext<Application>()))
+        categories.getAll().filter { it.fixed && it.type == CategoryType.EXPENSE }.forEach { categories.save(it.copy(enabled = false, fixed = false)) }
+        // The layout case needs this state: a write that changed nothing fails here, not as a test of another screen state.
+        val enabled = categories.getAll().filter { it.type == CategoryType.EXPENSE && it.enabled }
+        check(enabled.isEmpty()) { "An expense category is still enabled: ${enabled.map { it.name }}" }
+    }
+
+    /** Shows the app. The home page is the first page. [dark] chooses the colour scheme (light by default). */
+    protected fun open(dark: Boolean = false) {
+        compose.setContent { AccountingAppTheme(dark = dark) { AppRoot(app) } }
         waitFor("新增紀錄")
         settle()
     }
@@ -114,11 +135,29 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         }
     }
 
-    /** Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen. */
+    /**
+     * Waits until the page or the sheet has read its data: no loading card (載入中) is on the screen, and no Loading card of the month page
+     * (its word is Loading…, frames `stage-4 月份清單 Loading (切換檢視)`).
+     */
     protected fun settle() {
         compose.waitForIdle()
         waitUntilGone("載入中")
+        waitUntilGone("Loading…")
         compose.waitForIdle()
+    }
+
+    /**
+     * Waits until a form has read its options: no loading ring is on the screen. A form shows its fields at once and reads the options
+     * (the bound account, the default amount, the hint) afterwards off the main thread, with the ring in its pick field meanwhile; it draws
+     * no text 載入中, so [settle] alone returns before the read ends. The ring is drawn from the first frame of the form, so the wait
+     * cannot pass before the read began.
+     */
+    protected fun settleOptions() {
+        compose.waitForIdle()
+        waitUntil("no loading ring is on the screen") {
+            compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+        settle()
     }
 
     /** Waits until no text [text] is on the screen. */
@@ -228,6 +267,47 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     }
 
     /**
+     * The checks of [check] for a page that shows the detail [detail] of a bar or a point of a chart. The detail floats over the plot, above the
+     * columns that take the taps of the bars and the points (test tag [CHART_TAP_COLUMN_TAG]), so the audit finds the detail text on such a column:
+     * that overlap is the design of the frames and is the only finding that this check leaves out. A finding of the detail text on any other
+     * control, on a text, or of any other kind fails, and so does a cut of the detail or a detail outside the window. The left-out findings are
+     * written to the report in `build/reports/layout-audit` too.
+     */
+    protected fun checkChartDetail(case: String, allowed: Allowed, tight: Set<String>, detail: String) {
+        val shown = audit().texts.firstOrNull { it.text == detail } ?: error("No detail [$detail] on the screen. Texts: ${audit().texts.map { it.text }}")
+        assertTrue(!shown.cut, "the detail [$detail] shows whole: $shown")
+        assertTrue(shown.shown.left >= 0f && shown.shown.right <= phone.widthDp, "the detail [$detail] is inside the window: ${shown.shown}")
+        val all = mutableListOf<Finding>()
+        val dropped = mutableListOf<Finding>()
+        var steps = 0
+        do {
+            val audit = audit()
+            // The ids of the nodes change when a list draws new rows: the columns are read at the same scroll position as the audit.
+            val columns = compose.onAllNodes(hasTestTag(CHART_TAP_COLUMN_TAG), useUnmergedTree = true).fetchSemanticsNodes().map { it.id }.toSet()
+            for (finding in if (largestFont) audit.findingsOf(tight, allowed) else audit.findings(allowed)) {
+                if (finding.isDetailOnTapColumn(audit, detail, columns)) dropped += finding else all += finding
+            }
+        } while (steps++ < MAX_SCROLL_STEPS && scrollDown())
+        val found = all.distinctBy { it.kind to it.subject }
+        val file = File("build/reports/layout-audit/${this::class.java.simpleName}/${"$case $phone".replace(Regex("[^A-Za-z0-9._-]+"), "_")}.txt")
+        file.parentFile?.mkdirs()
+        file.writeText(
+            "detail [$detail]\nleft out (${dropped.size}): the detail on a tap column\n${dropped.joinToString("\n")}\n" +
+                "\ndefects that fail the test:\n${found.joinToString("\n")}\n",
+        )
+        assertEquals(emptyList(), found, "$case on $phone: layout defects\n${found.joinToString("\n")}\n")
+    }
+
+    /** True when this finding is the detail text [detail] on a control of [audit] that is a tap column of a chart (its id is in [columns]). */
+    private fun Finding.isDetailOnTapColumn(audit: LayoutAudit, detail: String, columns: Set<Int>): Boolean {
+        if (kind != Finding.Kind.OVERLAP || subject != detail || !this.detail.startsWith("on control [")) return false
+        val label = this.detail.removePrefix("on control [").substringBeforeLast("] by ")
+        val controls = audit.controlsOf(label)
+        // Every control with this label must be a tap column: a label that a tap column shares with another control does not leave the finding out.
+        return controls.isNotEmpty() && controls.all { it.id in columns }
+    }
+
+    /**
      * Scrolls the last list or form of the screen down by most of its height; with [top], the last one of the window [topWindow].
      * False when nothing scrolls there, or it is at its end.
      */
@@ -270,6 +350,27 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
         fun phones(): List<Array<Any>> = Phones.ALL.map { arrayOf<Any>(it) }
     }
 }
+
+/**
+ * The Compose rule of the layout tests. Its coroutines (a `LaunchedEffect`, a `rememberCoroutineScope`) run as on the main dispatcher of
+ * the app ([MainThreadTestDispatcher]): the code after a read off the main thread (`AppContainer.db`) runs on the main thread of the test
+ * again. The default rule runs them on an unconfined dispatcher: the code after the read ran on the IO thread, wrote the state of the
+ * screen there, and could run a frame of the test clock there (CalledFromWrongThreadException under host load).
+ */
+@OptIn(ExperimentalTestApi::class)
+fun layoutComposeRule() = createComposeRule(effectContext = MainThreadTestDispatcher(TestCoroutineScheduler()))
+
+/**
+ * Waits until [condition] is true, and lets the main thread run its queued work before each check. Under Robolectric, `waitUntil` of the
+ * Compose rule only advances the test clock and sleeps: it does not run the main looper. With [layoutComposeRule], the code after a read or
+ * a save off the main thread is posted to the main looper ([MainThreadTestDispatcher]), so a condition that reads no node (for example a
+ * list that an `onDone` callback fills) stayed false for the whole wait when the save ended after the last wait for idle.
+ */
+fun ComposeContentTestRule.waitUntilAfterIdle(timeoutMillis: Long, condition: () -> Boolean) =
+    waitUntil(timeoutMillis) {
+        waitForIdle()
+        condition()
+    }
 
 /** The ids of the data that [seedTypical] wrote. */
 class Seeded(
@@ -392,8 +493,9 @@ fun seedLongest(s: AccountingServices, today: CalendarDate): LongestSeeded {
     )
     s.accounts.archive(s.accounts.create(Longest.ACCOUNT_ARCHIVED, AccountType.CURRENT, Longest.MAX_TWD).id)
 
-    // The default categories go to the end of the lists (a disabled category is after the enabled ones).
-    (s.categories.list(CategoryType.EXPENSE) + s.categories.list(CategoryType.INCOME)).forEach { s.categories.disable(it.id) }
+    // The default categories go to the end of the lists (a disabled category is after the enabled ones). A fixed category (手續費,
+    // 信用卡回饋, 對帳調整) can never be disabled (stage 4), so it stays enabled and heads its list.
+    (s.categories.list(CategoryType.EXPENSE) + s.categories.list(CategoryType.INCOME)).filterNot { it.fixed }.forEach { s.categories.disable(it.id) }
     val expense = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE).id
     val expense2 = s.categories.add(CategoryType.EXPENSE, Longest.EXPENSE_2).id
     val income = s.categories.add(CategoryType.INCOME, Longest.INCOME).id

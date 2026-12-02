@@ -4,6 +4,8 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -13,8 +15,8 @@ import kotlin.test.assertTrue
 class ActionGateTest {
     private val gate = ActionGate()
     private val accountRepo = InMemoryAccountRepository()
-    private val accounts = AccountService(accountRepo)
-    private val model = AccountListModel(accounts, BalanceService(accountRepo, InMemoryTransactionRepository()))
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
+    private val model = AccountListModel(accounts, BalanceService(accountRepo, InMemoryTransactionRepository(), InMemoryPointsRecordRepository()))
 
     /** What a screen does for one tap: ignore it when the gate says no, else run the action and report the outcome. */
     private fun tap(action: () -> ActionOutcome): ActionOutcome? {

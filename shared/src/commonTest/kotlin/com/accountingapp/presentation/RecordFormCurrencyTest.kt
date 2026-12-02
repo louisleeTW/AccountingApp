@@ -6,12 +6,14 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
@@ -37,12 +39,12 @@ internal class RecordFormFixture {
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
     val transactionRepo = InMemoryTransactionRepository()
-    val accounts = AccountService(accountRepo)
+    val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     val categories = CategoryService(categoryRepo)
 
     /** A clock that never moves: the service alone must make each save later than the one before. */
     val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 5_000L }, stores = InMemoryStoreRepository())
-    val balances = BalanceService(accountRepo, transactionRepo)
+    val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     val today = CalendarDate(2026, 11, 21)
 
     /** The stage-1 logic that holds validation and save, read from the services. */

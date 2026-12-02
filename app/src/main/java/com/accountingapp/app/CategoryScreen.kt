@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Button
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,6 +68,7 @@ import com.accountingapp.presentation.CategoryTableState
 import com.accountingapp.presentation.NameOutcome
 import com.accountingapp.presentation.categorySaveButtonLook
 import com.accountingapp.presentation.categoryActions
+import com.accountingapp.presentation.categoryFixedTag
 import com.accountingapp.presentation.categoryStatusLabel
 import com.accountingapp.presentation.categoryTableState
 import com.accountingapp.presentation.rethrowCancellation
@@ -282,13 +284,36 @@ private fun TypeTabs(selected: CategoryType, onSelect: (CategoryType) -> Unit) {
     }
 }
 
+/** What one card draws: the name, the tag after a fixed name, the state label, and the action icons (frames 221:2, 221:180). */
+internal data class CategoryCardContent(
+    val name: String,
+    val fixedTag: String?,
+    val statusLabel: String,
+    val actions: List<CategoryAction>,
+    val nameMuted: Boolean,
+)
+
+/** The decision of a card: a fixed row has the tag and no action icon; the rules are those of `:shared`. */
+internal fun categoryCardContent(row: CategoryRow): CategoryCardContent = CategoryCardContent(
+    name = row.name,
+    fixedTag = categoryFixedTag(row.fixed),
+    statusLabel = categoryStatusLabel(row.enabled),
+    actions = categoryActions(row.enabled, row.fixed),
+    nameMuted = !row.enabled,
+)
+
+/** The tag 固定 has the accent colour for text and outline (frame 221:2). */
+internal fun fixedTagColors(scheme: ColorScheme): OutlineTagColors = OutlineTagColors(text = scheme.primary, outline = scheme.primary)
+
 /**
- * One category as a card: the name as title, the state as summary, the action icons on the right. The card is 72 high for any name
- * (frame 29:19): the name line is a box of 24 and the tag is 54 x 20 (29:21, 29:23), so the card does not follow the height of the glyphs.
+ * One category as a card: the name as title (with the tag 固定 after a fixed name), the state as summary, the action icons on the
+ * right. The card is 72 high for any name (frame 29:19): the name line is a box of 24 and the tag is 54 x 20 (29:21, 29:23), so the
+ * card does not follow the height of the glyphs. A fixed card has no action icon (frames 221:148, 221:164).
  */
 @Composable
 private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -> Unit, onEnable: () -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val content = categoryCardContent(row)
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -309,20 +334,23 @@ private fun CategoryCard(row: CategoryRow, onRename: () -> Unit, onDisable: () -
             Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CATEGORY_LINE_GAP)) {
-                Text(
-                    row.name,
-                    Modifier.lineBox(TEAL_FINANCE_CATEGORY_NAME_LINE),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (row.enabled) MaterialTheme.colorScheme.onSurface else muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                StatusTag(categoryStatusLabel(row.enabled), row.enabled)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        content.name,
+                        Modifier.weight(1f, fill = false).lineBox(TEAL_FINANCE_CATEGORY_NAME_LINE),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (content.nameMuted) muted else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    content.fixedTag?.let { OutlineTag(it, fixedTagColors(MaterialTheme.colorScheme)) }
+                }
+                StatusTag(content.statusLabel, row.enabled)
             }
             // 40 x 40 buttons side by side, 16 below the card top (frame 29:25); the touch target of each is still 48.
-            DrawnControlSizes {
+            if (content.actions.isNotEmpty()) DrawnControlSizes {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    categoryActions(row.enabled).forEach { action ->
+                    content.actions.forEach { action ->
                         when (action) {
                             CategoryAction.RENAME -> ActionIcon(R.drawable.ic_category_edit, "改名", muted, onRename)
                             CategoryAction.DISABLE -> ActionIcon(R.drawable.ic_category_visibility_off, "停用", muted, onDisable)

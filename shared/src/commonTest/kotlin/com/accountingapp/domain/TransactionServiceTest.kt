@@ -3,9 +3,11 @@ package com.accountingapp.domain
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -19,7 +21,7 @@ import kotlin.test.assertNull
 class TransactionServiceTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
     private val service = TransactionService(InMemoryTransactionRepository(), accountRepo, categoryRepo, stores = InMemoryStoreRepository())
 

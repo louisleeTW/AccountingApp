@@ -1,5 +1,14 @@
 package com.accountingapp.app
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import com.accountingapp.app.theme.AccountingAppTheme
+import com.accountingapp.domain.YearMonth
+import com.accountingapp.presentation.ChartType
+import com.accountingapp.presentation.MonthlyChartTexts
+import com.accountingapp.presentation.MonthlyView
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -84,5 +93,182 @@ class MonthListLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         settle()
 
         check("empty", tight = tight)
+    }
+
+    // ---- the chart view (frames `stage-4 月份圖表 ...`, nodes 251:2 to 252:134): the ring, the bars and the line with their details ----
+
+    /** The tight blocks of the chart view: the fixed texts of the filter and of the type switch; a title may wrap, a name ends with an ellipsis. */
+    private val chartTight = tight + setOf("清單", "圖表", "支出", "收入")
+
+    /** The names of the longest seed that end with an ellipsis in the legend and in the hole of the ring. */
+    private val longestNames = Allowed(ellipsis = setOf(Longest.EXPENSE, Longest.EXPENSE_2, Longest.INCOME))
+
+    private fun openCharts() {
+        openMonth()
+        tap("圖表")
+        waitFor(MonthlyChartTexts.RING_TITLE)
+        settle()
+    }
+
+    /** The label of the first control that starts with [start] and holds [word], found by scrolling the page down from where it is. */
+    private fun chartControl(start: String, word: String): String {
+        for (page in 0..MAX_PAGES) {
+            audit().controls.firstOrNull { it.label.startsWith(start) && it.label.contains(word) }?.let { return it.label }
+            if (!scrollDown()) break
+        }
+        error("No control that starts with [$start] and holds [$word]. Controls: ${audit().controls.map { it.label }}")
+    }
+
+    private fun monthText(month: YearMonth) = "%d/%02d".format(month.year, month.month)
+
+    /** The month of the first bar and the first point (11 months before the month in view). */
+    private fun firstMonth(): YearMonth = (1..11).fold(today.yearMonth) { month, _ -> month.previous() }
+
+    /**
+     * The checks of [check] for a page that shows the detail [detail] of a bar or a point. The detail floats over the plot (frames 251:434, 252:2),
+     * above the columns that take the taps of the bars and the points, so the audit finds the detail text on a column: that overlap is the design of
+     * the frame and is the only finding that this check leaves out ([checkChartDetail]: the column is found by its test tag). Every other finding
+     * fails, also the detail text on another control and a cut of the detail.
+     */
+    private fun checkDetail(case: String, allowed: Allowed, detail: String) = checkChartDetail(case, allowed, chartTight, detail)
+
+    @Test
+    fun theChartViewWithTheDataOfTheDesignHasNoDefectAndEveryShareShowsWhole() {
+        seed { seedTypical(it, today) }
+        openCharts()
+
+        val page = check("charts", tight = chartTight)
+
+        assertTrue(page.texts.none { it.cut && it.text.endsWith("%") }, "a share shows whole")
+    }
+
+    @Test
+    fun theChartViewWithTheLongestNamesAndAmountsShowsEveryAmountAndShareWhole() {
+        seed { seedLongest(it, today) }
+        openCharts()
+
+        val page = check("charts-longest", longestNames, chartTight)
+
+        assertTrue(page.texts.none { it.cut && !it.ellipsis }, "no text is cut without an ellipsis")
+        assertTrue(page.texts.none { it.text.endsWith("%") && it.cut }, "a share shows whole")
+    }
+
+    @Test
+    fun theChartViewWithoutDataShowsTheThreeEmptyTextsWhole() {
+        openCharts()
+
+        check("charts-empty", tight = chartTight)
+    }
+
+    @Test
+    fun theIncomeRingWithTheLongestNamesShowsWhole() {
+        seed { seedLongest(it, today) }
+        openCharts()
+        compose.onAllNodes(hasClickAction() and hasText("收入"))[0].performClick()
+        settle()
+
+        check("charts-longest-income", longestNames, chartTight)
+    }
+
+    @Test
+    fun theDetailOfARingBlockInTheHoleShowsWholeWithTheDataOfTheDesign() {
+        seed { seedTypical(it, today) }
+        openCharts()
+        tap("餐飲")
+        settle()
+
+        check("charts-ring-detail", tight = chartTight)
+    }
+
+    @Test
+    fun theDetailOfARingBlockInTheHoleShowsWholeWithTheLongestNamesAndAmounts() {
+        seed { seedLongest(it, today) }
+        openCharts()
+        tap(Longest.EXPENSE)
+        settle()
+
+        check("charts-ring-detail-longest", longestNames, chartTight)
+    }
+
+    @Test
+    fun theDetailOfTheLastBarShowsWholeWithTheDataOfTheDesign() {
+        seed { seedTypical(it, today) }
+        openCharts()
+        val bar = chartControl("${monthText(today.yearMonth)} 支出 NT$", "")
+        tap(bar)
+        settle()
+
+        checkDetail("charts-bar-detail", Allowed(), bar)
+    }
+
+    @Test
+    fun theDetailOfTheLastBarShowsWholeWithTheLongestAmounts() {
+        seed { seedLongest(it, today) }
+        openCharts()
+        val bar = chartControl("${monthText(today.yearMonth)} 支出 NT$", "")
+        tap(bar)
+        settle()
+
+        checkDetail("charts-bar-detail-longest", longestNames, bar)
+    }
+
+    @Test
+    fun theDetailOfTheFirstBarShowsWholeInsideTheWindow() {
+        seed { seedLongest(it, today) }
+        openCharts()
+        val bar = chartControl("${monthText(firstMonth())} 收入 NT$", "")
+        tap(bar)
+        settle()
+
+        checkDetail("charts-first-bar-detail", longestNames, bar)
+    }
+
+    @Test
+    fun theDetailOfTheLastPointOfTheLineShowsWholeWithTheLongestAmounts() {
+        seed { seedLongest(it, today) }
+        openCharts()
+        val point = chartControl("${monthText(today.yearMonth)} ${MonthlyChartTexts.NET_ASSETS}", "")
+        tap(point)
+        settle()
+
+        checkDetail("charts-point-detail-longest", longestNames, point)
+    }
+
+    @Test
+    fun theDetailOfTheFirstPointOfTheLineShowsWholeWithTheDataOfTheDesign() {
+        seed { seedTypical(it, today) }
+        openCharts()
+        val point = chartControl("${monthText(firstMonth())} ${MonthlyChartTexts.NET_ASSETS}", "")
+        tap(point)
+        settle()
+
+        checkDetail("charts-first-point-detail", Allowed(), point)
+    }
+
+    @Test
+    fun theLoadingCardsOfTheChartViewShowTheirTextsWhole() {
+        val items = listOf(
+            MonthPageItem.Filter(monthText(today.yearMonth), MonthlyView.CHARTS),
+            MonthPageItem.Skeleton(
+                "skeleton-charts",
+                listOf(
+                    SkeletonCard(MonthlyChartTexts.RING_TITLE, ChartType.EXPENSE),
+                    SkeletonCard(MonthlyChartTexts.BARS_TITLE),
+                    SkeletonCard(MonthlyChartTexts.LINE_TITLE),
+                ),
+            ),
+        )
+        compose.setContent {
+            AccountingAppTheme {
+                Column { MonthPageContent(items, onPrevious = {}, onNext = {}, onSelectView = {}, onSelectType = {}, onTapRow = {}) }
+            }
+        }
+        compose.waitForIdle()
+
+        check("charts-loading", tight = chartTight)
+    }
+
+    private companion object {
+        const val MAX_PAGES = 12
     }
 }

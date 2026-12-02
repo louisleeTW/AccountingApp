@@ -43,18 +43,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.withStyle
 import com.accountingapp.app.theme.TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT
 import com.accountingapp.app.theme.exactLineBox
 import com.accountingapp.app.theme.lineBox
-import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
 import com.accountingapp.app.theme.TEAL_FINANCE_FORM_FIELD_GAP
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_HINT_BLOCK
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_HEIGHT
@@ -64,21 +58,14 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_END
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_PADDING_START
 import com.accountingapp.app.theme.TEAL_FINANCE_RECURRING_MARK_RADIUS
 import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
-import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.tealFinanceFormButtonGap
 import com.accountingapp.app.theme.tealFinanceRecurringMarkFill
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_DISABLED_ROW_ALPHA
 import com.accountingapp.app.theme.TealFinanceIcons
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
-import com.accountingapp.presentation.dialogButtonLook
 import com.accountingapp.domain.systemToday
-import com.accountingapp.presentation.DeleteDialogView
 import com.accountingapp.presentation.FieldLook
-import com.accountingapp.presentation.MinimumDialogView
 import com.accountingapp.presentation.LoadState
 import com.accountingapp.presentation.QUERY_FAILED_MESSAGE
 import com.accountingapp.presentation.FormCancelResult
@@ -90,6 +77,33 @@ import com.accountingapp.presentation.RecordRead
 import com.accountingapp.presentation.RecordSaveRequest
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.FormLink
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import com.accountingapp.app.theme.TEAL_FINANCE_TOGGLE_BORDER
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_TOGGLE_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_TYPE_TOGGLE_OPTION_WIDTH
+import com.accountingapp.app.theme.TEAL_FINANCE_VIEW_TOGGLE_OPTION_HEIGHT
+import com.accountingapp.app.theme.TEAL_FINANCE_VIEW_TOGGLE_OPTION_WIDTH
+import com.accountingapp.app.theme.tealFinanceTypeToggleTextStyle
+import com.accountingapp.app.theme.tealFinanceViewToggleTextStyle
+import com.accountingapp.presentation.BarChartState
+import com.accountingapp.presentation.ChartType
+import com.accountingapp.presentation.ChartsBody
+import com.accountingapp.presentation.LineChartState
+import com.accountingapp.presentation.MonthRowKind
+import com.accountingapp.presentation.MonthTap
+import com.accountingapp.presentation.MonthlyChartTexts
+import com.accountingapp.presentation.MonthlyChartsPageModel
+import com.accountingapp.presentation.MonthlyChartsPageState
+import com.accountingapp.presentation.MonthlyChartsViewModel
+import com.accountingapp.presentation.MonthlyView
+import com.accountingapp.presentation.MonthlyViewSwitch
+import com.accountingapp.presentation.MonthlyViewSwitchState
+import com.accountingapp.presentation.RingChartState
+import com.accountingapp.presentation.UserMessage
+import com.accountingapp.presentation.chartsBody
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -118,6 +132,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,6 +167,7 @@ import com.accountingapp.domain.YearMonth
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.presentation.DeleteOutcome
 import com.accountingapp.presentation.HomeModel
+import com.accountingapp.presentation.HomeView
 import com.accountingapp.presentation.AccountListModel
 import com.accountingapp.presentation.MonthlyState
 import com.accountingapp.presentation.MonthlyViewModel
@@ -165,13 +181,8 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_LOADING_SPINNER
 import androidx.compose.foundation.shape.CircleShape
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.LoadingSite
-import com.accountingapp.app.theme.DialogKind
-import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
-import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
-import com.accountingapp.presentation.DialogButtonLook
 import androidx.compose.foundation.layout.heightIn
 
 /**
@@ -268,7 +279,7 @@ fun TransactionFormScreen(
             val m = app.db {
                 RecordFormModel(
                     it.transactions, it.accounts, it.categories, it.balances, ::systemToday, editId,
-                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source,
+                    fetchRate = app.rateFetcher::fetch, stores = it.stores, location = source, cards = it.cards, reconciliation = it.reconciliation,
                 )
             }
             m.open()
@@ -307,7 +318,7 @@ fun TransactionFormScreen(
             when (val result = current.finishSave(outcome)) {
                 is SaveOutcome.Saved -> onDone(result.message, false)
                 is SaveOutcome.GoBack -> onDone(result.message, true)
-                is SaveOutcome.Stay, is SaveOutcome.ConfirmMinimum -> changed()
+                is SaveOutcome.Stay, is SaveOutcome.ConfirmMinimum, is SaveOutcome.ConfirmReconciled -> changed()
             }
         }
     }
@@ -332,13 +343,12 @@ fun TransactionFormScreen(
         }
     }
 
-    fun deleteConfirmed() {
-        val current = model ?: return
-        val id = current.beginDelete() ?: return
+    /** Runs one delete of [id] off the main thread and applies its outcome; [reconciledConfirmed] is true after 仍要刪除 of the reminder. */
+    fun runDelete(current: RecordFormModel, id: String, reconciledConfirmed: Boolean) {
         changed()
         scope.launch {
             val outcome = try {
-                app.db { current.performDelete(id) }
+                app.db { current.performDelete(id, reconciledConfirmed) }
             } catch (e: Exception) {
                 rethrowCancellation(e)
                 current.deleteFailedOutcome()
@@ -346,9 +356,15 @@ fun TransactionFormScreen(
             when (val result = current.finishDelete(outcome)) {
                 is DeleteOutcome.Deleted -> onDone(result.message, false)
                 is DeleteOutcome.GoBack -> onDone(result.message, true)
-                is DeleteOutcome.Failed -> changed()
+                is DeleteOutcome.Failed, is DeleteOutcome.ConfirmReconciled -> changed()
             }
         }
+    }
+
+    fun deleteConfirmed() {
+        val current = model ?: return
+        val id = current.beginDelete() ?: return
+        runDelete(current, id, reconciledConfirmed = false)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -379,6 +395,7 @@ fun TransactionFormScreen(
                     },
                     onRetryStores = { retryStores(m) },
                     onOpenPastItems = { sheets.openPastItems(m) },
+                    card = sheets.cardHandlers(m),
                 )
                 FormButtonRow(
                     onCancel = ::cancel,
@@ -420,7 +437,20 @@ fun TransactionFormScreen(
             )
         }
         v.deleteDialog?.let { dialog ->
-            DeleteRecordDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
+            DeleteConfirmDialog(dialog, onCancel = { if (m.cancelDelete()) changed() }, onConfirm = ::deleteConfirmed)
+        }
+        // Frames 230:872 and 230:973: the reminder is the window on top; after a delete the delete dialog stays open under it.
+        v.reconciledDialog?.let { dialog ->
+            ReconciledReminderDialog(
+                dialog,
+                ReconciledReminderStyle.RECORD_FORM,
+                onBack = { m.tapReconciledBack(); changed() },
+                onConfirm = {
+                    // The model knows whether the reminder asks about a delete (it returns the id) or about a save (it returns the request).
+                    val deleteId = m.tapReconciledDeleteAnyway()
+                    if (deleteId != null) runDelete(m, deleteId, reconciledConfirmed = true) else m.tapReconciledSaveAnyway()?.let { runSave(m, it) }
+                },
+            )
         }
         v.transferDialog?.let { dialog ->
             FormDiscardDialog(
@@ -469,7 +499,7 @@ private fun RecurringMark() {
 
 /** The fields of the form in the order of the frames. They draw [view]; every edit goes to [m], then [onChange] runs. */
 @Composable
-private fun RecordFormFields(
+internal fun RecordFormFields(
     m: RecordFormModel,
     view: RecordFormView,
     modifier: Modifier,
@@ -480,8 +510,10 @@ private fun RecordFormFields(
     onOpenStorePicker: () -> Unit,
     onRetryStores: () -> Unit,
     onOpenPastItems: () -> Unit,
+    card: RecordCardHandlers,
 ) {
     val form = view.form
+    val cardRows = recordCardRows(view)
     fun edit(block: () -> Unit) {
         block()
         onChange()
@@ -536,7 +568,47 @@ private fun RecordFormFields(
                 onPick = { id -> edit { m.selectAccount(id) } },
             )
         }
+        if (RecordCardRow.PaymentMethod in cardRows) {
+            // Frame `stage-4 新增紀錄 付款方式 底部 Sheet`: 帳戶扣款 first, then the cards of the account by name. Off while 取得匯率 runs.
+            RecordOptionPicker(
+                label = view.paymentMethodLabel,
+                placeholder = "",
+                selectedId = view.paymentMethodId,
+                options = pairs(view.paymentMethodOptions),
+                look = FieldLook.Normal,
+                fieldsEnabled = view.paymentMethodEnabled,
+                error = null,
+                sheetTitle = view.paymentMethodSheetTitle,
+                onPick = card.onPaymentMethod,
+            )
+        }
+        if (RecordCardRow.ConsumptionCurrency in cardRows) {
+            // Frame `stage-4 新增紀錄 消費幣別 底部 Sheet`: 新台幣 and the ten currencies in one list.
+            RecordOptionPicker(
+                label = view.consumptionCurrencyLabel,
+                placeholder = "",
+                selectedId = view.consumptionCurrency.name,
+                options = pairs(view.consumptionCurrencyOptions),
+                look = FieldLook.Normal,
+                fieldsEnabled = view.consumptionCurrencyEnabled,
+                error = null,
+                sheetTitle = view.consumptionCurrencySheetTitle,
+                onPick = card.onConsumptionCurrency,
+            )
+        }
         if (view.showsRate && !view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
+        if (RecordCardRow.Credited in cardRows) {
+            FormTextField(
+                value = form.creditedText,
+                onValueChange = card.onCredited,
+                label = view.creditedLabel,
+                placeholder = view.creditedPlaceholder,
+                error = view.creditedError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                valueTransformation = ThousandsSeparatorTransformation,
+                suffix = view.creditedCurrencyCode,
+            )
+        }
         if (view.showsToAccount) {
             FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
                 RecordOptionPicker(
@@ -552,18 +624,37 @@ private fun RecordFormFields(
                 )
             }
         }
-        if (view.showsRate && view.showsToAccount) RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
-        if (view.showsAmountIn) {
-            FormTextField(
-                value = form.amountInText,
-                onValueChange = { text -> edit { m.setAmountIn(text) } },
-                label = view.amountInLabel,
-                placeholder = view.amountInPlaceholder,
-                error = view.amountInError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                valueTransformation = ThousandsSeparatorTransformation,
-                suffix = view.amountInCurrencyCode,
-            )
+        // The rows that follow 轉入帳戶 come from `recordTransferRows`, so the decision and the order that the unit tests assert are the ones drawn.
+        recordTransferRows(view).forEach { row ->
+            // Each row keeps its identity when the set of rows changes, so the field that the user types in keeps its focus.
+            key(row) {
+                when (row) {
+                    RecordTransferRow.Rate -> RateFields(view, form.rateText, m, onFetchRate, edit = ::edit)
+                    RecordTransferRow.AmountIn -> FormTextField(
+                        value = form.amountInText,
+                        onValueChange = { text -> edit { m.setAmountIn(text) } },
+                        label = view.amountInLabel,
+                        placeholder = view.amountInPlaceholder,
+                        error = view.amountInError,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        valueTransformation = ThousandsSeparatorTransformation,
+                        suffix = view.amountInCurrencyCode,
+                    )
+                    RecordTransferRow.Fee -> recordFeeField(view)?.let { fee ->
+                        // Frames `stage-4 新增紀錄 轉帳 手續費 ...`: after 匯率 and 轉入金額, before 備註; the unit is the currency code of the source account.
+                        FormTextField(
+                            value = fee.text,
+                            onValueChange = { text -> edit { m.setFee(text) } },
+                            label = fee.label,
+                            placeholder = fee.placeholder,
+                            error = fee.error,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            valueTransformation = ThousandsSeparatorTransformation,
+                            suffix = fee.unit,
+                        )
+                    }
+                }
+            }
         }
         if (view.showsCategory) {
             FieldWithHint(view.noCategoriesHint, view.addCategoryLinkLabel, onLink = { onLink(m.tapAddCategoryLink()) }, emphasizedLink = true, block = TEAL_FINANCE_RECORD_HINT_BLOCK) {
@@ -579,6 +670,22 @@ private fun RecordFormFields(
                     onPick = { id -> edit { m.selectCategory(id) } },
                 )
             }
+        }
+        if (RecordCardRow.Reward in cardRows) {
+            FormTextField(
+                value = view.rewardText,
+                onValueChange = card.onReward,
+                label = view.rewardLabel,
+                placeholder = view.rewardPlaceholder,
+                error = view.rewardError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                valueTransformation = ThousandsSeparatorTransformation,
+                suffix = view.rewardUnit.orEmpty(),
+            )
+        }
+        if (RecordCardRow.Recalculate in cardRows) {
+            val look = recalculateLook(view)
+            PillButton(look.label, enabled = look.enabled, onClick = card.onRecalculate, disabledTitle = look.disabledTitle)
         }
         if (view.showsStore) {
             StoreFieldBlock(view, onOpen = onOpenStorePicker, onClear = { edit { m.tapClearStore() } }, onRetry = onRetryStores)
@@ -670,81 +777,15 @@ private fun RecordOptionPicker(
     )
 }
 
-/** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
-@Composable
-private fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
-    val warning = MaterialTheme.extraColors.warning
-    DialogFrame(
-        title = dialog.title,
-        saving = false,
-        onDismiss = onBack,
-        actions = {
-            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
-            // buttons keep their normal colours.
-            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
-            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
-        },
-    ) {
-        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
-            dialog.lines.forEach { line ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .background(tealFinanceMinimumBalanceEntryFill(warning))
-                        .border(1.dp, warning, MaterialTheme.shapes.small)
-                        // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
-                        .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
-                        .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
-                    Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
-                    Alignment.Top,
-                ) {
-                    Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
-                    Text(
-                        buildAnnotatedString {
-                            append(line.accountName + "：")
-                            withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
-                            append("，" + line.minimumText)
-                        },
-                        style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography),
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** The delete dialog (size S). While deleting, the mask covers it and both buttons are off; a failure shows under the sentence. */
-@Composable
-private fun DeleteRecordDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    val look = dialogButtonLook(dialog.deleting)
-    DialogFrame(
-        title = dialog.title,
-        saving = dialog.deleting,
-        savingLayer = LayerKind.DeleteRecordDialog,
-        onDismiss = onCancel,
-        actions = {
-            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
-            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
-        },
-    ) {
-        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        dialog.error?.let { MessageBanner(it) }
-    }
-}
-
 /**
- * The home page, drawn like the `stage-2 ` frames of 首頁總覽: top bar with the 週期紀錄 button, total assets card,
- * 新增紀錄 button, and the account area. Everything that decides what the account area shows comes from [homeView]
- * (`:shared`); the Compose state that holds each value is listed here:
+ * The home page, drawn like the `stage-4 ` frames of 首頁總覽: top bar with the buttons 週期紀錄, 商店 and 對帳, the hint 上個月尚未對帳 when
+ * it applies, the total card (總資產, then 信用卡未繳 and 淨資產), the button 新增紀錄, and the account area with the group 點數. Everything
+ * that decides what the page shows comes from [homeView] (`:shared`); this function holds the Compose state of the page and reads:
  * - [page] (an immutable [HomePageState] that [HomePageModel] returns: last loaded content, loading, load failure);
  * - [holdLoading] (a parameter, from `CatchUpState.holdsHome` in `AppRoot`): the catch-up of the app start runs;
  * - [reloadKey] (from `AppRoot`): a navigation to home, or a catch-up that generated records, reads again.
- * All of them are read in the body, so a change of any one redraws the page.
+ * All of them are read in the body, and [HomeContent] gets the view of them as one value, so a change of any one redraws the page.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     app: AppContainer,
@@ -754,6 +795,7 @@ fun HomeScreen(
     onAddRecord: () -> Unit,
     onOpenRecurring: () -> Unit,
     onOpenStores: () -> Unit,
+    onOpenReconciliation: () -> Unit,
 ) {
     val pageModel = remember { HomePageModel() }
     var page by remember { mutableStateOf(pageModel.state) }
@@ -767,25 +809,50 @@ fun HomeScreen(
         if (holdLoading) return@LaunchedEffect
         page = pageModel.beginLoad()
         val end = app.db { services ->
-            pageModel.load { HomeModel(AccountListModel(services.accounts, services.balances)).load() }
+            pageModel.load {
+                HomeModel(AccountListModel(services.accounts, services.balances), services.cardUnpaid, services.reconciliation).load()
+            }
         }
         page = end.page
         end.message?.let { onMessage(it.message, true) }
         pulled = false
     }
 
-    val view = page.view(holdLoading)
+    HomeContent(
+        view = page.view(holdLoading),
+        refreshing = pulled && page.loading,
+        onRefresh = {
+            if (page.acceptsRefresh(holdLoading)) {
+                pulled = true
+                refreshKey++
+            }
+        },
+        onAddRecord = onAddRecord,
+        onOpenRecurring = onOpenRecurring,
+        onOpenStores = onOpenStores,
+        onOpenReconciliation = onOpenReconciliation,
+    )
+}
+
+/** The home page of one [view]: the page without its state holders, so that each state of the frames can be drawn from the view that `:shared` gives for it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeContent(
+    view: HomeView,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onAddRecord: () -> Unit,
+    onOpenRecurring: () -> Unit,
+    onOpenStores: () -> Unit,
+    onOpenReconciliation: () -> Unit,
+) {
     val sections = homeSections(view.body)
+    val hint = homeHint(view)
     Column(Modifier.fillMaxSize()) {
-        PageTopBar("首頁", endContent = { HomeActionButtons(onOpenRecurring, onOpenStores) })
+        PageTopBar("首頁", endItems = homeActionButtons(onOpenRecurring, onOpenStores, onOpenReconciliation))
         PullToRefreshBox(
-            isRefreshing = pulled && page.loading,
-            onRefresh = {
-                if (page.acceptsRefresh(holdLoading)) {
-                    pulled = true
-                    refreshKey++
-                }
-            },
+            isRefreshing = refreshing,
+            onRefresh = onRefresh,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
             // The whole content scrolls (frame 窄版 390): the total card stays above the account list.
@@ -794,7 +861,11 @@ fun HomeScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (sections.showsTotalCard) item { TotalAssetsCard(view.totalText, Modifier.padding(bottom = 4.dp)) }
+                // The hint stands above the total card (frame 244:108), 12 above it as the other parts of the page are.
+                hint?.let { item { UnreconciledHint(it, onOpenReconciliation, Modifier.padding(bottom = 4.dp)) } }
+                if (sections.showsTotalCard) {
+                    item { TotalAssetsCard(view.totalText, view.creditCardUnpaidText, view.netAssetsText, Modifier.padding(bottom = 4.dp)) }
+                }
                 item {
                     Button(
                         onClick = onAddRecord,
@@ -805,35 +876,86 @@ fun HomeScreen(
                         Text("新增紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                if (sections.showsAccountsLabel) item {
-                    // 17 high (frames 44:19, 44:92, 44:140): the first card starts at 259.
-                    Text(
-                        "帳戶",
-                        Modifier.padding(top = 4.dp).exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
-                    )
-                }
-                // The first load failed: no total card, no label, no list (frame 119:257); only the message shows.
+                if (sections.showsAccountsLabel) item { HomeSectionLabel("帳戶", Modifier.padding(top = 4.dp)) }
+                // The first load failed: no total card, no label, no list (frame 244:620); only the message shows.
                 if (sections.showsAccountArea) when (val body = view.body) {
                     HomeBody.Loading -> item { LoadingCard(LoadingSite.Home, margin = 0.dp) }
                     HomeBody.Unavailable -> Unit
                     is HomeBody.Empty -> item { EmptyCard(body.message) }
-                    is HomeBody.Accounts -> items(body.rows, key = { it.id }) { HomeAccountCard(it) }
+                    is HomeBody.Accounts -> {
+                        items(body.otherRows, key = { it.id }) { HomeAccountCard(it) }
+                        // The group 點數 comes after the other accounts (frame 244:2); alone it takes the place of the label 帳戶 (frame 244:314).
+                        if (body.pointsRows.isNotEmpty()) {
+                            item(key = "points-group-title") {
+                                HomeSectionLabel(
+                                    body.pointsGroupTitle ?: HomeModel.POINTS_GROUP_TITLE,
+                                    Modifier.padding(top = if (body.otherRows.isEmpty()) 4.dp else 8.dp),
+                                )
+                            }
+                            items(body.pointsRows, key = { it.id }) { HomeAccountCard(it) }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** The buttons at the end of the top bar (frame 97:80): 週期紀錄 and 商店, 8 apart. */
+/** A label above a group of cards (帳戶, 點數): 17 high (frames 244:2, 244:314), muted. */
 @Composable
-private fun HomeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TonalPillButton(TealFinanceIcons.Repeat, "週期紀錄", onOpenRecurring)
-        TonalPillButton(TealFinanceIcons.Store, "商店", onOpenStores)
+private fun HomeSectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier.exactLineBox(TEAL_FINANCE_HOME_SECTION_LABEL_HEIGHT),
+        style = MaterialTheme.typography.labelLarge,
+        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+    )
+}
+
+/** The colours of the hint 上個月尚未對帳 (frame 244:108): the warning colour for the border and the mark, the surface for the fill. */
+internal class HomeHintColors(val border: Color, val fill: Color, val text: Color, val chevron: Color)
+
+internal fun homeHintColors(scheme: ColorScheme, extra: TealFinanceExtraColors): HomeHintColors =
+    HomeHintColors(border = extra.warning, fill = scheme.surface, text = scheme.onSurface, chevron = tealFinanceSecondaryTextColor(scheme))
+
+/**
+ * The hint 上個月尚未對帳 (frame 244:108): one button of the page, a card with the warning border, the warning mark, the text, and a
+ * chevron at the end. A tap opens the reconciliation page, which opens on the last month.
+ */
+@Composable
+private fun UnreconciledHint(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colours = homeHintColors(MaterialTheme.colorScheme, MaterialTheme.extraColors)
+    val shape = MaterialTheme.shapes.medium
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colours.fill)
+            .border(1.dp, colours.border, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        Arrangement.spacedBy(10.dp),
+        Alignment.CenterVertically,
+    ) {
+        Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(20.dp), tint = colours.border)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = colours.text)
+        Icon(TealFinanceIcons.ChevronRight, contentDescription = null, Modifier.size(18.dp), tint = colours.chevron)
     }
 }
+
+/**
+ * The buttons at the end of the top bar (frames 244:5, 244:111): 週期紀錄 and 商店 together, and 對帳 after them, 8 apart. They are two parts of the
+ * bar, so with less room (a narrow phone, a larger system font) 對帳 goes to the next line while 週期紀錄 and 商店 stay together.
+ */
+private fun homeActionButtons(onOpenRecurring: () -> Unit, onOpenStores: () -> Unit, onOpenReconciliation: () -> Unit): List<@Composable () -> Unit> = listOf(
+    {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TonalPillButton(TealFinanceIcons.Repeat, "週期紀錄", onOpenRecurring)
+            TonalPillButton(TealFinanceIcons.Store, "商店", onOpenStores)
+        }
+    },
+    { TonalPillButton(TealFinanceIcons.FactCheck, "對帳", onOpenReconciliation) },
+)
 
 /** A button of the top bar: the tonal pill of the frames (accent at 16%, radius 18, icon and label). */
 @Composable
@@ -853,34 +975,96 @@ private fun TonalPillButton(icon: ImageVector, label: String, onClick: () -> Uni
     }
 }
 
+/**
+ * The total card (frames 244:2, 244:452): 總資產 with its amount, a line, and under it 信用卡未繳 and 淨資產 side by side. Before a load ends all
+ * three amounts read `—`.
+ */
 @Composable
-private fun TotalAssetsCard(totalText: String, modifier: Modifier = Modifier) {
+private fun TotalAssetsCard(totalText: String, cardUnpaidText: String, netAssetsText: String, modifier: Modifier = Modifier) {
     Column(modifier.cardModifier().padding(16.dp), Arrangement.spacedBy(4.dp)) {
-        Text("總資產", style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(HomeModel.TOTAL_LABEL, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
         Text(totalText, style = MaterialTheme.typography.headlineMedium)
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+            HorizontalDivider(color = tealFinanceFieldOutlineColor(MaterialTheme.colorScheme))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                HomeFigure(HomeModel.CARD_UNPAID_LABEL, cardUnpaidText, Modifier.weight(1f))
+                HomeFigure(HomeModel.NET_ASSETS_LABEL, netAssetsText, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** One of the two figures under the line of the total card: the label (muted) and the amount (bold). */
+@Composable
+private fun HomeFigure(label: String, amountText: String, modifier: Modifier = Modifier) {
+    Column(modifier, Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Text(amountText, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
     }
 }
 
 /**
- * One account: name (with the warning mark when below its minimum balance) and type on the left, balance on the right. A
- * foreign account has the approximate TWD value as a second, muted line under the balance (frames 97:2, 97:97).
+ * One account: name (with the warning mark when below its minimum balance) and type on the left, the balance on the right. A foreign account
+ * has the approximate TWD value as a second, muted line under the balance (frames 244:2, 244:212). A points account has its points balance only.
+ * The line 信用卡未繳 of an account with an active card stands in the left column under the type, and the balance is centred on the block of
+ * name, type and line (node 244:32). The balance column keeps its width first; when the line does not fit in the rest of the width (narrow
+ * phone with a larger font, a long amount), it takes its own row under the name row, from the left edge, over the whole width of the card.
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
-    Row(
-        Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            AccountNameRow(account.name, account.warningHint)
-            Text(account.typeLabel, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
-        }
-        val lines = homeBalanceLines(account)
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(lines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            lines.getOrNull(1)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme), maxLines = 1)
+    val infoLines = homeInfoLines(account)
+    val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
+    val balanceLines = homeBalanceLines(account)
+    Layout(
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                AccountNameRow(account.name, account.warningHint)
+                Text(infoLines.first(), style = MaterialTheme.typography.bodyMedium, color = secondary)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(balanceLines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                balanceLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1) }
+            }
+            infoLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
+        },
+        modifier = Modifier.cardModifier().padding(horizontal = 16.dp, vertical = 12.dp),
+    ) { measurables, constraints ->
+        val gap = 12.dp.roundToPx()
+        val lineGap = 2.dp.roundToPx()
+        val width = constraints.maxWidth
+        val balance = measurables[1].measure(Constraints(maxWidth = width))
+        val leftMax = (width - balance.width - gap).coerceAtLeast(0)
+        val left = measurables[0].measure(Constraints(maxWidth = leftMax))
+        val cardLine = measurables.getOrNull(2)
+        when {
+            cardLine == null -> {
+                val rowHeight = maxOf(left.height, balance.height)
+                layout(width, rowHeight) {
+                    left.placeRelative(0, (rowHeight - left.height) / 2)
+                    balance.placeRelative(width - balance.width, (rowHeight - balance.height) / 2)
+                }
+            }
+            // Frame layout: the line in the left column under the type, the balance centred on the whole block.
+            cardLine.maxIntrinsicWidth(Constraints.Infinity) <= leftMax -> {
+                val line = cardLine.measure(Constraints(maxWidth = leftMax))
+                val block = left.height + lineGap + line.height
+                val rowHeight = maxOf(block, balance.height)
+                val top = (rowHeight - block) / 2
+                layout(width, rowHeight) {
+                    left.placeRelative(0, top)
+                    line.placeRelative(0, top + left.height + lineGap)
+                    balance.placeRelative(width - balance.width, (rowHeight - balance.height) / 2)
+                }
+            }
+            // The line does not fit beside the balance: the balance is centred on name and type, the line takes the whole width under them.
+            else -> {
+                val line = cardLine.measure(Constraints(maxWidth = width))
+                val row = maxOf(left.height, balance.height)
+                layout(width, row + lineGap + line.height) {
+                    left.placeRelative(0, (row - left.height) / 2)
+                    balance.placeRelative(width - balance.width, (row - balance.height) / 2)
+                    line.placeRelative(0, row + lineGap)
+                }
             }
         }
     }
@@ -891,12 +1075,22 @@ internal data class HomeSections(val showsTotalCard: Boolean, val showsAccountsL
 
 /**
  * The first load failure shows no total card, no 帳戶 label, and no list: [HomeSections.showsAccountArea] is false, so the screen
- * draws no row, no card, and no skeleton there (首頁總覽-首頁 情境, frame 119:257). Every other area keeps all three: Loading (the
- * total reads —), the accounts, the empty card, and the earlier content after a later failure.
+ * draws no row, no card, and no skeleton there (首頁總覽-首頁 情境, frame 244:620). A page with only points accounts shows the group 點數 in
+ * place of the label 帳戶 (frame 244:314). Every other area keeps all three: Loading (the figures read —), the accounts, the empty card, and
+ * the earlier content after a later failure.
  */
-internal fun homeSections(body: HomeBody): HomeSections =
-    if (body == HomeBody.Unavailable) HomeSections(showsTotalCard = false, showsAccountsLabel = false, showsAccountArea = false)
-    else HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true)
+internal fun homeSections(body: HomeBody): HomeSections = when {
+    body == HomeBody.Unavailable -> HomeSections(showsTotalCard = false, showsAccountsLabel = false, showsAccountArea = false)
+    body is HomeBody.Accounts && body.otherRows.isEmpty() && body.pointsRows.isNotEmpty() ->
+        HomeSections(showsTotalCard = true, showsAccountsLabel = false, showsAccountArea = true)
+    else -> HomeSections(showsTotalCard = true, showsAccountsLabel = true, showsAccountArea = true)
+}
+
+/** The text of the hint 上個月尚未對帳, or null when the hint does not show (the view says so; it is false without content). */
+internal fun homeHint(view: HomeView): String? = HomeModel.UNRECONCILED_HINT.takeIf { view.showsUnreconciledHint }
+
+/** The lines of a home card under the name: the type, and for an account with an active card the line 信用卡未繳 (in the left column, or under the row when it does not fit there). */
+internal fun homeInfoLines(account: HomeAccount): List<String> = listOfNotNull(account.typeLabel, account.cardUnpaidLine)
 
 /** The lines of the balance column of a home card: the balance, and for a foreign account the approximate TWD value. */
 internal fun homeBalanceLines(account: HomeAccount): List<String> = listOfNotNull(account.balanceText, account.twdValueText)
@@ -1138,12 +1332,15 @@ internal fun totalsTable(type: TransactionType, content: MonthlyState): TotalsTa
 }
 
 /** The colour role of a tag. */
-internal enum class TagRole { Danger, Success, Accent, Muted }
+internal enum class TagRole { Danger, Success, Accent, Muted, Warning }
 
 internal enum class MonthTagKind(val role: TagRole) {
     Expense(TagRole.Danger),
     Income(TagRole.Success),
     Transfer(TagRole.Accent),
+
+    /** The tag 繳款 of a card payment: the warning colour (frame `stage-4 月份清單 清單檢視 ...`, node 248:2). */
+    Payment(TagRole.Warning),
     ItemCount(TagRole.Muted),
 }
 
@@ -1168,10 +1365,11 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
     val transfer = item.type == TransactionType.TRANSFER
     val typeTag = MonthTag(
         item.typeLabel,
-        when (item.type) {
-            TransactionType.EXPENSE -> MonthTagKind.Expense
-            TransactionType.INCOME -> MonthTagKind.Income
-            TransactionType.TRANSFER -> MonthTagKind.Transfer
+        when {
+            item.rowKind == MonthRowKind.PAYMENT -> MonthTagKind.Payment
+            item.type == TransactionType.EXPENSE -> MonthTagKind.Expense
+            item.type == TransactionType.INCOME -> MonthTagKind.Income
+            else -> MonthTagKind.Transfer
         },
     )
     return MonthRecordCard(
@@ -1180,12 +1378,13 @@ internal fun monthRecordCard(item: RecordItem): MonthRecordCard {
         summary = listOfNotNull(item.dateText, item.accountText.takeIf { !transfer }, MonthlyScreenTexts.storeNoteSummary(item.storeText, item.noteText)),
         // Frame 102:186: the first line is 18 bold in the colour of the type (a transfer: the normal text colour); the second line of a
         // foreign expense or income is the TWD value, 14 regular and muted; the second line of a transfer is the amount in, 16 medium
-        // in the normal text colour.
+        // in the normal text colour. The fee line of a transfer is the last line: 14 regular and muted (frame node 248:2).
         amountLines = listOfNotNull(
             MonthText(item.amountText, MonthTextRole.AmountFirst, AmountRole.ByType),
             item.secondAmountText?.let {
                 if (transfer) MonthText(it, MonthTextRole.TransferIn, AmountRole.Normal) else MonthText(it, MonthTextRole.AmountSecond, AmountRole.Muted)
             },
+            item.feeText?.let { MonthText(it, MonthTextRole.AmountSecond, AmountRole.Muted) },
         ),
         type = item.type,
     )
@@ -1240,6 +1439,12 @@ internal enum class MonthEntry { Open, Reload }
 internal class MonthlyPageKeeper {
     var model: MonthlyPageModel? = null
 
+    /** The switch 清單 / 圖表 of the page: it keeps the month and the view while the edit of a row is open. */
+    var switch: MonthlyViewSwitch? = null
+
+    /** The model of the chart view, made together with [model] (one database open). */
+    var charts: MonthlyChartsPageModel? = null
+
     /** The return from the edit of a record reads the month that was selected; every other entry opens the current month. */
     fun enter(returning: Boolean): MonthEntry = if (returning && model != null) MonthEntry.Reload else MonthEntry.Open
 
@@ -1284,6 +1489,14 @@ internal class MonthlyScreenState(private val model: MonthlyPageModel) {
         page = model.reload()
     }
 
+    /** Shows [month], the month that the switch 清單 / 圖表 holds, and waits for its read. */
+    fun show(month: YearMonth) {
+        page = model.show(month)
+    }
+
+    /** What a tap on [row] does ([MonthlyPageModel.tap]). */
+    fun tap(row: RecordItem): MonthTap = model.tap(row)
+
     /** The read of the waiting query; call it off the main thread. */
     fun read(): MonthlyPageState = model.load()
 
@@ -1309,19 +1522,21 @@ internal class MonthlyScreenState(private val model: MonthlyPageModel) {
 
     /**
      * The end of a step: reads the waiting query with [read] and shows its result; the message of the result shows once. A failure
-     * outside the model stops the loading and shows the query failure message. A cancelled read shows nothing.
+     * outside the model stops the loading and shows the query failure message. A cancelled read shows nothing. Gives the page that the
+     * step ended on (the page after a failure outside the model).
      */
-    suspend fun finish(read: suspend () -> MonthlyPageState, onMessage: (String, Boolean) -> Unit) {
+    suspend fun finish(read: suspend () -> MonthlyPageState, onMessage: (String, Boolean) -> Unit): MonthlyPageState =
         try {
             val end = read()
             publish(end)
             takeMessage(end)?.let { onMessage(it.message, true) }
+            end
         } catch (e: Exception) {
             rethrowCancellation(e)
             stopWithQueryFailure()
             onMessage(QUERY_FAILED_MESSAGE, true)
+            page
         }
-    }
 }
 
 /**
@@ -1361,6 +1576,22 @@ internal class MonthlyPageSession(
         s.step()
         finish(s)
     }
+
+    /**
+     * Shows [month] (the month that the switch holds) and reads it. Gives the page that the read ended on, or null when the entry failed (a
+     * second call tries the entry again).
+     */
+    suspend fun showMonth(month: YearMonth, returning: Boolean): MonthlyPageState? {
+        val s = screenOrEntry(returning) ?: return null
+        s.show(month)
+        return finish(s)
+    }
+
+    /** True when the models exist; a failed entry is tried again. */
+    suspend fun ready(returning: Boolean): Boolean = screenOrEntry(returning) != null
+
+    /** What a tap on [row] does; nothing before the entry worked. */
+    fun tap(row: RecordItem): MonthTap = screen?.tap(row) ?: MonthTap.Ignored
 
     /** A tap on `chevron_left`: one month back. */
     suspend fun previous(returning: Boolean) = act({ previous() }, returning)
@@ -1402,51 +1633,409 @@ internal class MonthlyPageSession(
     private suspend fun finish(s: MonthlyScreenState) = s.finish({ read(s) }, onMessage)
 }
 
+/** The two models that the page needs, made together in one open of the database. */
+internal class MonthlyModels(val list: MonthlyPageModel, val charts: MonthlyChartsPageModel)
+
+/** One Loading card of the month page: its [title] and, for the card of the ring, the type switch with the type that is [typeToggle]. */
+internal data class SkeletonCard(val title: String, val typeToggle: ChartType? = null)
+
+/** One part of the month page under the top bar, top to bottom; [key] is its key in the lazy list. */
+internal sealed class MonthPageItem(val key: String) {
+    /** The month switcher and the view switch (frame node 251:336). */
+    data class Filter(val monthText: String, val view: MonthlyView) : MonthPageItem("filter")
+
+    /** The Loading cards of a view: two for the list (frame 252:178), three for the charts (frame 252:4). */
+    data class Skeleton(val id: String, val cards: List<SkeletonCard>) : MonthPageItem(id)
+
+    /** A part of the list view that [monthListItems] gives: a table, the label, a record card, or the no-data card. */
+    data class OfList(val item: MonthListItem) : MonthPageItem(item.key)
+
+    data class RingCard(val type: ChartType, val ring: RingChartState) : MonthPageItem("ring")
+
+    data class BarsCard(val bars: BarChartState) : MonthPageItem("bars")
+
+    data class LineCard(val line: LineChartState) : MonthPageItem("line")
+}
+
 /**
- * The month list, drawn like the `stage-3 月份清單` frames: top bar, month switcher, the expense and income tables, and the record
- * cards. Every decision (which items show and in which order, which rows keep after a failed query, which month the switcher shows,
- * how the page is entered) comes from [MonthlyPageSession], [MonthlyPageModel], and [monthListItems]; the Compose state is
- * [MonthlyScreenState.page]. [returning] is true when this entry is the return from the edit of a record ([MonthReturnSignal]).
+ * The parts of the month page for the state of the switch (月度檢視-月份清單.md 篩選, 情境, 圖表; frames `stage-4 月份清單 ...` and
+ * `stage-4 月份圖表 ...`): the filter, then the area of the shown view. While the switch loads the shown view the area is its Loading cards,
+ * also when the list model still holds the rows of an earlier visit. A first failure shows nothing under the filter.
+ */
+internal fun monthPageItems(switch: MonthlyViewSwitchState, list: MonthlyPageState, charts: MonthlyChartsPageState): List<MonthPageItem> {
+    val area = when (switch.view) {
+        MonthlyView.LIST -> {
+            val loading = MonthPageItem.Skeleton(
+                "skeleton-list", listOf(SkeletonCard(MonthlyScreenTexts.TOTALS_LOADING_TITLE), SkeletonCard(MonthlyScreenTexts.RECORDS)),
+            )
+            if (MonthlyView.LIST in switch.loads) listOf(loading)
+            else monthListItems(list).drop(1).map { if (it is MonthListItem.Loading) loading else MonthPageItem.OfList(it) }
+        }
+        MonthlyView.CHARTS -> when (val body = chartsBody(charts, loading = MonthlyView.CHARTS in switch.loads)) {
+            ChartsBody.Loading -> listOf(
+                MonthPageItem.Skeleton(
+                    "skeleton-charts",
+                    listOf(SkeletonCard(MonthlyChartTexts.RING_TITLE, charts.type), SkeletonCard(MonthlyChartTexts.BARS_TITLE), SkeletonCard(MonthlyChartTexts.LINE_TITLE)),
+                ),
+            )
+            is ChartsBody.Charts -> listOf(MonthPageItem.RingCard(body.type, body.ring), MonthPageItem.BarsCard(body.state.bars), MonthPageItem.LineCard(body.state.line))
+            ChartsBody.Unavailable -> emptyList()
+        }
+    }
+    return listOf(MonthPageItem.Filter(switch.monthText, switch.view)) + area
+}
+
+/** The parts of a ring as `:shared` gives them; the arc of a block follows its amount. */
+internal fun monthRingParts(ring: RingChartState): List<ChartPart> =
+    ring.blocks.map { ChartPart(it.name, it.amountText, it.percentText, it.amount, it.isOthers, it.tapText) }
+
+/** The twelve months of the bars as `:shared` gives them. */
+internal fun monthChartBars(bars: BarChartState): List<ChartMonthBar> =
+    bars.items.map { ChartMonthBar(it.label, it.income, it.expense, it.incomeTapText, it.expenseTapText) }
+
+/** The twelve points of the line as `:shared` gives them. */
+internal fun monthLinePoints(line: LineChartState): List<ChartLinePoint> = line.points.map { ChartLinePoint(it.label, it.netAssets, it.tapText) }
+
+/**
+ * Everything that the month page does from the entry on: the switch 清單 / 圖表 ([MonthlyViewSwitch]) with its tickets, the list ([MonthlyPageSession]) and
+ * the charts ([MonthlyChartsPageModel]) that it loads, the messages, and the reload key. The composable only forwards to it. After each call of
+ * the switch, the loads that the call started run (the contract of [MonthlyViewSwitch]); the end of a load goes through `settle`, so a load that
+ * a newer one replaced changes nothing. The switch, the list page, and the chart page are immutable values in Compose state, so the page
+ * draws again when one of them changes.
+ */
+internal class MonthlyViewSession(
+    private val keeper: MonthlyPageKeeper,
+    private val today: () -> CalendarDate,
+    createModels: suspend () -> MonthlyModels,
+    readList: suspend (MonthlyScreenState) -> MonthlyPageState,
+    private val readCharts: suspend (MonthlyChartsPageModel, YearMonth, Int) -> MonthlyChartsPageState,
+    private val onMessage: (String, Boolean) -> Unit,
+    reloadKey: Int,
+) {
+    private val list = MonthlyPageSession(
+        keeper = keeper,
+        today = today,
+        createModel = { createModels().also { keeper.charts = it.charts }.list },
+        read = readList,
+        onMessage = onMessage,
+        reloadKey = reloadKey,
+    )
+
+    /** The switch as the page draws it; before the entry it is the list of the current month, loading. */
+    var switch: MonthlyViewSwitchState by mutableStateOf(MonthlyViewSwitchState(MonthlyView.LIST, today().yearMonth, mapOf(MonthlyView.LIST to 0)))
+        private set
+
+    /** The chart page as the page draws it. */
+    var charts: MonthlyChartsPageState by mutableStateOf(MonthlyChartsPageState(today().yearMonth, content = null, type = ChartType.EXPENSE, message = null))
+        private set
+
+    val listPage: MonthlyPageState get() = list.page
+
+    /** What the page draws. */
+    val items: List<MonthPageItem> get() = monthPageItems(switch, listPage, charts)
+
+    private var seenReloadKey = reloadKey
+    private var reportedChartsMessage: UserMessage? = null
+
+    private fun switchModel(): MonthlyViewSwitch = keeper.switch ?: MonthlyViewSwitch(today).also { keeper.switch = it }
+
+    /**
+     * Opens the page ([returning]: coming back from the edit of a row, which reads the month in view of the same view again; any other entry opens
+     * the list on the current month and forgets the charts of an earlier visit) and runs the load that this starts.
+     */
+    suspend fun enter(returning: Boolean) {
+        val entry = keeper.enter(returning)
+        val model = switchModel()
+        val before = model.state.loads
+        switch = if (entry == MonthEntry.Reload) model.reload() else model.open()
+        keeper.charts?.let { charts = if (entry == MonthEntry.Open) it.open(model.state.month) else it.state }
+        runStarted(before, returning)
+    }
+
+    /** A tap on `chevron_left`: one month back, for the shown view only. */
+    suspend fun previous(returning: Boolean) = step(returning) { it.previousMonth() }
+
+    /** A tap on `chevron_right`: one month on, for the shown view only. */
+    suspend fun next(returning: Boolean) = step(returning) { it.nextMonth() }
+
+    /** A tap on an option of the view switch. */
+    suspend fun selectView(view: MonthlyView, returning: Boolean) = step(returning) { it.select(view) }
+
+    /** A tap on an option of the type switch of the ring: no read. */
+    fun selectType(type: ChartType) {
+        keeper.charts?.let { charts = it.selectType(type) }
+    }
+
+    /** The first key enters the page (also again after a failed entry); a later key reads the shown view again. */
+    suspend fun onReloadKey(key: Int, returning: Boolean) {
+        if (list.screen == null) {
+            seenReloadKey = key
+            enter(returning)
+            return
+        }
+        if (key == seenReloadKey) return
+        seenReloadKey = key
+        step(returning) { it.reload() }
+    }
+
+    /** What a tap on the row [id] of the list does: nothing outside the list view or for a row that is not shown. */
+    fun tap(id: String): MonthTap {
+        if (switch.view != MonthlyView.LIST) return MonthTap.Ignored
+        val row = listPage.content?.records?.firstOrNull { it.id == id } ?: return MonthTap.Ignored
+        return list.tap(row)
+    }
+
+    private suspend fun step(returning: Boolean, change: (MonthlyViewSwitch) -> MonthlyViewSwitchState) {
+        val model = switchModel()
+        val before = model.state.loads
+        switch = change(model)
+        runStarted(before, returning)
+    }
+
+    /** Runs the loads that the last call of the switch started: each entry of the loads whose ticket is new, for the month of the state. */
+    private suspend fun runStarted(before: Map<MonthlyView, Int>, returning: Boolean) {
+        val after = switchModel().state
+        after.loads.filter { (view, ticket) -> before[view] != ticket }.forEach { (view, ticket) ->
+            when (view) {
+                MonthlyView.LIST -> loadList(after.month, ticket, returning)
+                MonthlyView.CHARTS -> loadCharts(after.month, ticket, returning)
+            }
+        }
+    }
+
+    private suspend fun loadList(month: YearMonth, ticket: Int, returning: Boolean) {
+        val end = list.showMonth(month, returning)
+        switch = switchModel().settle(MonthlyView.LIST, end?.month ?: month, ticket)
+    }
+
+    private suspend fun loadCharts(month: YearMonth, ticket: Int, returning: Boolean) {
+        val model = if (list.ready(returning)) keeper.charts else null
+        if (model == null) {
+            switch = switchModel().settle(MonthlyView.CHARTS, month, ticket)
+            return
+        }
+        val end = try {
+            readCharts(model, month, ticket)
+        } catch (e: Exception) {
+            rethrowCancellation(e)
+            null
+        }
+        if (end == null) {
+            onMessage(QUERY_FAILED_MESSAGE, true)
+            switch = switchModel().settle(MonthlyView.CHARTS, month, ticket)
+            return
+        }
+        charts = end
+        end.message?.takeIf { it != reportedChartsMessage }?.let {
+            reportedChartsMessage = it
+            onMessage(it.text, it.isError)
+        }
+        switch = switchModel().settle(MonthlyView.CHARTS, end.month, ticket)
+    }
+}
+
+/** The chart whose detail shows, and the part of it: the block of the ring, the month and the side of a bar, or the point of the line. */
+internal enum class MonthChart { Ring, Bars, Line }
+
+internal data class ChartSelection(val chart: MonthChart, val index: Int, val side: ChartBarSide = ChartBarSide.Income)
+
+/**
+ * The month page below the top bar, drawn from [items] (frames `stage-4 月份清單 ...`, `stage-4 月份圖表 ...`): the filter, then the area of the
+ * view. A tap on a bar, a block, or a point shows its detail; a tap anywhere else closes it, and so does a change of the figures. The page has no
+ * state of its own for the data: [MonthlyViewSession] decides, and the handlers send the taps out.
  */
 @Composable
-fun MonthlyScreen(app: AppContainer, reloadKey: Int, onMessage: (String, Boolean) -> Unit, returning: Boolean, onOpenRecord: (String) -> Unit) {
+internal fun MonthPageContent(
+    items: List<MonthPageItem>,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSelectView: (MonthlyView) -> Unit,
+    onSelectType: (ChartType) -> Unit,
+    onTapRow: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val figures = items.filter { it is MonthPageItem.RingCard || it is MonthPageItem.BarsCard || it is MonthPageItem.LineCard }
+    val selection = remember(figures) { mutableStateOf<ChartSelection?>(null) }
+    val close = remember(selection) { { selection.value = null } }
+    val scheme = MaterialTheme.colorScheme
+    val extra = MaterialTheme.extraColors
+    LazyColumn(
+        modifier.fillMaxSize().onAnyTap(close),
+        contentPadding = PaddingValues(TEAL_FINANCE_MONTH_LIST_PADDING),
+        verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
+    ) {
+        items(items, key = { it.key }) { item ->
+            when (item) {
+                is MonthPageItem.Filter -> MonthFilterRow(item, onPrevious, onNext, onSelectView)
+                is MonthPageItem.Skeleton -> Column(verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP)) {
+                    item.cards.forEach { card ->
+                        ChartSkeletonCard(
+                            card.title, MonthlyScreenTexts.LOADING_TEXT,
+                            action = card.typeToggle?.let { type -> { TypeToggle(type, onSelectType) } },
+                        )
+                    }
+                }
+                is MonthPageItem.OfList -> when (val part = item.item) {
+                    is MonthListItem.Empty -> EmptyCard(part.text)
+                    is MonthListItem.Table -> TotalsCard(part.table)
+                    is MonthListItem.Label -> MonthLineText(part.text, type = null)
+                    is MonthListItem.Record -> MonthRecordCardView(part.card) { onTapRow(part.id) }
+                    is MonthListItem.Switcher, is MonthListItem.Loading -> Unit
+                }
+                is MonthPageItem.RingCard -> MonthRingCard(
+                    title = MonthlyChartTexts.RING_TITLE,
+                    typeToggle = { TypeToggle(item.type, onSelectType) },
+                    parts = monthRingParts(item.ring),
+                    emptyText = item.ring.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Ring }?.index,
+                    onSelect = { index -> selection.value = index?.let { ChartSelection(MonthChart.Ring, it) } },
+                    colorOf = { index, isOther -> monthRingColor(item.type, index, isOther, scheme, extra) },
+                    ringDescription = MonthlyChartTexts.RING_TITLE,
+                )
+                is MonthPageItem.BarsCard -> MonthBarsCard(
+                    title = MonthlyChartTexts.BARS_TITLE,
+                    legend = listOf(ChartType.INCOME.label to ChartBarKind.Income, ChartType.EXPENSE.label to ChartBarKind.Expense),
+                    bars = monthChartBars(item.bars),
+                    emptyText = item.bars.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Bars }?.let { it.index to it.side },
+                    onSelect = { index, side -> selection.value = ChartSelection(MonthChart.Bars, index, side) },
+                )
+                is MonthPageItem.LineCard -> MonthLineCard(
+                    title = MonthlyChartTexts.LINE_TITLE,
+                    points = monthLinePoints(item.line),
+                    emptyText = item.line.emptyText,
+                    selected = selection.value?.takeIf { it.chart == MonthChart.Line }?.index,
+                    onSelect = { index -> selection.value = ChartSelection(MonthChart.Line, index) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The month page, drawn like the `stage-4 月份清單` and `stage-4 月份圖表` frames: top bar, month switcher with the view switch, and the area of the
+ * shown view. Every decision (which parts show, which month the switcher shows, which load runs, how the page is entered) comes from
+ * [MonthlyViewSession], [monthPageItems], and the models of `:shared`. [returning] is true when this entry is the return from the edit of a record
+ * or of a payment ([MonthReturnSignal]). A tap on a payment row opens the payment edit with [onOpenPayment] (its month is the month that the
+ * page shows again).
+ */
+@Composable
+fun MonthlyScreen(
+    app: AppContainer,
+    reloadKey: Int,
+    onMessage: (String, Boolean) -> Unit,
+    returning: Boolean,
+    onOpenRecord: (String) -> Unit,
+    onOpenPayment: (String, YearMonth) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val latestMessage by rememberUpdatedState(onMessage)
     val session = remember {
-        MonthlyPageSession(
+        MonthlyViewSession(
             keeper = app.monthlyPageKeeper,
             today = ::systemToday,
-            createModel = { app.db { monthlyPageModel(it.monthly, ::systemToday) } },
-            read = { s -> app.db { s.read() } },
+            createModels = {
+                app.db { services ->
+                    MonthlyModels(
+                        monthlyPageModel(services.monthly, ::systemToday),
+                        MonthlyChartsPageModel(MonthlyChartsViewModel(services.monthlyCharts), systemToday().yearMonth),
+                    )
+                }
+            },
+            readList = { s -> app.db { s.read() } },
+            readCharts = { model, month, ticket -> app.db { model.load(month, ticket) } },
             onMessage = { text, error -> latestMessage(text, error) },
             reloadKey = reloadKey,
         )
     }
 
-    // The first run enters the page; a later change of the reload key (a catch-up that generated records, or a tap on the tab)
-    // reads the month in view again.
+    // The first run enters the page; a later change of the reload key (a catch-up that generated records, or a tap on the tab) reads the shown
+    // view again.
     LaunchedEffect(reloadKey) { session.onReloadKey(reloadKey, returning) }
 
     Column(Modifier.fillMaxSize()) {
         PageTopBar(MonthlyScreenTexts.TITLE)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(TEAL_FINANCE_MONTH_LIST_PADDING),
-            verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
-        ) {
-            items(monthListItems(session.page), key = { it.key }) { item ->
-                when (item) {
-                    is MonthListItem.Switcher -> MonthPillSwitcher(
-                        item.text,
-                        onPrevious = { scope.launch { session.previous(returning) } },
-                        onNext = { scope.launch { session.next(returning) } },
-                    )
-                    is MonthListItem.Loading -> LoadingCard(item.site, margin = item.margin)
-                    is MonthListItem.Empty -> EmptyCard(item.text)
-                    is MonthListItem.Table -> TotalsCard(item.table)
-                    is MonthListItem.Label -> MonthLineText(item.text, type = null)
-                    is MonthListItem.Record -> MonthRecordCardView(item.card) { onOpenRecord(item.id) }
+        MonthPageContent(
+            session.items,
+            onPrevious = { scope.launch { session.previous(returning) } },
+            onNext = { scope.launch { session.next(returning) } },
+            onSelectView = { view -> scope.launch { session.selectView(view, returning) } },
+            onSelectType = session::selectType,
+            onTapRow = { id ->
+                when (val tap = session.tap(id)) {
+                    is MonthTap.OpenRecord -> onOpenRecord(tap.id)
+                    is MonthTap.OpenPayment -> onOpenPayment(tap.id, tap.month)
+                    is MonthTap.Message -> latestMessage(tap.message.text, tap.message.isError)
+                    MonthTap.Ignored -> Unit
                 }
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** The month switcher at the start and the view switch at the end (frame node 251:336); they wrap onto two lines when the row has no room. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MonthFilterRow(filter: MonthPageItem.Filter, onPrevious: () -> Unit, onNext: () -> Unit, onSelectView: (MonthlyView) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_MONTH_LIST_GAP),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        MonthPillSwitcher(MonthText(filter.monthText, MonthTextRole.Switcher, AmountRole.Normal), onPrevious, onNext)
+        PillToggle(
+            MonthlyView.entries.map { it to it.label }, filter.view,
+            TEAL_FINANCE_VIEW_TOGGLE_OPTION_WIDTH, TEAL_FINANCE_VIEW_TOGGLE_OPTION_HEIGHT,
+            ::tealFinanceViewToggleTextStyle, onSelectView,
+        )
+    }
+}
+
+/** The type switch of the ring (frame node 251:345): 支出 and 收入. */
+@Composable
+private fun TypeToggle(type: ChartType, onSelect: (ChartType) -> Unit) {
+    PillToggle(
+        ChartType.entries.map { it to it.label }, type,
+        TEAL_FINANCE_TYPE_TOGGLE_OPTION_WIDTH, TEAL_FINANCE_TYPE_TOGGLE_OPTION_HEIGHT,
+        ::tealFinanceTypeToggleTextStyle, onSelect,
+    )
+}
+
+/**
+ * A pill with one option beside the other (frame nodes 251:337, 251:345): the surface fill, the 1 dp border, and the selected option filled with
+ * the primary colour and its text in the colour on it. An option is at least [optionWidth] x [optionHeight].
+ */
+@Composable
+private fun <T> PillToggle(
+    options: List<Pair<T, String>>,
+    selected: T,
+    optionWidth: Dp,
+    optionHeight: Dp,
+    textStyle: (Typography, Boolean) -> TextStyle,
+    onSelect: (T) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .clip(TealFinancePillShape)
+            .background(scheme.surface)
+            .border(TEAL_FINANCE_TOGGLE_BORDER, tealFinanceFieldOutlineColor(scheme), TealFinancePillShape)
+            .padding(TEAL_FINANCE_TOGGLE_BORDER),
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            Box(
+                Modifier
+                    .widthIn(min = optionWidth)
+                    .heightIn(min = optionHeight)
+                    .then(if (isSelected) Modifier.background(scheme.primary) else Modifier)
+                    .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(value) })
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = textStyle(MaterialTheme.typography, isSelected), color = if (isSelected) scheme.onPrimary else scheme.onSurface, maxLines = 1, softWrap = false)
             }
         }
     }

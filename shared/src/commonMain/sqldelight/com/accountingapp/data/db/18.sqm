@@ -1,0 +1,4 @@
+-- Stage 4: the optional fee of a transfer rule (週期紀錄, 手續費), in the currency of the source account; each generated transfer copies it.
+-- Every account, category, record, line item, store, budget, points record, card, card payment and recurring rule of an installed
+-- stage-3 or earlier stage-4 database keeps its rows. A rule that exists has no fee (0).
+ALTER TABLE recurring_rule ADD COLUMN fee INTEGER NOT NULL DEFAULT 0;

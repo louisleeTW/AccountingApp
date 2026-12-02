@@ -22,13 +22,15 @@ import androidx.compose.ui.unit.sp
  * - [K3]: box 24, ring 2.64, no track (frames 36:227, 36:233, 36:565, 59:75).
  * - [K4]: box 24, ring 2.4, no track (frames 40:14, 49:766, 49:884, 49:1841, 49:2122).
  * - [K5]: box 20, ring 2.0, no track (frames 49:1485, 49:1486).
+ * - [K6]: box 13.7143, ring 1.3714, track, centred in a 24 x 24 container ([container]; frame nodes 202:238, 202:262 of the card form).
  */
-enum class SpinnerKind(val box: Dp, val ringWidth: Dp, val hasTrack: Boolean) {
+enum class SpinnerKind(val box: Dp, val ringWidth: Dp, val hasTrack: Boolean, val container: Dp = box) {
     K1(32.dp, 3.2.dp, true),
     K2(32.dp, 2.56.dp, true),
     K3(24.dp, 2.64.dp, false),
     K4(24.dp, 2.4.dp, false),
     K5(20.dp, 2.0.dp, false),
+    K6(13.7143.dp, 1.3714.dp, true, container = 24.dp),
 }
 
 /** The arc of every spinner: the `accent` token (#00796b in every frame). */

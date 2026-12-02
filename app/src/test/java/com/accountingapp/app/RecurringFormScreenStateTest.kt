@@ -5,11 +5,13 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.recurring.InMemoryRecurringRuleRepository
 import com.accountingapp.domain.recurring.RecurringPeriod
@@ -46,7 +48,7 @@ class RecurringFormScreenStateTest {
     private val transactionRepo = InMemoryTransactionRepository()
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
     private val recurring = RecurringService(InMemoryRecurringRuleRepository(transactionRepo), transactions, accountRepo, categoryRepo)
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
 
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
@@ -156,7 +158,7 @@ class RecurringFormScreenStateTest {
                 "金額 *||null|null|null|",
                 "轉出金額 *||null|USD|1 USD = ? 新台幣|",
                 "轉出金額 *|3215|null|USD|1 USD = ? 新台幣|",
-                "轉出金額 *|3215|null|USD|1 USD = ? 新台幣|100.00",
+                "轉出金額 *|3215|null|USD|1 USD = 32.15 新台幣|100.00",
             ),
             drawn,
         )
@@ -304,8 +306,8 @@ class RecurringFormScreenStateTest {
         screen.edit(m) { selectToAccount(usd.id) }
         assertEquals(
             listOf(RecurringFormRow.Type, RecurringFormRow.Amount, RecurringFormRow.Account, RecurringFormRow.ToAccount,
-                RecurringFormRow.Rate, RecurringFormRow.FetchRate, RecurringFormRow.AmountIn, RecurringFormRow.Period,
-                RecurringFormRow.StartDate, RecurringFormRow.Note),
+                RecurringFormRow.Rate, RecurringFormRow.FetchRate, RecurringFormRow.AmountIn, RecurringFormRow.Fee,
+                RecurringFormRow.Period, RecurringFormRow.StartDate, RecurringFormRow.Note),
             rows(),
         )
     }

@@ -5,15 +5,20 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.CardService
+import com.accountingapp.domain.card.InMemoryCardPaymentRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionService
 import com.accountingapp.domain.transaction.TransactionType
+import kotlin.time.Clock
 
 /** A record store that can be told to fail every save, to test that a run saves all records or none. */
 class FlakyTransactionRepository(private val delegate: TransactionRepository) : TransactionRepository by delegate {
@@ -32,18 +37,28 @@ class FlakyTransactionRepository(private val delegate: TransactionRepository) : 
     }
 }
 
-/** The services of the recurring feature on in-memory storage, with a settable "today". */
-class RecurringFixture {
+/**
+ * The services of the recurring feature on in-memory storage, with a settable "today". The card, points and payment storage,
+ * and the clock of the record service, can be given, for a test world that uses cards (`CardRuleWorld`).
+ */
+open class RecurringFixture(clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }) {
     var today = CalendarDate(2027, 2, 20)
 
     val accountRepo = InMemoryAccountRepository()
     val categoryRepo = InMemoryCategoryRepository()
+    val cardRepo = InMemoryCardRepository()
+    val pointsRepo = InMemoryPointsRecordRepository()
+    val paymentRepo = InMemoryCardPaymentRepository()
     val transactionRepo = FlakyTransactionRepository(InMemoryTransactionRepository())
     val ruleRepo = InMemoryRecurringRuleRepository(transactionRepo)
-    val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    val balances = BalanceService(accountRepo, transactionRepo)
-    val recurring = RecurringService(ruleRepo, transactions, accountRepo, categoryRepo)
-    val accounts = AccountService(accountRepo, beforeUnarchive = { recurring.onAccountRestored(it, today) })
+    val transactions = TransactionService(
+        transactionRepo, accountRepo, categoryRepo, clock = clock, stores = InMemoryStoreRepository(), cards = cardRepo,
+        payments = paymentRepo, pointsRecords = pointsRepo,
+    )
+    val balances = BalanceService(accountRepo, transactionRepo, pointsRepo, paymentRepo)
+    val recurring = RecurringService(ruleRepo, transactions, accountRepo, categoryRepo, cards = cardRepo)
+    val accounts = AccountService(accountRepo, pointsRepo, cardRepo, beforeUnarchive = { recurring.onAccountRestored(it, today) })
+    val cards = CardService(cardRepo, accountRepo, beforeUnarchive = { recurring.onCardRestored(it, today) })
     val categories = CategoryService(categoryRepo, beforeEnable = { recurring.onCategoryEnabled(it, today) })
 
     val bank = accounts.create("活存", AccountType.CURRENT, 10_000)

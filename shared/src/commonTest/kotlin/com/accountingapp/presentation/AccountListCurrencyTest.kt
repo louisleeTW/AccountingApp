@@ -8,11 +8,13 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -30,10 +32,10 @@ class AccountListCurrencyTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, clock = { 1L }, stores = InMemoryStoreRepository())
-    private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
+    private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository()))
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
 
     private fun foreign(name: String, currency: Currency, balance: Long, rate: String, minimum: Long? = null): Account =

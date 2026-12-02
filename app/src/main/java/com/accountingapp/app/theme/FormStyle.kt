@@ -117,6 +117,9 @@ val TealFinanceBudgetDialogSavingLayer = SavingLayerStyle(alpha = 0.94f, spinner
 /** Saving layer of the add and rename category dialogs (frame nodes 31:577, 31:1504). */
 val TealFinanceCategoryDialogSavingLayer = SavingLayerStyle(alpha = 0.96f, spinner = SpinnerKind.K1)
 
+/** Saving layer of the cancel reconciliation dialog: the surface colour with no see-through, spinner and the text 處理中 (frame node 264:71). */
+val TealFinanceReconciliationDialogSavingLayer = SavingLayerStyle(alpha = 1f, spinner = SpinnerKind.K1)
+
 /** Saving layer of the archive dialog of the account list (frame node 24:822). */
 val TealFinanceArchiveDialogSavingLayer = SavingLayerStyle(alpha = 0.92f, spinner = SpinnerKind.K1)
 
@@ -140,7 +143,7 @@ val TealFinanceAccountListLoadingLayer = SavingLayerStyle(
 /** Saving layer of the recurring rule form (frame node 49:1841). */
 val TealFinanceRecurringFormSavingLayer = SavingLayerStyle(alpha = 0.70f, spinner = SpinnerKind.K4)
 
-/** Saving layer of the delete record dialog (frame nodes 59:73 to 59:75): black at 0.40 with a spinner in a white circle. */
+/** Saving layer of the delete record dialog (frame nodes 59:73 to 59:75): black at 0.40 with a spinner in a white circle. `DeleteConfirmDialog` uses it for the record form and the payment form. */
 val TealFinanceDeleteRecordDialogSavingLayer = SavingLayerStyle(
     alpha = TEAL_FINANCE_OVERLAY_SCRIM_ALPHA, spinner = TEAL_FINANCE_RECORD_DELETE_DIALOG_SPINNER, black = true, circle = true,
 )
@@ -157,6 +160,7 @@ enum class LayerKind {
     DeleteRecordDialog,
     BudgetDialog,
     CategoryDialog,
+    ReconciliationDialog,
 }
 
 /** The layer of [kind]: the alpha, the spinner kind and the circle of its frame. */
@@ -171,6 +175,7 @@ fun savingLayerOf(kind: LayerKind): SavingLayerStyle = when (kind) {
     LayerKind.DeleteRecordDialog -> TealFinanceDeleteRecordDialogSavingLayer
     LayerKind.BudgetDialog -> TealFinanceBudgetDialogSavingLayer
     LayerKind.CategoryDialog -> TealFinanceCategoryDialogSavingLayer
+    LayerKind.ReconciliationDialog -> TealFinanceReconciliationDialogSavingLayer
 }
 
 /** The colour of a layer: the theme scrim (black) at its alpha with [SavingLayerStyle.black], else the surface colour at its alpha. */
@@ -256,7 +261,7 @@ enum class BusyDialogButtonStyle {
     NORMAL,
 }
 
-/** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. */
+/** The dialogs with the buttons 取消 and 確認 of [DialogCancelButton] and [DialogConfirmButton]. [DeleteRecord] is the look of `DeleteConfirmDialog`, which the record form and the payment form share. */
 enum class DialogKind { ArchiveAccount, DeleteRecord, DeleteRecurringRule, DisableCategory, DiscardChanges, InputDialog }
 
 /** The look of the buttons of [kind] while its write runs; the discard dialog runs no write, so it keeps the normal colours. */

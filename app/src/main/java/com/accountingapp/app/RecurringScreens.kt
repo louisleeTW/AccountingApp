@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,9 +66,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TITLE_ROW
 import com.accountingapp.app.theme.TEAL_FINANCE_RULE_TYPE_LINE
 import com.accountingapp.app.theme.TEAL_FINANCE_RULE_VALUE_ROW
 import com.accountingapp.app.theme.lineBox
+import com.accountingapp.app.theme.tealFinanceBudgetSummaryAutoSize
+import com.accountingapp.app.theme.tealFinanceStatValueTextStyle
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
-import com.accountingapp.app.theme.tealFinanceRuleNoteLine
-import com.accountingapp.app.theme.tealFinanceRuleNoteTextStyle
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.TextStyle
 import com.accountingapp.presentation.dialogButtonLook
@@ -77,7 +79,11 @@ import com.accountingapp.app.theme.tealFinanceAmountColor
 import com.accountingapp.app.theme.tealFinanceFieldOutlineColor
 import com.accountingapp.app.theme.tealFinanceOutlinedButtonLabelColor
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
+import com.accountingapp.domain.money.Currency
+import com.accountingapp.domain.recurring.RecurringBar
 import com.accountingapp.domain.recurring.RecurringPeriod
+import com.accountingapp.domain.recurring.RecurringRingPart
+import com.accountingapp.domain.recurring.RecurringStats
 import com.accountingapp.domain.systemToday
 import com.accountingapp.presentation.ActionOutcome
 import com.accountingapp.presentation.RecurringAction
@@ -95,8 +101,10 @@ import com.accountingapp.presentation.RecurringOption
 import com.accountingapp.presentation.RecurringOptionsRead
 import com.accountingapp.presentation.RecurringRowItem
 import com.accountingapp.presentation.RecurringSaveOutcome
+import com.accountingapp.presentation.RecurringSaveRequest
 import com.accountingapp.presentation.SaveButtonLook
 import com.accountingapp.presentation.rethrowCancellation
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.accountingapp.app.theme.savingLayerOf
 import com.accountingapp.app.theme.PickForm
@@ -106,12 +114,10 @@ import com.accountingapp.app.theme.LayerKind
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_ACTION_SIZE
-import com.accountingapp.app.theme.tealFinanceRuleCardHeight
-import com.accountingapp.app.theme.tealFinanceRuleNoteRowHeight
 
 /**
- * The 週期紀錄 page: the rules as cards, with pause, resume, edit, and delete. Every decision (rows, messages, the
- * mask, the dialog) comes from [RecurringListModel]; this code draws its state and sends the taps to it.
+ * The 週期紀錄 page: the totals, the four charts, and the rules as cards, with pause, resume, edit, and delete. Every decision (figures, rows,
+ * messages, the mask, the dialog) comes from [RecurringListModel]; this code draws its state ([RecurringListPage]) and sends the taps to it.
  */
 @Composable
 fun RecurringListScreen(
@@ -159,7 +165,7 @@ fun RecurringListScreen(
     LaunchedEffect(Unit) {
         try {
             val m = app.db {
-                RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday, app.recurringListMemory)
+                RecurringListModel(it.recurring, it.accounts, it.categories, ::systemToday, app.recurringListMemory, cards = it.cards)
             }
             model = m
             state = m.open()
@@ -239,37 +245,26 @@ fun RecurringListScreen(
 
     Column(Modifier.fillMaxSize()) {
         PageTopBar("週期紀錄", onBack)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.fillMaxSize().padding(16.dp), Arrangement.spacedBy(16.dp)) {
-                Button(
-                    onClick = onAdd,
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(24.dp))
-                    Text("新增週期紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
-                }
-                RuleList(
-                    state = state,
-                    onEdit = { id ->
-                        tap { m ->
-                            when (val result = app.db { m.tapEdit(id) }) {
-                                is RecurringEditResult.Open -> onEdit(result.ruleId)
-                                is RecurringEditResult.Rejected -> {
-                                    state = app.db { m.state }
-                                    load(m)
-                                }
-                                RecurringEditResult.Ignored -> Unit
-                            }
+        RecurringListPage(
+            state = state,
+            onAdd = onAdd,
+            onEdit = { id ->
+                tap { m ->
+                    when (val result = app.db { m.tapEdit(id) }) {
+                        is RecurringEditResult.Open -> onEdit(result.ruleId)
+                        is RecurringEditResult.Rejected -> {
+                            state = app.db { m.state }
+                            load(m)
                         }
-                    },
-                    onPause = { id -> change(RecurringAction.PAUSE.label) { it.pause(id) } },
-                    onResume = { id -> change(RecurringAction.RESUME.label) { it.resume(id) } },
-                    onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
-                )
-            }
-            if (state.busy) SavingLayer(savingLayerOf(LayerKind.RecurringList))
-        }
+                        RecurringEditResult.Ignored -> Unit
+                    }
+                }
+            },
+            onPause = { id -> change(RecurringAction.PAUSE.label) { it.pause(id) } },
+            onResume = { id -> change(RecurringAction.RESUME.label) { it.resume(id) } },
+            onDelete = { id -> tap { m -> settle(m, app.db { m.tapDelete(id) }) } },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
     }
 
     ReportDialogOpen(state.deleteDialog != null, onDialogChange)
@@ -282,55 +277,236 @@ fun RecurringListScreen(
     }
 }
 
+/** The texts that the page draws and that `:shared` does not hold: the titles of the four charts (frame nodes 240:157, 240:168, 240:179, 240:206). */
+internal object RecurringListTexts {
+    const val MONTHLY_BARS = "每月收入與支出"
+    const val YEARLY_BARS = "每年收入與支出"
+    const val EXPENSE_RING = "支出規則佔比"
+    const val INCOME_RING = "收入規則佔比"
+
+    /** The description of a ring for a screen reader and for a test; the ring is not a control that has a text. */
+    const val RING_DESCRIPTION = "環形圖"
+}
+
+/** The parts of the page below the button 新增週期紀錄, in the order that the frames draw them (週期紀錄-清單.md 情境 載入). */
+internal enum class RecurringListSection {
+    LoadingTotals, LoadingCharts, LoadingRules, Totals, MonthlyBars, YearlyBars, ExpenseRing, IncomeRing, Rules, NoRules,
+}
+
+/**
+ * The parts that the page draws for [state]. While it loads: one loading card for the totals, one for the charts, one for the rules (frame
+ * `stage-4 週期紀錄 清單 載入中 統計圖表與清單`). After a read that has figures: the totals and the four charts, then the rules, or the message of no
+ * rule. After a failed first read, nothing (the totals, the charts, and the rows are blank).
+ */
+internal fun recurringListSections(state: RecurringListState): List<RecurringListSection> {
+    if (state.loading) return listOf(RecurringListSection.LoadingTotals, RecurringListSection.LoadingCharts, RecurringListSection.LoadingRules)
+    return buildList {
+        if (state.stats != null) {
+            addAll(
+                listOf(
+                    RecurringListSection.Totals, RecurringListSection.MonthlyBars, RecurringListSection.YearlyBars,
+                    RecurringListSection.ExpenseRing, RecurringListSection.IncomeRing,
+                ),
+            )
+        }
+        if (state.emptyText != null) add(RecurringListSection.NoRules) else if (state.rows.isNotEmpty()) add(RecurringListSection.Rules)
+    }
+}
+
+/** The bars of a pair of totals as `:shared` gives them (income, then expense): the first is green, the second red. */
+internal fun recurringBars(bars: List<RecurringBar>): List<ChartBar> = bars.mapIndexed { index, bar ->
+    ChartBar(bar.name, bar.amountText, bar.amount, if (index == 0) ChartBarKind.Income else ChartBarKind.Expense, bar.tapText)
+}
+
+/** The parts of a ring as `:shared` gives them; the arc of a part follows its amount. */
+internal fun recurringParts(parts: List<RecurringRingPart>): List<ChartPart> =
+    parts.map { ChartPart(it.name, it.amountText, it.shareText, it.amount, it.isOther, it.tapText) }
+
+/** The chart whose detail shows, and the bar or the part that it shows. */
+internal data class RecurringChartSelection(val chart: RecurringListSection, val index: Int)
+
+/**
+ * The page 週期紀錄 below the top bar: the button 新增週期紀錄, the totals, the four charts, and the rules, and the mask of an action over all of it. It
+ * draws [state] and sends the taps out. A tap on a bar or on a part of a ring shows its detail; a tap anywhere else closes it, and so does a change of
+ * the figures.
+ */
+@Composable
+internal fun RecurringListPage(
+    state: RecurringListState,
+    onAdd: () -> Unit,
+    onEdit: (String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selection = remember(state.stats) { mutableStateOf<RecurringChartSelection?>(null) }
+    val close = remember(selection) { { selection.value = null } }
+    Box(modifier) {
+        Column(Modifier.fillMaxSize().padding(16.dp).onAnyTap(close), Arrangement.spacedBy(16.dp)) {
+            Button(
+                onClick = onAdd,
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                Icon(TealFinanceIcons.Add, contentDescription = null, Modifier.size(24.dp))
+                Text("新增週期紀錄", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge)
+            }
+            RuleList(state, selection.value, { selection.value = it }, onEdit, onPause, onResume, onDelete)
+        }
+        if (state.busy) SavingLayer(savingLayerOf(LayerKind.RecurringList))
+    }
+}
+
 @Composable
 private fun RuleList(
     state: RecurringListState,
+    selection: RecurringChartSelection?,
+    onSelect: (RecurringChartSelection?) -> Unit,
     onEdit: (String) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    val emptyText = state.emptyText
+    val stats = state.stats
+    fun selectedOf(chart: RecurringListSection): Int? = selection?.takeIf { it.chart == chart }?.index
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        when {
-            state.loading -> item { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
-            emptyText != null -> item {
-                // 71 high, the text line 21 at 25 below the card top (frame 40:27).
-                TableMessageCard(TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL) {
-                    Text(
-                        emptyText,
-                        Modifier.lineBox(TEAL_FINANCE_RULE_VALUE_ROW),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        recurringListSections(state).forEach { section ->
+            when (section) {
+                RecurringListSection.LoadingTotals, RecurringListSection.LoadingCharts, RecurringListSection.LoadingRules ->
+                    item(key = section) { LoadingCard(LoadingSite.RecurringList, margin = 0.dp) }
+                RecurringListSection.Totals -> if (stats != null) item(key = section) { TotalsCard(stats) }
+                RecurringListSection.MonthlyBars -> if (stats != null) item(key = section) {
+                    BarChartCard(
+                        RecurringListTexts.MONTHLY_BARS, recurringBars(stats.monthlyBars), stats.barsEmptyText, selectedOf(section),
+                        onTap = { onSelect(RecurringChartSelection(section, it)) },
                     )
                 }
-            }
-            else -> items(state.rows, key = { it.id }) { row ->
-                RuleCard(
-                    row = row,
-                    onAction = { action ->
-                        when (action) {
-                            RecurringAction.EDIT -> onEdit(row.id)
-                            RecurringAction.PAUSE -> onPause(row.id)
-                            RecurringAction.RESUME -> onResume(row.id)
-                            RecurringAction.DELETE -> onDelete(row.id)
-                        }
-                    },
-                )
+                RecurringListSection.YearlyBars -> if (stats != null) item(key = section) {
+                    BarChartCard(
+                        RecurringListTexts.YEARLY_BARS, recurringBars(stats.yearlyBars), stats.barsEmptyText, selectedOf(section),
+                        onTap = { onSelect(RecurringChartSelection(section, it)) },
+                    )
+                }
+                RecurringListSection.ExpenseRing -> if (stats != null) item(key = section) {
+                    RingChartCard(
+                        RecurringListTexts.EXPENSE_RING, recurringParts(stats.expenseParts), stats.monthlyBars[1].name, stats.monthlyExpenseText,
+                        stats.expenseEmptyText, selectedOf(section), { index -> onSelect(index?.let { RecurringChartSelection(section, it) }) },
+                        RecurringListTexts.RING_DESCRIPTION,
+                    )
+                }
+                RecurringListSection.IncomeRing -> if (stats != null) item(key = section) {
+                    RingChartCard(
+                        RecurringListTexts.INCOME_RING, recurringParts(stats.incomeParts), stats.monthlyBars[0].name, stats.monthlyIncomeText,
+                        stats.incomeEmptyText, selectedOf(section), { index -> onSelect(index?.let { RecurringChartSelection(section, it) }) },
+                        RecurringListTexts.RING_DESCRIPTION,
+                    )
+                }
+                RecurringListSection.NoRules -> item(key = section) {
+                    // 71 high, the text line 21 at 25 below the card top (frame 40:27).
+                    TableMessageCard(TEAL_FINANCE_RECURRING_EMPTY_CARD_PADDING_VERTICAL) {
+                        Text(
+                            state.emptyText.orEmpty(),
+                            Modifier.lineBox(TEAL_FINANCE_RULE_VALUE_ROW),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+                        )
+                    }
+                }
+                RecurringListSection.Rules -> items(state.rows, key = { it.id }) { row ->
+                    RuleCard(
+                        row = row,
+                        onAction = { action ->
+                            when (action) {
+                                RecurringAction.EDIT -> onEdit(row.id)
+                                RecurringAction.PAUSE -> onPause(row.id)
+                                RecurringAction.RESUME -> onResume(row.id)
+                                RecurringAction.DELETE -> onDelete(row.id)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
 }
 
 /**
- * One rule: type, amount and state as the title, the details as rows, the action icons on the right. The card is 178 high
- * (193 with two reason lines): padding 13, title row 27, rows of 21 and 4 apart (frame nodes 39:14, 40:53, 40:55 to 40:74).
+ * The four totals: 每月收入 and 每月支出 in the first row, 每年收入 and 每年支出 in the second, each a label of 12 and a figure of 20 Bold, green for
+ * income and red for expense (frame node 240:141: padding 16, rows 16 apart, columns 16 apart). The texts come from [RecurringStats].
+ */
+@Composable
+private fun TotalsCard(stats: RecurringStats) {
+    val monthly = stats.monthlyBars
+    val yearly = stats.yearlyBars
+    val income = MaterialTheme.extraColors.success
+    val expense = MaterialTheme.colorScheme.error
+    val cells = listOf(
+        Triple(monthly[0].name, stats.monthlyIncomeText, income),
+        Triple(monthly[1].name, stats.monthlyExpenseText, expense),
+        Triple(yearly[0].name, stats.yearlyIncomeText, income),
+        Triple(yearly[1].name, stats.yearlyExpenseText, expense),
+    )
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(17.dp)) {
+            // Two figures in a row as the frame draws them; when a figure is too long for its half of the row (a large system font, a huge amount)
+            // each figure has a row of its own, so that no figure is cut.
+            val sideBySide = textsFitSideBySide(cells.map { it.second }, tealFinanceStatValueTextStyle(MaterialTheme.typography), (maxWidth - 16.dp) / 2)
+            if (sideBySide) {
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                    cells.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                            pair.forEach { (label, value, color) -> TotalCell(label, value, color, Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp)) {
+                    cells.forEach { (label, value, color) -> TotalCell(label, value, color, Modifier.fillMaxWidth()) }
+                }
+            }
+        }
+    }
+}
+
+/** One total: a label of 12 with a line of 14 and a figure of 20 Bold with a line of 24, 2 apart. A figure that is wider than its column is drawn smaller, whole, on one line. */
+@Composable
+private fun TotalCell(label: String, value: String, color: Color, modifier: Modifier) {
+    val valueStyle = tealFinanceStatValueTextStyle(MaterialTheme.typography)
+    Column(modifier, Arrangement.spacedBy(2.dp)) {
+        Text(
+            label,
+            Modifier.lineBox(14.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            value,
+            Modifier.lineBox(24.dp),
+            style = valueStyle,
+            color = color,
+            maxLines = 1,
+            autoSize = tealFinanceBudgetSummaryAutoSize(valueStyle),
+        )
+    }
+}
+
+/**
+ * One rule: type, amount and state as the title, the details as rows, the action icons on the right. The card is 203 high with one reason line (224 with
+ * two): padding 13, title row 27, six rows of 21 and 4 apart, the reason lines of 21 (frame nodes 240:222 to 240:243: 帳戶, 分類, 週期, 起始日, 備註, 說明).
  */
 @Composable
 private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit) {
     val muted = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     Surface(
-        Modifier.fillMaxWidth().heightIn(min = tealFinanceRuleCardHeight(row.reasonLines.size, row.hasReasons)),
+        Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -363,17 +539,16 @@ private fun RuleCard(row: RecurringRowItem, onAction: (RecurringAction) -> Unit)
                 DetailRow("分類") { DetailText(row.categoryText, singleLine = true) }
                 DetailRow("週期") { DetailText(row.periodText) }
                 DetailRow("起始日") { DetailText(row.startDateText) }
-                DetailRow("說明", minHeight = tealFinanceRuleNoteRowHeight(row.reasonLines.size, row.hasReasons)) {
+                // 備註 is one line, cut with … when it is too long; a press-and-hold shows the whole note (週期紀錄-清單.md 資料表格 備註: 提示 完整備註).
+                DetailRow("備註") {
+                    TooltipOnLongPress(row.noteTooltip, Modifier.fillMaxWidth()) { trigger ->
+                        DetailText(row.noteText, singleLine = true, modifier = trigger)
+                    }
+                }
+                // The reasons are plain text of 14, one per line, as every other row of the card (frame nodes 240:243, 240:743); the placeholder - is the same.
+                DetailRow("說明") {
                     Column(Modifier.fillMaxWidth()) {
-                        // Reason lines are 12 with lines of 18 (frame 40:74); the placeholder - is 14 with a line of 21.
-                        row.reasonLines.forEach {
-                            DetailText(
-                                it,
-                                color = if (row.hasReasons) MaterialTheme.extraColors.warning else MaterialTheme.colorScheme.onSurface,
-                                style = tealFinanceRuleNoteTextStyle(MaterialTheme.typography, row.hasReasons),
-                                line = tealFinanceRuleNoteLine(row.hasReasons),
-                            )
-                        }
+                        row.reasonLines.forEach { DetailText(it) }
                     }
                 }
             }
@@ -488,7 +663,7 @@ private fun StateTag(text: String, color: Color) {
 private const val RULE_LABEL_CHARACTERS = 4
 
 @Composable
-private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW, value: @Composable () -> Unit) {
+private fun DetailRow(label: String, value: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         Text(
             label,
@@ -497,14 +672,15 @@ private fun DetailRow(label: String, minHeight: Dp = TEAL_FINANCE_RULE_VALUE_ROW
             style = MaterialTheme.typography.bodySmall,
             color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
         )
-        // Every value row is 21 high for any text (frames 40:60 to 40:72); the 說明 row is as high as its lines (36 for two reason lines).
-        Box(Modifier.weight(1f).heightIn(min = minHeight)) { value() }
+        // Every value row is 21 high for any text (frames 240:229 to 240:241); the 說明 row is as high as its lines (42 for two reason lines).
+        Box(Modifier.weight(1f).heightIn(min = TEAL_FINANCE_RULE_VALUE_ROW)) { value() }
     }
 }
 
 @Composable
 private fun DetailText(
     text: String,
+    modifier: Modifier = Modifier,
     singleLine: Boolean = false,
     color: Color = MaterialTheme.colorScheme.onSurface,
     style: TextStyle = MaterialTheme.typography.bodyMedium,
@@ -512,7 +688,7 @@ private fun DetailText(
 ) {
     Text(
         text,
-        Modifier.lineBox(line),
+        modifier.lineBox(line),
         style = style,
         color = color,
         maxLines = if (singleLine) 1 else Int.MAX_VALUE,
@@ -554,14 +730,54 @@ internal class RecurringFormScreenState {
     var view by mutableStateOf<RecurringFormView?>(null)
         private set
 
+    /**
+     * The message of a failed save that the form draws in a box above its fields (frame `stage-4 週期紀錄 新增 儲存失敗 信用卡已封存`); null
+     * when there is none. A new edit or a new save takes it away. The other failures of a save go to the snackbar ([recurringStayShowsInBox]).
+     */
+    var saveFailure by mutableStateOf<String?>(null)
+        private set
+
     fun publish(model: RecurringFormModel?) {
         view = model?.view()
+    }
+
+    /** One edit of the form by the user: the box of a failed save goes away, then the new view goes to the screen. */
+    fun edited(model: RecurringFormModel?) {
+        saveFailure = null
+        publish(model)
     }
 
     /** One edit of the form: the model changes, then its new view goes to the screen. */
     fun edit(model: RecurringFormModel, edit: RecurringFormModel.() -> Unit) {
         model.edit()
+        edited(model)
+    }
+
+    /** The tap on 儲存: the mask covers the form (the view says so) and an earlier box goes away. Null when nothing starts. */
+    fun beginSave(model: RecurringFormModel): RecurringSaveRequest? {
+        val request = model.beginSave() ?: return null
+        saveFailure = null
         publish(model)
+        return request
+    }
+
+    /**
+     * The end of a save: the model applies [outcome], the mask ends, and the result tells the screen what to do. A save that ended leaves the
+     * form for the list with a message; a failure that stays shows its message in the box, or gives it to the snackbar.
+     */
+    fun finishSave(model: RecurringFormModel, outcome: RecurringSaveOutcome): RecurringSaveEnd {
+        val result = model.finishSave(outcome)
+        publish(model)
+        return when (result) {
+            is RecurringSaveOutcome.Saved -> RecurringSaveEnd.Done(result.message, error = false)
+            is RecurringSaveOutcome.GoBack -> RecurringSaveEnd.Done(result.message, error = true)
+            is RecurringSaveOutcome.Stay -> if (recurringStayShowsInBox(result)) {
+                saveFailure = result.message
+                RecurringSaveEnd.Stay(snackbar = null)
+            } else {
+                RecurringSaveEnd.Stay(snackbar = result.message)
+            }
+        }
     }
 
     /**
@@ -582,13 +798,66 @@ internal class RecurringFormScreenState {
     }
 }
 
-/** The rows of the rule form, from the top (the order of the frames 108:2, 110:2, 110:311). */
-internal enum class RecurringFormRow { OptionsError, FetchError, Type, Amount, Account, ToAccount, Category, Rate, FetchRate, AmountIn, Period, StartDate, Note }
+/**
+ * The tap on 儲存: the mask, the write in [runner] (off the main thread), and what follows. A save that ended leaves the form through [onDone];
+ * a failure that stays gives its message to [onMessage] (the snackbar) or to the box of [screen]. A test runs the same steps with an inline runner.
+ */
+internal class RecurringFormSave(
+    private val screen: RecurringFormScreenState,
+    private val scope: CoroutineScope,
+    private val runner: BlockingRunner,
+    private val onDone: (String?, Boolean) -> Unit,
+    private val onMessage: (String, Boolean) -> Unit,
+) {
+    fun save(model: RecurringFormModel) {
+        val request = screen.beginSave(model) ?: return
+        scope.launch {
+            val outcome = try {
+                runner.run { model.performSave(request) }
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                model.saveFailedOutcome()
+            }
+            when (val end = screen.finishSave(model, outcome)) {
+                is RecurringSaveEnd.Done -> onDone(end.message, end.error)
+                is RecurringSaveEnd.Stay -> end.snackbar?.let { onMessage(it, true) }
+            }
+        }
+    }
+}
+
+/** What the screen does when a save ends. */
+internal sealed class RecurringSaveEnd {
+    /** The form leaves for the list and the list shows [message] (as an error when [error]). */
+    data class Done(val message: String, val error: Boolean) : RecurringSaveEnd()
+
+    /** The form stays open; [snackbar] is the message for the snackbar, or null when the form draws it in its box. */
+    data class Stay(val snackbar: String?) : RecurringSaveEnd()
+}
 
 /**
- * The rows that the form draws, in order: the error boxes (a failed read of the options, then a failed 取得匯率), 類型, 金額, the
- * account (a transfer: both accounts, else the account and the category), the rate with 取得匯率 when it shows, 轉入金額 when it
- * shows, 週期, 起始日, 備註.
+ * The code that stands before the fee inside the field: the code of a foreign source account, once a fee is typed. An empty fee draws its
+ * placeholder alone (frame `stage-4 週期紀錄 新增 轉帳 同一種外幣 手續費空白 不顯示匯率`, node 237:599).
+ */
+internal fun recurringFeePrefix(view: RecurringFormView): String? = view.feePrefix.takeIf { view.form.feeText.isNotEmpty() }
+
+/**
+ * True for the failure that frame `stage-4 週期紀錄 新增 儲存失敗 信用卡已封存` draws as a box above the form: the card that was archived since the
+ * choice (the save clears 付款方式). The other failures of a save keep the snackbar of the stage-3 frames.
+ */
+internal fun recurringStayShowsInBox(stay: RecurringSaveOutcome.Stay): Boolean = RecurringField.PaymentMethod in stay.clear
+
+/** The rows of the rule form. The order that the form draws them is set by [recurringFormRows] (frames 108:2, 110:2, 110:311, 235:2, 236:151, 237:296), not by this order. */
+internal enum class RecurringFormRow {
+    OptionsError, FetchError, Type, Amount, Account, ToAccount, Category, Rate, FetchRate, AmountIn, Period, StartDate, Note,
+    SaveFailure, PaymentMethod, ConsumptionCurrency, Credited, Fee, Interval,
+}
+
+/**
+ * The rows that the form draws, in order: the boxes (the message of a failed save, a failed read of the options, then a failed 取得匯率), 類型,
+ * 金額, the account (a transfer: both accounts, else the account, the payment method and the consumption currency of a card, and the
+ * category), the rate with 取得匯率 when it shows, 入帳金額 of a foreign card, 轉入金額 when it shows, 手續費 of a transfer, 週期, 間隔天數 of 每 N 天,
+ * 起始日, 備註.
  */
 internal fun recurringFormRows(
     showsToAccount: Boolean,
@@ -596,19 +865,31 @@ internal fun recurringFormRows(
     showsAmountIn: Boolean,
     optionsError: String?,
     fetchError: String?,
+    showsPaymentMethod: Boolean = false,
+    showsConsumptionCurrency: Boolean = false,
+    showsCredited: Boolean = false,
+    showsFee: Boolean = false,
+    showsInterval: Boolean = false,
+    saveFailure: String? = null,
 ): List<RecurringFormRow> = buildList {
+    if (saveFailure != null) add(RecurringFormRow.SaveFailure)
     if (optionsError != null) add(RecurringFormRow.OptionsError)
     if (fetchError != null) add(RecurringFormRow.FetchError)
     add(RecurringFormRow.Type)
     add(RecurringFormRow.Amount)
     add(RecurringFormRow.Account)
+    if (showsPaymentMethod) add(RecurringFormRow.PaymentMethod)
+    if (showsConsumptionCurrency) add(RecurringFormRow.ConsumptionCurrency)
     add(if (showsToAccount) RecurringFormRow.ToAccount else RecurringFormRow.Category)
     if (showsRate) {
         add(RecurringFormRow.Rate)
         add(RecurringFormRow.FetchRate)
     }
+    if (showsCredited) add(RecurringFormRow.Credited)
     if (showsAmountIn) add(RecurringFormRow.AmountIn)
+    if (showsFee) add(RecurringFormRow.Fee)
     add(RecurringFormRow.Period)
+    if (showsInterval) add(RecurringFormRow.Interval)
     add(RecurringFormRow.StartDate)
     add(RecurringFormRow.Note)
 }
@@ -624,8 +905,16 @@ internal inline fun RecurringFormRowsKeyed(rows: List<RecurringFormRow>, content
     rows.forEach { row -> key(row) { content(row) } }
 }
 
-internal fun recurringFormRows(view: RecurringFormView): List<RecurringFormRow> =
-    recurringFormRows(view.showsToAccount, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError)
+internal fun recurringFormRows(view: RecurringFormView, saveFailure: String? = null): List<RecurringFormRow> =
+    recurringFormRows(
+        view.showsToAccount, view.showsRate, view.showsAmountIn, view.optionsError, view.fetchError,
+        showsPaymentMethod = view.showsPaymentMethod,
+        showsConsumptionCurrency = view.showsConsumptionCurrency,
+        showsCredited = view.showsCredited,
+        showsFee = view.showsFee,
+        showsInterval = view.showsInterval,
+        saveFailure = saveFailure,
+    )
 
 /**
  * The add and edit form of a recurring rule. Every decision (field options, hints, messages, save scenarios, the
@@ -646,8 +935,13 @@ fun RecurringFormScreen(
     // composables get that value, so Compose compares it and redraws what changed.
     val screen = remember { RecurringFormScreenState() }
     val scope = rememberCoroutineScope()
+    val latestOnDone by rememberUpdatedState(onDone)
+    val latestOnMessage by rememberUpdatedState(onMessage)
 
+    // An edit of a field takes the box of a failed save away; the rest (a read, a save) only shows the new view.
     fun changed() = screen.publish(model)
+
+    fun edited() = screen.edited(model)
 
     suspend fun loadOptions(m: RecurringFormModel) {
         val read = try {
@@ -663,7 +957,7 @@ fun RecurringFormScreen(
     LaunchedEffect(Unit) {
         try {
             val m = app.db {
-                RecurringFormModel(it.recurring, it.accounts, it.categories, ::systemToday, editId, fetchRate = app.rateFetcher::fetch)
+                RecurringFormModel(it.recurring, it.accounts, it.categories, ::systemToday, editId, fetchRate = app.rateFetcher::fetch, cards = it.cards)
             }
             m.open()
             model = m
@@ -696,26 +990,19 @@ fun RecurringFormScreen(
     }
     BackHandler { cancel() }
 
+    val saveFlow = remember {
+        RecurringFormSave(
+            screen, scope,
+            object : BlockingRunner {
+                override suspend fun <T> run(block: () -> T): T = app.db { block() }
+            },
+            onDone = { text, error -> latestOnDone(text, error) },
+            onMessage = { text, error -> latestOnMessage(text, error) },
+        )
+    }
+
     fun save() {
-        val current = model ?: return
-        val request = current.beginSave() ?: return
-        changed()
-        scope.launch {
-            val outcome = try {
-                app.db { current.performSave(request) }
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                current.saveFailedOutcome()
-            }
-            when (val result = current.finishSave(outcome)) {
-                is RecurringSaveOutcome.Saved -> onDone(result.message, false)
-                is RecurringSaveOutcome.GoBack -> onDone(result.message, true)
-                is RecurringSaveOutcome.Stay -> {
-                    changed()
-                    onMessage(result.message, true)
-                }
-            }
-        }
+        saveFlow.save(model ?: return)
     }
 
     /** The tap on 取得匯率 (see [RecurringFormScreenState.fetchRate]). */
@@ -727,55 +1014,96 @@ fun RecurringFormScreen(
     Column(Modifier.fillMaxSize()) {
         PageTopBar(RecurringFormModel.titleFor(editId), onBack = ::cancel)
         if (m == null || v == null || v.state.ruleLoading) {
-            // Frame 編輯 Loading: the loading card in the form area, and the button row with 儲存 off.
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { LoadingCard(LoadingSite.RecurringForm) }
-                FormButtonRow(onCancel = ::cancel, saveLook = SaveButtonLook.DISABLED, onSave = {}, disabledSave = DisabledSaveStyle.MUTED)
-            }
+            RecurringFormLoading(onCancel = ::cancel)
         } else {
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize()) {
-                    RecurringFormFields(
-                        m,
-                        v,
-                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                        onChange = ::changed,
-                        onFetchRate = ::fetchRate,
-                        onRetry = {
-                            if (m.tapRetry()) {
-                                changed()
-                                scope.launch { loadOptions(m) }
-                            }
-                        },
-                        onLink = { link -> link?.let(onLink) },
-                    )
-                    FormButtonRow(onCancel = ::cancel, saveLook = v.saveButton, onSave = ::save, disabledSave = DisabledSaveStyle.MUTED)
-                }
-                if (v.saving) SavingLayer(savingLayerOf(LayerKind.RecurringFormSaving)) // frame 儲存中 (49:1841)
-            }
-            if (v.discardDialogOpen) {
-                FormDiscardDialog(
-                    title = RecurringFormModel.DISCARD_TITLE,
-                    body = RecurringFormModel.DISCARD_BODY,
-                    cancelLabel = RecurringFormModel.DISCARD_CANCEL_LABEL,
-                    confirmLabel = RecurringFormModel.DISCARD_CONFIRM_LABEL,
-                    onCancel = { m.cancelDiscard(); changed() },
-                    onConfirm = { if (m.confirmDiscard()) onDone(null, false) },
-                    buttons = TEAL_FINANCE_RECURRING_DIALOG_BUTTONS,
-                )
-            }
+            RecurringFormContent(
+                m, v, screen.saveFailure,
+                onChange = ::edited,
+                onFetchRate = ::fetchRate,
+                onRetry = {
+                    if (m.tapRetry()) {
+                        changed()
+                        scope.launch { loadOptions(m) }
+                    }
+                },
+                onLink = { link -> link?.let(onLink) },
+                onCancel = ::cancel,
+                onSave = ::save,
+                onDiscardCancel = { m.cancelDiscard(); changed() },
+                onDiscardConfirm = { if (m.confirmDiscard()) onDone(null, false) },
+            )
         }
     }
 }
 
+/** The form area while the rule of an edit is read: the loading card, and the button row with 儲存 off (frame 編輯 Loading). */
+@Composable
+internal fun RecurringFormLoading(onCancel: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) { LoadingCard(LoadingSite.RecurringForm) }
+        FormButtonRow(onCancel = onCancel, saveLook = SaveButtonLook.DISABLED, onSave = {}, disabledSave = DisabledSaveStyle.MUTED)
+    }
+}
+
 /**
- * The fields of the form, in the order of [recurringFormRows]. They draw [view] (an immutable value that Compose compares);
- * every edit goes to [m], and [onChange] then gives the screen a new view.
+ * The form once the model exists and the rule is read: the fields, the button row, the mask over the form while the save runs (frame 儲存中,
+ * 49:1841), and the dialog 捨棄變更. It draws [view] and sends every tap to the handlers.
  */
 @Composable
-private fun RecurringFormFields(
+internal fun RecurringFormContent(
     m: RecurringFormModel,
     view: RecurringFormView,
+    saveFailure: String?,
+    onChange: () -> Unit,
+    onFetchRate: () -> Unit,
+    onRetry: () -> Unit,
+    onLink: (FormLink?) -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onDiscardCancel: () -> Unit,
+    onDiscardConfirm: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    // The box of a failed save is the first row of the scrolled form: bring it into view, as the snackbar of the other failures is at any offset.
+    LaunchedEffect(saveFailure) { if (saveFailure != null) scroll.animateScrollTo(0) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            RecurringFormFields(
+                m,
+                view,
+                saveFailure,
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(16.dp),
+                onChange = onChange,
+                onFetchRate = onFetchRate,
+                onRetry = onRetry,
+                onLink = onLink,
+            )
+            FormButtonRow(onCancel = onCancel, saveLook = view.saveButton, onSave = onSave, disabledSave = DisabledSaveStyle.MUTED)
+        }
+        if (view.saving) SavingLayer(savingLayerOf(LayerKind.RecurringFormSaving)) // frame 儲存中 (49:1841)
+    }
+    if (view.discardDialogOpen) {
+        FormDiscardDialog(
+            title = RecurringFormModel.DISCARD_TITLE,
+            body = RecurringFormModel.DISCARD_BODY,
+            cancelLabel = RecurringFormModel.DISCARD_CANCEL_LABEL,
+            confirmLabel = RecurringFormModel.DISCARD_CONFIRM_LABEL,
+            onCancel = onDiscardCancel,
+            onConfirm = onDiscardConfirm,
+            buttons = TEAL_FINANCE_RECURRING_DIALOG_BUTTONS,
+        )
+    }
+}
+
+/**
+ * The fields of the form, in the order of [recurringFormRows]. They draw [view] (an immutable value that Compose compares) and the
+ * [saveFailure] box; every edit goes to [m], and [onChange] then gives the screen a new view.
+ */
+@Composable
+internal fun RecurringFormFields(
+    m: RecurringFormModel,
+    view: RecurringFormView,
+    saveFailure: String?,
     modifier: Modifier,
     onChange: () -> Unit,
     onFetchRate: () -> Unit,
@@ -792,8 +1120,10 @@ private fun RecurringFormFields(
     val fieldShape = MaterialTheme.shapes.small
 
     Column(modifier, Arrangement.spacedBy(16.dp)) {
-        RecurringFormRowsKeyed(recurringFormRows(view)) { row ->
+        RecurringFormRowsKeyed(recurringFormRows(view, saveFailure)) { row ->
             when (row) {
+                // The failure of a save that the frame draws as a box above the form (frame 236:980).
+                RecurringFormRow.SaveFailure -> saveFailure?.let { error -> MessageBanner(error) }
                 RecurringFormRow.OptionsError -> view.optionsError?.let { error -> OptionsErrorBanner(error, view.retryLabel, onRetry) }
                 // The failure of 取得匯率 shows above the form (frames 109:80, 109:159, 109:238).
                 RecurringFormRow.FetchError -> view.fetchError?.let { error -> MessageBanner(error) }
@@ -812,7 +1142,7 @@ private fun RecurringFormFields(
                     placeholder = view.amountPlaceholder,
                     error = view.errors[RecurringField.Amount],
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    // The code of a foreign account stands before the amount inside the field (frames 108:2, 109:317).
+                    // The code of a foreign account (or of a foreign consumption currency) stands before the amount inside the field (frames 108:2, 109:317, 236:151).
                     valueTransformation = ThousandsSeparatorTransformation,
                     currencyCode = view.amountPrefix,
                     shape = fieldShape,
@@ -829,9 +1159,38 @@ private fun RecurringFormFields(
                         form = PickForm.Recurring,
                         helper = view.accountHint,
                         helperWarning = true,
+                        framedMenu = true,
                         onPick = { id -> edit { m.selectAccount(id) } },
                     )
                 }
+                // Frame 236:643: 帳戶扣款 first, then the cards of the account by name; the hint of an archived card is muted text (frame 236:1124).
+                RecurringFormRow.PaymentMethod -> OptionPickerField(
+                    label = view.paymentMethodLabel,
+                    placeholder = "",
+                    selectedId = view.paymentMethodId,
+                    options = pairs(view.paymentMethodOptions),
+                    enabled = view.paymentMethodEnabled,
+                    error = view.errors[RecurringField.PaymentMethod],
+                    loading = view.optionsLoading,
+                    form = PickForm.Recurring,
+                    helper = view.paymentMethodHint,
+                    helperWarning = false,
+                    framedMenu = true,
+                    onPick = { id -> edit { m.selectPaymentMethod(id) } },
+                )
+                // Frame 236:808: 新台幣 and the ten currencies in one menu; off while 取得匯率 runs.
+                RecurringFormRow.ConsumptionCurrency -> OptionPickerField(
+                    label = view.consumptionCurrencyLabel,
+                    placeholder = "",
+                    selectedId = view.consumptionCurrency.name,
+                    options = pairs(view.consumptionCurrencyOptions),
+                    enabled = view.consumptionCurrencyEnabled,
+                    error = null,
+                    loading = false,
+                    form = PickForm.Recurring,
+                    framedMenu = true,
+                    onPick = { id -> edit { m.selectConsumptionCurrency(Currency.valueOf(id)) } },
+                )
                 RecurringFormRow.ToAccount -> FieldWithHint(view.noAccountsHint, view.addAccountLinkLabel, onLink = { onLink(m.tapAddAccountLink()) }) {
                     OptionPickerField(
                         label = view.toAccountLabel,
@@ -844,6 +1203,7 @@ private fun RecurringFormFields(
                         form = PickForm.Recurring,
                         helper = view.toAccountHint,
                         helperWarning = true,
+                        framedMenu = true,
                         onPick = { id -> edit { m.selectToAccount(id) } },
                     )
                 }
@@ -859,6 +1219,7 @@ private fun RecurringFormFields(
                         form = PickForm.Recurring,
                         helper = view.categoryHint,
                         helperWarning = true,
+                        framedMenu = true,
                         onPick = { id -> edit { m.selectCategory(id) } },
                     )
                 }
@@ -873,6 +1234,8 @@ private fun RecurringFormFields(
                     shape = fieldShape,
                 )
                 RecurringFormRow.FetchRate -> FetchRateButton(view.fetchRateLabel, loading = view.fetchingRate, enabled = view.fetchRateEnabled, onClick = onFetchRate)
+                // Frame 236:151: the calculated 入帳金額 is a read-only field filled with the border colour (node 236:285).
+                RecurringFormRow.Credited -> ReadOnlyValueField(view.creditedLabel, view.creditedText, tinted = true)
                 RecurringFormRow.AmountIn -> FormTextField(
                     value = form.amountInText,
                     onValueChange = { text -> edit { m.setAmountIn(text) } },
@@ -884,6 +1247,18 @@ private fun RecurringFormFields(
                     currencyCode = view.amountInPrefix,
                     shape = fieldShape,
                 )
+                // Frames 237:2 to 237:1323: after 轉入金額, before 週期; the code of a foreign source account stands before the fee.
+                RecurringFormRow.Fee -> FormTextField(
+                    value = form.feeText,
+                    onValueChange = { text -> edit { m.setFee(text) } },
+                    label = view.feeLabel,
+                    placeholder = view.feePlaceholder,
+                    error = view.errors[RecurringField.Fee],
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    valueTransformation = ThousandsSeparatorTransformation,
+                    currencyCode = recurringFeePrefix(view),
+                    shape = fieldShape,
+                )
                 RecurringFormRow.Period -> PickerField(
                     label = view.periodLabel,
                     placeholder = view.periodPlaceholder,
@@ -893,7 +1268,18 @@ private fun RecurringFormFields(
                     error = view.errors[RecurringField.Period],
                     showArrow = true,
                     shape = fieldShape,
+                    framedMenu = true,
                     onPick = { id -> edit { m.selectPeriod(RecurringPeriod.valueOf(id)) } },
+                )
+                // Frames 235:2 to 235:284: between 週期 and 起始日, for 每 N 天 only.
+                RecurringFormRow.Interval -> FormTextField(
+                    value = form.intervalText,
+                    onValueChange = { text -> edit { m.setIntervalDays(text) } },
+                    label = view.intervalLabel,
+                    placeholder = view.intervalPlaceholder,
+                    error = view.errors[RecurringField.IntervalDays],
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = fieldShape,
                 )
                 RecurringFormRow.StartDate -> DateField(
                     label = view.startDateLabel,

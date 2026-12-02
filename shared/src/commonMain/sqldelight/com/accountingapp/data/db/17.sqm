@@ -1,0 +1,6 @@
+-- Stage 4: the card payment of a recurring expense rule (週期紀錄): the card, and the consumption currency that the amount of the rule
+-- is in. Every account, category, record, line item, store, budget, points record, card, card payment and recurring rule of an
+-- installed stage-3 or earlier stage-4 database keeps its rows. A rule that exists is paid from its account: no card (NULL) and no
+-- consumption currency (NULL, read as TWD).
+ALTER TABLE recurring_rule ADD COLUMN card_id TEXT;
+ALTER TABLE recurring_rule ADD COLUMN consumption_currency TEXT;

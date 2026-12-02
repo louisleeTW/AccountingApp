@@ -4,8 +4,10 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -13,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountServiceTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository())
 
     @Test
     fun createdAccountIsActiveTwdWithTrimmedName() {
@@ -294,8 +296,8 @@ class AccountServiceTest {
     @Test
     fun failingBeforeUnarchiveHookStopsTheRestore() {
         val repository = InMemoryAccountRepository()
-        val seed = AccountService(repository).create("帳戶", AccountType.CASH, 0).also { AccountService(repository).archive(it.id) }
-        val failing = AccountService(repository, beforeUnarchive = { throw IllegalStateException("write failed") })
+        val seed = AccountService(repository, InMemoryPointsRecordRepository(), InMemoryCardRepository()).create("帳戶", AccountType.CASH, 0).also { AccountService(repository, InMemoryPointsRecordRepository(), InMemoryCardRepository()).archive(it.id) }
+        val failing = AccountService(repository, InMemoryPointsRecordRepository(), InMemoryCardRepository(), beforeUnarchive = { throw IllegalStateException("write failed") })
 
         assertFailsWith<IllegalStateException> { failing.unarchive(seed.id) }
 
@@ -305,7 +307,7 @@ class AccountServiceTest {
     @Test
     fun beforeUnarchiveHookRunsOnlyAfterTheChecksPass() {
         val calls = mutableListOf<String>()
-        val hooked = AccountService(InMemoryAccountRepository(), beforeUnarchive = { calls += it })
+        val hooked = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository(), beforeUnarchive = { calls += it })
         val account = hooked.create("帳戶", AccountType.CASH, 0)
 
         assertFailsWith<DomainException> { hooked.unarchive(account.id) }

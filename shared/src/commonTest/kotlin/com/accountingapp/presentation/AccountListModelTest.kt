@@ -6,8 +6,10 @@ import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -16,8 +18,8 @@ import kotlin.test.assertTrue
 
 class AccountListModelTest {
     private val accountRepo = InMemoryAccountRepository()
-    private val service = AccountService(accountRepo)
-    private val model = AccountListModel(service, BalanceService(accountRepo, InMemoryTransactionRepository()))
+    private val service = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
+    private val model = AccountListModel(service, BalanceService(accountRepo, InMemoryTransactionRepository(), InMemoryPointsRecordRepository()))
 
     @Test
     fun moneyFormatPutsTheMinusSignBeforeNtDollar() {

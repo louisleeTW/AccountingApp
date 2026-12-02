@@ -1,0 +1,8 @@
+-- Stage 4: the reward of a card expense and its link to the posted reward. Every account, category, record, line item,
+-- store, budget, points record, card, card payment and recurring rule of an installed stage-3 or earlier stage-4 database
+-- keeps its rows. A record that exists has no reward (reward 0, not set by hand, no purchase to follow) and a points record
+-- that exists follows no purchase.
+ALTER TABLE record ADD COLUMN reward INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE record ADD COLUMN reward_manual INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE record ADD COLUMN reward_for_id TEXT;
+ALTER TABLE points_record ADD COLUMN reward_for_id TEXT;

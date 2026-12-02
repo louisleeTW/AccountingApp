@@ -56,4 +56,11 @@ class CurrencyRulesTest {
         assertEquals(999_999_999L, AmountLimits.maxInput(Currency.JPY))
         assertEquals(99_999_999_999L, AmountLimits.maxInput(Currency.USD))
     }
+
+    @Test
+    fun theLargestFeeIs999999999WholeUnitsInEveryCurrencyWithTheDecimalsOfTheCurrency() {
+        assertEquals(999_999_999L, AmountLimits.maxFee(Currency.TWD))
+        assertEquals(999_999_999L, AmountLimits.maxFee(Currency.JPY))
+        assertEquals(99_999_999_900L, AmountLimits.maxFee(Currency.USD))
+    }
 }

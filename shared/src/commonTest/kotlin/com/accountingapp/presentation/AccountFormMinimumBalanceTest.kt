@@ -4,6 +4,8 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -12,11 +14,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountFormMinimumBalanceTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val model = AccountFormModel(service)
 
     private fun validate(text: String, type: AccountType = AccountType.CURRENT) =
-        AddAccountForm(name = "帳戶", type = type, balanceText = "0", minimumBalanceText = text).validate()
+        // The unit is hidden for every type but points, which needs it to be savable.
+        AddAccountForm(name = "帳戶", type = type, balanceText = "0", minimumBalanceText = text, pointsUnit = "點").validate()
 
     @Test
     fun blankMinimumBalanceIsValidForEveryAccountType() {

@@ -5,6 +5,8 @@ import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import java.util.Collections
@@ -38,7 +40,7 @@ class AccountsScreenControllerTest {
     private val controller = AccountsScreenController(io) {
         threads += Thread.currentThread().name.substringBefore(" @")
         opens++
-        AccountsScreenModel(AccountService(repository))
+        AccountsScreenModel(AccountService(repository, InMemoryPointsRecordRepository(), InMemoryCardRepository()))
     }
 
     @AfterTest

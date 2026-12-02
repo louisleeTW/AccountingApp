@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -38,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.res.painterResource
+import com.accountingapp.app.theme.TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER
 import com.accountingapp.app.theme.TEAL_FINANCE_CATEGORY_ACTION_SIZE
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.draw.alpha
@@ -142,6 +146,30 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SHEET_OPTION_GAP
 import com.accountingapp.app.theme.tealFinanceTextFieldMinHeight
 import com.accountingapp.app.theme.tealFinanceDialogBodyTextStyle
 import com.accountingapp.app.theme.DialogKind
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_PICK_SPINNER
+import com.accountingapp.app.theme.TEAL_FINANCE_CARD_FORM_RETRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECONCILED_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_RECORD_REMINDER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceReconciledListTextStyle
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING
+import com.accountingapp.app.theme.TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP
+import com.accountingapp.app.theme.TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryFill
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryHeight
+import com.accountingapp.app.theme.tealFinanceMinimumBalanceEntryTextStyle
+import com.accountingapp.presentation.DeleteDialogView
+import com.accountingapp.presentation.MinimumDialogView
+import com.accountingapp.presentation.ReconciledDialogView
+import com.accountingapp.presentation.dialogButtonLook
+import com.accountingapp.app.theme.extraColors
 import com.accountingapp.app.theme.LayerKind
 import com.accountingapp.app.theme.PickForm
 import com.accountingapp.app.theme.busyButtonStyle
@@ -175,6 +203,9 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_MIN_HEIGHT
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_HORIZONTAL
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_PADDING_VERTICAL
 import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SHADOW
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_LINE
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_HORIZONTAL
+import com.accountingapp.app.theme.TEAL_FINANCE_TAG_PADDING_VERTICAL
 import com.accountingapp.app.theme.tealFinanceSnackbarContainerColor
 import com.accountingapp.app.theme.tealFinanceSnackbarContentColor
 import com.accountingapp.app.theme.tealFinanceSnackbarShape
@@ -332,10 +363,20 @@ fun FormTextField(
     disabledTitle: String? = null,
     /** False draws the error border and label but not the message line (see [FieldFrame]). */
     showMessage: Boolean = true,
+    /** Called once each time the field loses the focus it had (the form then lets the required message of the field show). */
+    onFocusLeft: (() -> Unit)? = null,
+    /** Gives the focus to the field when its owner asks for it (the input dialog of the reconciliation page opens with the focus, as its frames draw it). */
+    focusRequester: FocusRequester? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
+    val currentOnFocusLeft by rememberUpdatedState(onFocusLeft)
+    var wasFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) {
+        if (wasFocused && !focused) currentOnFocusLeft?.invoke()
+        wasFocused = focused
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -348,7 +389,7 @@ fun FormTextField(
         singleLine = singleLine,
         keyboardOptions = keyboardOptions,
         interactionSource = interactions,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
         decorationBox = { inner ->
             FieldFrame(
                 label = label,
@@ -382,24 +423,25 @@ fun FormTextField(
 
 /**
  * A field that shows a value and takes no input, as the frame draws 新台幣價值 (node 75:220): no border, the surface colour, a 12
- * corner, the label above the value, and the value in Medium weight.
+ * corner, the label above the value, and the value in Medium weight. With [tinted] it is filled with the border colour of the theme and the
+ * value is Regular, as the rule form draws 入帳金額 (frame node 236:285).
  */
 @Composable
-fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier) {
+fun ReadOnlyValueField(label: String, value: String, modifier: Modifier = Modifier, tinted: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier
             .fillMaxWidth()
             .heightIn(min = tealFinanceTextFieldMinHeight(singleLine = true))
             .clip(MaterialTheme.shapes.small)
-            .background(scheme.surface)
+            .background(if (tinted) scheme.surfaceVariant else scheme.surface)
             .padding(horizontal = 16.dp, vertical = TEAL_FINANCE_FORM_FIELD_LAYOUT.textInset(hasError = false)),
     ) {
         Text(label, Modifier.lineBox(TEAL_FINANCE_FIELD_LABEL_LINE), style = MaterialTheme.typography.bodySmall, color = tealFinanceFieldLabelColor(scheme, hasError = false, focused = false, accentWhenFocused = false))
         Text(
             value,
             Modifier.lineBox(TEAL_FINANCE_FIELD_VALUE_LINE),
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = if (tinted) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurface,
         )
     }
@@ -789,16 +831,23 @@ fun PickerField(
     kind: FieldKind = FieldKind.Plain,
     shape: Shape = MaterialTheme.shapes.small,
     sheetTitle: String? = null,
+    /**
+     * Draws the menu as the stage-4 frames of the rule form do (the menu of [FormDropdownField]): as wide as the field, rows 40 high, the chosen
+     * row tinted, and the accent border and label while the menu is open. False keeps the stage-3 drop-down menu.
+     */
+    framedMenu: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
+    var widthPx by remember { mutableIntStateOf(0) }
+    Box(Modifier.fillMaxWidth().onSizeChanged { widthPx = it.width }) {
         PressField(
             value = options.firstOrNull { it.first == selectedId }?.second ?: "",
             label = label,
             placeholder = placeholder,
             error = error,
             enabled = enabled,
+            focused = framedMenu && open && enabled,
             onClick = { if (options.isNotEmpty()) open = true },
             trailing = when {
                 loadingSpinner != null -> {
@@ -814,7 +863,12 @@ fun PickerField(
             kind = kind,
             shape = shape,
         )
-        if (sheetTitle == null) {
+        if (framedMenu) {
+            FramedDropdownMenu(open && enabled, { open = false }, widthPx, options, selectedId) { id ->
+                open = false
+                onPick(id)
+            }
+        } else if (sheetTitle == null) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEach { (id, text) ->
                     DropdownMenuItem(text = { Text(text) }, onClick = {
@@ -864,31 +918,53 @@ fun <T> FormDropdownField(
             disabledTitle = disabledTitle,
             focused = open,
         )
-        DropdownMenu(
-            expanded = open && enabled,
-            onDismissRequest = { open = false },
-            // As wide as the field; wider when an option needs more room with a large system font.
-            modifier = Modifier.widthIn(min = with(LocalDensity.current) { widthPx.toDp() }),
-            shape = MaterialTheme.shapes.small,
-            containerColor = scheme.surface,
-        ) {
-            options.forEach { (id, text) ->
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
-                        .background(if (id == selected) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
-                        .clickable(role = Role.Button) {
-                            open = false
-                            onPick(id)
-                        }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                }
-            }
+        FramedDropdownMenu(open && enabled, { open = false }, widthPx, options, selected) { id ->
+            open = false
+            onPick(id)
         }
+    }
+}
+
+/**
+ * The menu of a drop-down field as the frames draw it (frames 71:57, 235:426): as wide as the field ([fieldWidthPx]); wider when an option needs
+ * more room with a large system font; rows 40 high with the chosen row tinted.
+ */
+@Composable
+private fun <T> FramedDropdownMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    fieldWidthPx: Int,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onPick: (T) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(min = with(LocalDensity.current) { fieldWidthPx.toDp() }),
+        shape = MaterialTheme.shapes.small,
+        containerColor = scheme.surface,
+    ) {
+        options.forEach { (id, text) -> FramedMenuRow(text, id == selected) { onPick(id) } }
+    }
+}
+
+/** One row of the framed menu: 40 high, the text at 16, and the accent colour at 14% behind the chosen row (frames 71:106, 235:426). */
+@Composable
+internal fun FramedMenuRow(text: String, chosen: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = FORM_DROPDOWN_ROW_HEIGHT)
+            .background(if (chosen) scheme.primary.copy(alpha = FORM_DROPDOWN_SELECTED_ALPHA) else Color.Transparent)
+            // `selectable` gives the chosen row the semantics flag `selected`, so a test reads which row of the real popup is chosen.
+            .selectable(selected = chosen, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
     }
 }
 
@@ -919,6 +995,8 @@ fun OptionPickerField(
     helper: String? = null,
     helperWarning: Boolean = false,
     sheetTitle: String? = null,
+    /** The menu of the stage-4 frames of the rule form (see [PickerField]). */
+    framedMenu: Boolean = false,
     onPick: (String) -> Unit,
 ) {
     PickerField(
@@ -934,6 +1012,7 @@ fun OptionPickerField(
         helperWarning = helperWarning,
         kind = FieldKind.OptionPick,
         sheetTitle = sheetTitle,
+        framedMenu = framedMenu,
         onPick = onPick,
     )
 }
@@ -1031,33 +1110,47 @@ fun OptionSheet(
     onDismiss: () -> Unit,
     onPick: (String) -> Unit,
 ) {
+    OptionSheetFrame(title, onDismiss) {
+        items(options, key = { it.first }) { (id, text) -> OptionSheetRow(text, id == selectedId) { onPick(id) } }
+    }
+}
+
+/**
+ * The bottom sheet of [OptionSheet] with [rows] as its list: the title under the handle, then the rows 8 apart. A sheet whose list holds more
+ * than option rows (the group titles of the reward account sheet of the card form) draws its rows here and calls [OptionSheetRow] for each option.
+ */
+@Composable
+fun OptionSheetFrame(title: String, onDismiss: () -> Unit, rows: LazyListScope.() -> Unit) {
     val scheme = MaterialTheme.colorScheme
     TealFinanceBottomSheet(onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
             Text(
                 title,
-                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = 8.dp),
+                Modifier.padding(top = TEAL_FINANCE_SHEET_TITLE_GAP_BELOW_HANDLE, bottom = TEAL_FINANCE_SHEET_OPTION_GAP),
                 style = tealFinanceOverlayTitleStyle(MaterialTheme.typography),
                 color = scheme.onSurface,
             )
-            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP)) {
-                items(options, key = { it.first }) { (id, text) ->
-                    val selected = id == selectedId
-                    Row(
-                        Modifier.fillMaxWidth().height(TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = { onPick(id) }),
-                        Arrangement.SpaceBetween,
-                        Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text,
-                            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
-                            color = if (selected) scheme.primary else scheme.onSurface,
-                        )
-                        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
-                    }
-                }
-            }
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(TEAL_FINANCE_SHEET_OPTION_GAP), content = rows)
         }
+    }
+}
+
+/** One option of a bottom sheet: 56 high (taller when the text wraps), the chosen one in the accent colour with a check mark. */
+@Composable
+fun OptionSheetRow(text: String, selected: Boolean, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = TEAL_FINANCE_SHEET_OPTION_HEIGHT).selectable(selected = selected, role = Role.RadioButton, onClick = onPick),
+        Arrangement.SpaceBetween,
+        Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = tealFinanceSheetOptionTextStyle(MaterialTheme.typography, selected),
+            color = if (selected) scheme.primary else scheme.onSurface,
+        )
+        if (selected) Icon(TealFinanceIcons.Check, contentDescription = null, Modifier.size(24.dp), tint = scheme.primary)
     }
 }
 
@@ -1094,19 +1187,7 @@ fun FormOutlinedButton(
  */
 @Composable
 fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
-    val danger = MaterialTheme.colorScheme.error
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, danger, MaterialTheme.shapes.small)
-            .padding(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp),
-        Arrangement.spacedBy(8.dp),
-        Alignment.CenterVertically,
-    ) {
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+    MessageBannerBox(text, PaddingValues(start = 16.dp, end = TEAL_FINANCE_MESSAGE_BAR_END_PADDING, top = 8.dp, bottom = 8.dp), minHeight = 48.dp) {
         if (actionLabel != null) {
             TextButton(
                 onClick = onAction,
@@ -1114,6 +1195,30 @@ fun MessageBanner(text: String, actionLabel: String? = null, onAction: () -> Uni
                 contentPadding = PaddingValues(horizontal = TEAL_FINANCE_MESSAGE_BAR_ACTION_HORIZONTAL_PADDING),
             ) { Text(actionLabel, style = MaterialTheme.typography.labelLarge) }
         }
+    }
+}
+
+/**
+ * The box of [MessageBanner]: the rounded surface with a 1dp danger outline and the message in danger text, [contentPadding] around its
+ * content, and [action] after the message. A form whose frame draws its own paddings or its own retry control (the card form, frame 202:277)
+ * calls this with those values.
+ */
+@Composable
+fun MessageBannerBox(text: String, contentPadding: PaddingValues, minHeight: Dp = Dp.Unspecified, action: @Composable RowScope.() -> Unit) {
+    val danger = MaterialTheme.colorScheme.error
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, danger, MaterialTheme.shapes.small)
+            .padding(contentPadding),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = danger)
+        action()
     }
 }
 
@@ -1260,14 +1365,22 @@ private val RADIO_OPTION_LINE_GAP = 8.dp
 @Composable
 fun TealFinanceSpinner(kind: SpinnerKind, modifier: Modifier = Modifier) {
     val spec = tealFinanceSpinnerSpec(MaterialTheme.colorScheme, kind)
-    CircularProgressIndicator(
-        modifier = modifier.size(spec.box),
-        color = spec.arc,
-        strokeWidth = spec.ringWidth,
-        trackColor = spec.track,
-        strokeCap = spec.cap,
-        gapSize = spec.gap,
-    )
+    val ring = @Composable { ringModifier: Modifier ->
+        CircularProgressIndicator(
+            modifier = ringModifier.size(spec.box),
+            color = spec.arc,
+            strokeWidth = spec.ringWidth,
+            trackColor = spec.track,
+            strokeCap = spec.cap,
+            gapSize = spec.gap,
+        )
+    }
+    if (kind.container == kind.box) {
+        ring(modifier)
+    } else {
+        // A ring smaller than its frame sits in the middle of the container of the frame (the pick fields of the card form).
+        Box(modifier.size(kind.container), contentAlignment = Alignment.Center) { ring(Modifier) }
+    }
 }
 
 /**
@@ -1569,6 +1682,7 @@ internal fun tagColor(role: TagRole, scheme: ColorScheme, extra: TealFinanceExtr
     TagRole.Success -> extra.success
     TagRole.Accent -> scheme.primary
     TagRole.Muted -> tealFinanceSecondaryTextColor(scheme)
+    TagRole.Warning -> extra.warning
 }
 
 /** A tag of the month list: the text and the outline have the colour of its kind (frames 102:2, 102:186). */
@@ -1594,6 +1708,25 @@ internal fun OutlineTag(text: String, colors: OutlineTagColors, modifier: Modifi
     ) {
         Text(text, style = tealFinanceOutlineTagTextStyle(MaterialTheme.typography), color = colors.text, maxLines = 1, softWrap = false)
     }
+}
+
+/**
+ * The tag 已封存 after the name of an archived account or card: a 1 dp outline, the muted text 12 Regular. [verticalPadding] is the space
+ * above and below the text line: 54 x 24 on the account card (frame 24:172), 54 x 22 on the card page and the card row (frame node 198:247).
+ */
+@Composable
+internal fun ArchivedTag(text: String, verticalPadding: Dp = TEAL_FINANCE_TAG_PADDING_VERTICAL) {
+    Text(
+        text,
+        Modifier
+            .border(1.dp, tealFinanceFieldOutlineColor(MaterialTheme.colorScheme), MaterialTheme.shapes.extraSmall)
+            .padding(horizontal = TEAL_FINANCE_TAG_PADDING_HORIZONTAL, vertical = verticalPadding)
+            .lineBox(TEAL_FINANCE_TAG_LINE),
+        style = MaterialTheme.typography.bodySmall,
+        color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme),
+        maxLines = 1,
+        softWrap = false,
+    )
 }
 
 @Composable
@@ -1690,25 +1823,50 @@ fun PageTopBar(
     onBack: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     endContent: (@Composable () -> Unit)? = null,
+    /** True cuts a title that is too long for the bar with an ellipsis (the name of a points account, 帳戶管理-點數帳戶 標題). */
+    ellipsizeTitle: Boolean = false,
+    /** The space after the last part of the bar: 16 on every page, 8 on the card page whose icon buttons have their own 8 (frame 198:30). */
+    endPadding: Dp = 16.dp,
+    /**
+     * Parts at the end of the bar, 8 apart, that wrap one by one: they stand at the end of the line of the title, and a part that has no
+     * room there goes to the next line (the home page: 週期紀錄 with 商店, then 對帳, frame 244:5). Each is a part of the bar of its own,
+     * unlike [endContent], which is one part that moves as a whole.
+     */
+    endItems: List<@Composable () -> Unit> = emptyList(),
 ) {
+    val grouped = endItems.isNotEmpty()
     FlowRow(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(horizontal = 16.dp),
-        horizontalArrangement = if (endContent != null) Arrangement.SpaceBetween else Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT).padding(start = 16.dp, end = endPadding),
+        horizontalArrangement = when {
+            grouped -> Arrangement.spacedBy(PAGE_TOP_BAR_ITEM_GAP)
+            endContent != null -> Arrangement.SpaceBetween
+            else -> Arrangement.spacedBy(16.dp)
+        },
         verticalArrangement = Arrangement.spacedBy(PAGE_TOP_BAR_LINE_GAP, Alignment.CenterVertically),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         // The back button and the title stay together on the first line, which is as high as the bar of the frames.
         Row(Modifier.heightIn(min = TEAL_FINANCE_PAGE_TITLE_ROW_HEIGHT), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             if (onBack != null) PageBackButton(onBack)
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            if (ellipsizeTitle) {
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+            }
         }
         trailing?.invoke()
         endContent?.invoke()
+        // A part with no width of its own that takes what the line has left, so the buttons stand at the end of the line of the title.
+        if (grouped) Spacer(Modifier.weight(1f))
+        endItems.forEach { it() }
     }
 }
 
 /** The space between the two lines of a page top bar whose parts do not fit on one line. */
 private val PAGE_TOP_BAR_LINE_GAP = 4.dp
+
+/** The space between two [endItems] of a page top bar (frame node 244:5). */
+private val PAGE_TOP_BAR_ITEM_GAP = 8.dp
 
 /** Dimmed layer over a page while a write runs, with a [spinner] in a white circle. Blocks all taps below. */
 @Composable
@@ -1722,6 +1880,15 @@ fun BusyScrim(scrim: Color = tealFinanceScrimColor(MaterialTheme.colorScheme), s
             contentAlignment = Alignment.Center,
         ) { TealFinanceSpinner(spinner) }
     }
+}
+
+/**
+ * The loading area of an edit form (payment form, card form): under the top bar, no button row, a [BusyScrim] without a dim
+ * layer. Takes the space left in the column.
+ */
+@Composable
+internal fun ColumnScope.FormLoadingArea() {
+    Box(Modifier.weight(1f).fillMaxWidth()) { BusyScrim(Color.Transparent, TEAL_FINANCE_ACCOUNT_LIST_BUSY_SPINNER) }
 }
 
 /**
@@ -1774,5 +1941,177 @@ fun ReportDialogOpen(open: Boolean, onChange: (Boolean) -> Unit) {
 fun ActionIcon(drawable: Int, description: String, tint: Color, onClick: () -> Unit) {
     IconButton(onClick = onClick, Modifier.size(TEAL_FINANCE_CATEGORY_ACTION_SIZE)) {
         Icon(painterResource(drawable), contentDescription = description, tint = tint, modifier = Modifier.size(24.dp))
+    }
+}
+
+/**
+ * A pick field with a bottom sheet (shared by the card form and the payment form): a tap opens [sheet], which gets the function that closes it. The field is dimmed to 0.5 and takes no
+ * tap while [enabled] is false (frames 202:222, 202:320); [trailing] draws the loading ring or the arrow.
+ */
+@Composable
+internal fun PickSheetField(
+    label: String,
+    placeholder: String,
+    value: String,
+    enabled: Boolean,
+    error: String?,
+    trailing: PickTrailing,
+    sheet: @Composable (close: () -> Unit) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    PressField(
+        value = value,
+        label = label,
+        placeholder = placeholder,
+        error = error,
+        enabled = enabled,
+        onClick = { open = true },
+        trailing = {
+            when (trailing) {
+                PickTrailing.Spinner -> TealFinanceSpinner(TEAL_FINANCE_CARD_FORM_PICK_SPINNER)
+                PickTrailing.Arrow -> Icon(TealFinanceIcons.ArrowDropDown, contentDescription = null, Modifier.size(24.dp), tint = tealFinanceFieldIconColor(MaterialTheme.colorScheme))
+            }
+        },
+        kind = FieldKind.Plain,
+    )
+    if (open && enabled) sheet { open = false }
+}
+
+/**
+ * The error box above a form after a failed read of the options (frame 202:277; the card form and the payment form draw it): the box of [MessageBanner] with the paddings of node
+ * 202:283, and 重試 in the accent colour at the end as a text with 12 at each side (node 202:285, no button of 40).
+ */
+@Composable
+internal fun OptionsReadErrorBox(text: String, retryLabel: String, onRetry: () -> Unit) {
+    MessageBannerBox(
+        text,
+        PaddingValues(
+            start = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_START,
+            end = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_END,
+            top = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+            bottom = TEAL_FINANCE_CARD_FORM_ERROR_PADDING_VERTICAL,
+        ),
+    ) {
+        Text(
+            retryLabel,
+            Modifier.clickable(role = Role.Button, onClick = onRetry).padding(horizontal = TEAL_FINANCE_CARD_FORM_RETRY_PADDING),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+/** The minimum balance dialog (size S): one boxed line per account, with the balance after the save in the warning colour. */
+@Composable
+internal fun MinimumBalanceDialog(dialog: MinimumDialogView, onBack: () -> Unit, onConfirm: () -> Unit) {
+    val warning = MaterialTheme.extraColors.warning
+    DialogFrame(
+        title = dialog.title,
+        saving = false,
+        onDismiss = onBack,
+        actions = {
+            // Four characters: 88 x 40 (frames 36:713, 36:715, 58:75, 58:77), the label 56 and 16 on each side. No write runs, so the
+            // buttons keep their normal colours.
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, TEAL_FINANCE_FOUR_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
+            dialog.lines.forEach { line ->
+                WarningLineBox(
+                    buildAnnotatedString {
+                        append(line.accountName + "：")
+                        withStyle(SpanStyle(color = warning)) { append(line.balanceText) }
+                        append("，" + line.minimumText)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * One boxed line of a size S dialog (the minimum balance dialog and the reminder for a reconciled month on the record form): the warning icon at
+ * the top left and the [text] after it, in a box with the warning border and the warning colour at 0.12 as its fill (frames 36:700, 230:962).
+ */
+@Composable
+private fun WarningLineBox(text: AnnotatedString) {
+    val warning = MaterialTheme.extraColors.warning
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .background(tealFinanceMinimumBalanceEntryFill(warning))
+            .border(1.dp, warning, MaterialTheme.shapes.small)
+            // A box is as high as its icon allows (50) and 68 with two text lines (frames 36:700, 58:68).
+            .heightIn(min = tealFinanceMinimumBalanceEntryHeight(textLines = 1))
+            .padding(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_PADDING), // 13: the border and 12 (frame 36:700)
+        Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_GAP),
+        Alignment.Top,
+    ) {
+        Icon(TealFinanceIcons.Warning, contentDescription = null, Modifier.size(TEAL_FINANCE_MINIMUM_BALANCE_ENTRY_ICON), tint = warning)
+        Text(text, style = tealFinanceMinimumBalanceEntryTextStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/**
+ * The look of the reminder for a reconciled month. The record form draws one box with the warning icon for each object and the buttons 60 and 88
+ * wide (frames 230:872, 230:973); the payment form draws the objects as plain lines and the default buttons 52 and 104 wide (frames 204:84, 204:252).
+ */
+internal enum class ReconciledReminderStyle(val boxed: Boolean, val buttons: DialogButtonSize) {
+    RECORD_FORM(boxed = true, buttons = TEAL_FINANCE_RECORD_REMINDER_DIALOG_BUTTONS),
+    PAYMENT_FORM(boxed = false, buttons = TEAL_FINANCE_DEFAULT_DIALOG_BUTTONS),
+}
+
+/**
+ * The reminder for a reconciled month (size S): the title, the sentence of a save or of a delete, one line `名稱：yyyy/MM` for each object, and
+ * 返回 with 仍要儲存 or 仍要刪除. No write runs while it shows, so the buttons keep their normal colours. The delete dialog under it keeps its own mask.
+ */
+@Composable
+internal fun ReconciledReminderDialog(dialog: ReconciledDialogView, style: ReconciledReminderStyle, onBack: () -> Unit, onConfirm: () -> Unit) {
+    DialogFrame(
+        title = dialog.title,
+        saving = false,
+        onDismiss = onBack,
+        actions = {
+            DialogCancelButton(dialog.backLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onBack, style.buttons)
+            DialogConfirmButton(dialog.confirmLabel, DialogButtonLook.READY, DialogKind.DiscardChanges, onConfirm, style.buttons)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        if (style.boxed) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_MINIMUM_BALANCE_LIST_GAP)) {
+                dialog.lines.forEach { line -> WarningLineBox(AnnotatedString(line.text)) }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(TEAL_FINANCE_RECONCILED_LIST_GAP)) {
+                dialog.lines.forEach { line ->
+                    Text(line.text, style = tealFinanceReconciledListTextStyle(MaterialTheme.typography), color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The delete dialog (size S), shared by the record form and the payment form. While deleting, the mask covers it and both buttons are off;
+ * a failure shows under the sentence when [showsError] is true (the payment form shows it as the page message instead, frame 204:309).
+ */
+@Composable
+internal fun DeleteConfirmDialog(dialog: DeleteDialogView, onCancel: () -> Unit, onConfirm: () -> Unit, showsError: Boolean = true) {
+    val look = dialogButtonLook(dialog.deleting)
+    DialogFrame(
+        title = dialog.title,
+        saving = dialog.deleting,
+        savingLayer = LayerKind.DeleteRecordDialog,
+        onDismiss = onCancel,
+        actions = {
+            DialogCancelButton(dialog.cancelLabel, look, DialogKind.DeleteRecord, onCancel, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+            DialogConfirmButton(dialog.confirmLabel, look, DialogKind.DeleteRecord, onConfirm, TEAL_FINANCE_TWO_CHARACTER_DIALOG_BUTTONS)
+        },
+    ) {
+        Text(dialog.body, style = tealFinanceDialogBodyTextStyle(MaterialTheme.typography), color = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme))
+        if (showsError) dialog.error?.let { MessageBanner(it) }
     }
 }

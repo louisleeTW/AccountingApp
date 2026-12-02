@@ -1,0 +1,13 @@
+-- Stage 4: the credit cards. Every account, category, record, line item, store, budget, points record and recurring rule
+-- of an installed stage-3 or earlier stage-4 database keeps its rows; the new table starts empty (no card).
+CREATE TABLE card (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    bound_account_id TEXT NOT NULL,
+    closing_day INTEGER,
+    due_day INTEGER,
+    reward_rate INTEGER,
+    reward_account_id TEXT,
+    initial_unpaid INTEGER NOT NULL,
+    archived INTEGER NOT NULL
+);

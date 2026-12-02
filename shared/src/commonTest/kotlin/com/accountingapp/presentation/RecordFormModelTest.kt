@@ -11,10 +11,12 @@ import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.budget.BudgetService
 import com.accountingapp.domain.budget.BudgetTarget
 import com.accountingapp.domain.budget.InMemoryBudgetRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
@@ -70,10 +72,10 @@ class RecordFormModelTest {
     private val storedTransactions = InMemoryTransactionRepository()
     private val flakyTransactions = FlakyTransactions(storedTransactions)
     private val flakyAccounts = FlakyRecordAccounts(accountRepo)
-    private val accounts = AccountService(flakyAccounts)
+    private val accounts = AccountService(flakyAccounts, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(flakyTransactions, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val balances = BalanceService(accountRepo, storedTransactions)
+    private val balances = BalanceService(accountRepo, storedTransactions, InMemoryPointsRecordRepository())
     private val today = CalendarDate(2026, 11, 21)
 
     private fun newModel(editId: String? = null) =

@@ -4,9 +4,11 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -19,10 +21,10 @@ class BalanceServiceTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val balances = BalanceService(accountRepo, transactionRepo)
+    private val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
 
     private val bank = accounts.create("活存", AccountType.CURRENT, 10_000)
     private val cash = accounts.create("現金", AccountType.CASH, 2_000)
@@ -91,7 +93,7 @@ class BalanceServiceTest {
 
     @Test
     fun totalAssetsIsZeroWithoutAccounts() {
-        val empty = BalanceService(InMemoryAccountRepository(), InMemoryTransactionRepository())
+        val empty = BalanceService(InMemoryAccountRepository(), InMemoryTransactionRepository(), InMemoryPointsRecordRepository())
 
         assertEquals(0, empty.totalAssets())
         assertEquals(emptyList(), empty.overview().accounts)

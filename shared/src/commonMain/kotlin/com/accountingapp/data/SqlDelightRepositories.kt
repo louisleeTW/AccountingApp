@@ -14,9 +14,23 @@ import com.accountingapp.domain.budget.BudgetKind
 import com.accountingapp.domain.budget.BudgetRepository
 import com.accountingapp.domain.budget.BudgetSetting
 import com.accountingapp.domain.budget.BudgetTarget
+import com.accountingapp.domain.card.Card
+import com.accountingapp.domain.card.CardPayment
+import com.accountingapp.domain.card.CardPaymentRepository
+import com.accountingapp.domain.card.CardRepository
+import com.accountingapp.domain.card.RewardRate
 import com.accountingapp.domain.category.Category
 import com.accountingapp.domain.category.CategoryRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.points.PointsRecord
+import com.accountingapp.domain.points.PointsRecordOrigin
+import com.accountingapp.domain.points.PointsRecordRepository
+import com.accountingapp.domain.points.PointsRecordType
+import com.accountingapp.domain.reconciliation.ReconciliationEntry
+import com.accountingapp.domain.reconciliation.ReconciliationKey
+import com.accountingapp.domain.reconciliation.ReconciliationRepository
+import com.accountingapp.domain.reconciliation.ReconciliationStatus
+import com.accountingapp.domain.reconciliation.ReconciliationTarget
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringRuleRepository
@@ -24,15 +38,20 @@ import com.accountingapp.domain.recurring.RecurringState
 import com.accountingapp.domain.location.GeoPoint
 import com.accountingapp.domain.store.Store
 import com.accountingapp.domain.store.StoreRepository
+import com.accountingapp.domain.transaction.AtomicWrite
 import com.accountingapp.domain.transaction.ItemsNotRead
 import com.accountingapp.domain.transaction.LineItem
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
 import com.accountingapp.domain.transaction.TransactionType
 import com.accountingapp.data.db.Account as AccountRow
+import com.accountingapp.data.db.Card as CardRow
+import com.accountingapp.data.db.Card_payment as CardPaymentRow
 import com.accountingapp.data.db.Category as CategoryRow
 import com.accountingapp.data.db.Line_item as LineItemRow
+import com.accountingapp.data.db.Points_record as PointsRecordRow
 import com.accountingapp.data.db.Record as RecordRow
+import com.accountingapp.data.db.Reconciliation as ReconciliationRow
 import com.accountingapp.data.db.Recurring_rule as RecurringRuleRow
 import com.accountingapp.data.db.Store as StoreRow
 
@@ -56,6 +75,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
                 initial_rate = account.initialRate?.micros,
+                points_unit = account.pointsUnit,
+                initial_points = account.initialPoints,
             )
             queries.updateAccount(
                 id = account.id,
@@ -68,6 +89,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
                 currency = account.currency.name,
                 minimum_balance = account.minimumBalance,
                 initial_rate = account.initialRate?.micros,
+                points_unit = account.pointsUnit,
+                initial_points = account.initialPoints,
             )
         }
     }
@@ -83,6 +106,8 @@ class SqlDelightAccountRepository(database: AccountingDatabase) : AccountReposit
         currency = Currency.valueOf(currency),
         minimumBalance = minimum_balance,
         initialRate = initial_rate?.let(ExchangeRate::ofMicros),
+        pointsUnit = points_unit,
+        initialPoints = initial_points,
     )
 }
 
@@ -101,6 +126,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
                 name = category.name,
                 enabled = category.enabled.toLong(),
                 created_order = category.createdOrder,
+                fixed = category.fixed.toLong(),
             )
             queries.updateCategory(
                 id = category.id,
@@ -108,6 +134,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
                 name = category.name,
                 enabled = category.enabled.toLong(),
                 created_order = category.createdOrder,
+                fixed = category.fixed.toLong(),
             )
         }
     }
@@ -118,6 +145,7 @@ class SqlDelightCategoryRepository(database: AccountingDatabase) : CategoryRepos
         name = name,
         enabled = enabled != 0L,
         createdOrder = created_order,
+        fixed = fixed != 0L,
     )
 }
 
@@ -156,6 +184,13 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
                 receipt_discount = transaction.receiptDiscount,
+                card_id = transaction.cardId,
+                consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
+                twd_amount = transaction.twdAmount,
+                reward = transaction.reward,
+                reward_manual = transaction.rewardManual.toLong(),
+                reward_for_id = transaction.rewardForId,
+                fee = transaction.fee,
             )
             queries.updateRecord(
                 id = transaction.id,
@@ -173,6 +208,13 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
                 saved_at = transaction.savedAt,
                 store_id = transaction.storeId,
                 receipt_discount = transaction.receiptDiscount,
+                card_id = transaction.cardId,
+                consumption_currency = transaction.consumptionCurrency.name.takeIf { transaction.cardId != null },
+                twd_amount = transaction.twdAmount,
+                reward = transaction.reward,
+                reward_manual = transaction.rewardManual.toLong(),
+                reward_for_id = transaction.rewardForId,
+                fee = transaction.fee,
             )
             if (transaction.lineItems !== ItemsNotRead) {
                 queries.deleteLineItemsOf(transaction.id)
@@ -214,9 +256,21 @@ class SqlDelightTransactionRepository(database: AccountingDatabase) : Transactio
         storeId = store_id,
         lineItems = lineItems,
         receiptDiscount = receipt_discount,
+        cardId = card_id,
+        consumptionCurrency = consumption_currency?.let(Currency::valueOf) ?: Currency.TWD,
+        twdAmount = twd_amount,
+        reward = reward,
+        rewardManual = reward_manual != 0L,
+        rewardForId = reward_for_id,
+        fee = fee,
     )
 
     private fun LineItemRow.toDomain() = LineItem(name = name, unitPrice = unit_price, quantity = quantity.toInt(), discount = discount)
+}
+
+/** The writes of one call of the record service in one database transaction: an exception rolls back every one of them. */
+class SqlDelightAtomicWrite(private val database: AccountingDatabase) : AtomicWrite {
+    override fun <T> run(block: () -> T): T = database.transactionWithResult { block() }
 }
 
 class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository {
@@ -256,6 +310,161 @@ class SqlDelightStoreRepository(database: AccountingDatabase) : StoreRepository 
     )
 }
 
+class SqlDelightPointsRecordRepository(database: AccountingDatabase) : PointsRecordRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): PointsRecord? = queries.selectPointsRecord(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<PointsRecord> = queries.selectAllPointsRecords().executeAsList().map { it.toDomain() }
+
+    override fun getOf(accountId: String): List<PointsRecord> =
+        queries.selectPointsRecordsOf(accountId).executeAsList().map { it.toDomain() }
+
+    override fun save(record: PointsRecord) {
+        queries.transaction {
+            queries.insertPointsRecordIfMissing(
+                id = record.id,
+                account_id = record.accountId,
+                type = record.type.name,
+                points = record.points,
+                date = record.date.isoText(),
+                note = record.note,
+                origin = record.origin.name,
+                saved_at = record.savedAt,
+                created_order = record.createdOrder,
+                reward_for_id = record.rewardForId,
+            )
+            queries.updatePointsRecord(
+                id = record.id,
+                account_id = record.accountId,
+                type = record.type.name,
+                points = record.points,
+                date = record.date.isoText(),
+                note = record.note,
+                origin = record.origin.name,
+                saved_at = record.savedAt,
+                created_order = record.createdOrder,
+                reward_for_id = record.rewardForId,
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deletePointsRecord(id)
+    }
+
+    private fun PointsRecordRow.toDomain() = PointsRecord(
+        id = id,
+        accountId = account_id,
+        type = PointsRecordType.valueOf(type),
+        points = points,
+        date = parseIsoDate(date),
+        note = note,
+        origin = PointsRecordOrigin.valueOf(origin),
+        savedAt = saved_at,
+        createdOrder = created_order,
+        rewardForId = reward_for_id,
+    )
+}
+
+class SqlDelightCardRepository(database: AccountingDatabase) : CardRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): Card? = queries.selectCard(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<Card> = queries.selectAllCards().executeAsList().map { it.toDomain() }
+
+    override fun save(card: Card) {
+        queries.transaction {
+            queries.insertCardIfMissing(
+                id = card.id,
+                name = card.name,
+                bound_account_id = card.boundAccountId,
+                closing_day = card.closingDay?.toLong(),
+                due_day = card.dueDay?.toLong(),
+                reward_rate = card.rewardRate?.hundredths?.toLong(),
+                reward_account_id = card.rewardAccountId,
+                initial_unpaid = card.initialUnpaid,
+                archived = card.archived.toLong(),
+            )
+            queries.updateCard(
+                id = card.id,
+                name = card.name,
+                bound_account_id = card.boundAccountId,
+                closing_day = card.closingDay?.toLong(),
+                due_day = card.dueDay?.toLong(),
+                reward_rate = card.rewardRate?.hundredths?.toLong(),
+                reward_account_id = card.rewardAccountId,
+                initial_unpaid = card.initialUnpaid,
+                archived = card.archived.toLong(),
+            )
+        }
+    }
+
+    private fun CardRow.toDomain() = Card(
+        id = id,
+        name = name,
+        boundAccountId = bound_account_id,
+        closingDay = closing_day?.toInt(),
+        dueDay = due_day?.toInt(),
+        rewardRate = reward_rate?.let { RewardRate.ofHundredths(it.toInt()) },
+        rewardAccountId = reward_account_id,
+        initialUnpaid = initial_unpaid,
+        archived = archived != 0L,
+    )
+}
+
+class SqlDelightCardPaymentRepository(database: AccountingDatabase) : CardPaymentRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(id: String): CardPayment? = queries.selectCardPayment(id).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<CardPayment> = queries.selectAllCardPayments().executeAsList().map { it.toDomain() }
+
+    override fun getOf(cardId: String): List<CardPayment> =
+        queries.selectCardPaymentsOf(cardId).executeAsList().map { it.toDomain() }
+
+    override fun save(payment: CardPayment) {
+        queries.transaction {
+            queries.insertCardPaymentIfMissing(
+                id = payment.id,
+                card_id = payment.cardId,
+                amount = payment.amount,
+                date = payment.date.isoText(),
+                account_id = payment.accountId,
+                note = payment.note,
+                created_order = payment.createdOrder,
+                saved_at = payment.savedAt,
+            )
+            queries.updateCardPayment(
+                id = payment.id,
+                card_id = payment.cardId,
+                amount = payment.amount,
+                date = payment.date.isoText(),
+                account_id = payment.accountId,
+                note = payment.note,
+                created_order = payment.createdOrder,
+                saved_at = payment.savedAt,
+            )
+        }
+    }
+
+    override fun delete(id: String) {
+        queries.deleteCardPayment(id)
+    }
+
+    private fun CardPaymentRow.toDomain() = CardPayment(
+        id = id,
+        cardId = card_id,
+        amount = amount,
+        date = parseIsoDate(date),
+        accountId = account_id,
+        note = note,
+        createdOrder = created_order,
+        savedAt = saved_at,
+    )
+}
+
 class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase) : RecurringRuleRepository {
     private val queries = database.accountingQueries
     private val transactions = SqlDelightTransactionRepository(database)
@@ -283,6 +492,10 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 generated = rule.generated.toLong(),
                 rate = rule.rate?.micros,
                 amount_in = rule.amountIn,
+                interval_days = rule.intervalDays?.toLong(),
+                card_id = rule.cardId,
+                consumption_currency = rule.consumptionCurrency.name.takeIf { rule.cardId != null },
+                fee = rule.fee,
             )
             queries.updateRecurringRule(
                 id = rule.id,
@@ -301,6 +514,10 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
                 generated = rule.generated.toLong(),
                 rate = rule.rate?.micros,
                 amount_in = rule.amountIn,
+                interval_days = rule.intervalDays?.toLong(),
+                card_id = rule.cardId,
+                consumption_currency = rule.consumptionCurrency.name.takeIf { rule.cardId != null },
+                fee = rule.fee,
             )
         }
     }
@@ -334,6 +551,10 @@ class SqlDelightRecurringRuleRepository(private val database: AccountingDatabase
         generated = generated != 0L,
         rate = rate?.let(ExchangeRate::ofMicros),
         amountIn = amount_in,
+        intervalDays = interval_days?.toInt(),
+        cardId = card_id,
+        consumptionCurrency = consumption_currency?.let(Currency::valueOf) ?: Currency.TWD,
+        fee = fee,
     )
 }
 
@@ -360,6 +581,59 @@ class SqlDelightBudgetRepository(database: AccountingDatabase) : BudgetRepositor
             amount = (setting as? BudgetSetting.Amount)?.amount,
         )
     }
+}
+
+/** The kind of the object in the column `kind` of the table `reconciliation`. */
+private const val KIND_ACCOUNT = "ACCOUNT"
+private const val KIND_CARD = "CARD"
+
+class SqlDelightReconciliationRepository(database: AccountingDatabase) : ReconciliationRepository {
+    private val queries = database.accountingQueries
+
+    override fun get(key: ReconciliationKey): ReconciliationEntry? =
+        queries.selectReconciliation(key.target.kind(), key.target.id, key.month.toIsoText()).executeAsOneOrNull()?.toDomain()
+
+    override fun getAll(): List<ReconciliationEntry> = queries.selectAllReconciliations().executeAsList().map { it.toDomain() }
+
+    override fun getOfMonth(month: YearMonth): List<ReconciliationEntry> =
+        queries.selectReconciliationsOfMonth(month.toIsoText()).executeAsList().map { it.toDomain() }
+
+    override fun save(entry: ReconciliationEntry) {
+        val key = entry.key
+        queries.transaction {
+            queries.insertReconciliationIfMissing(
+                kind = key.target.kind(),
+                target_id = key.target.id,
+                month = key.month.toIsoText(),
+                actual_amount = entry.actualAmount,
+                status = entry.status.name,
+                reconcile_date = entry.reconcileDate?.isoText(),
+            )
+            queries.updateReconciliation(
+                kind = key.target.kind(),
+                target_id = key.target.id,
+                month = key.month.toIsoText(),
+                actual_amount = entry.actualAmount,
+                status = entry.status.name,
+                reconcile_date = entry.reconcileDate?.isoText(),
+            )
+        }
+    }
+
+    private fun ReconciliationTarget.kind(): String = when (this) {
+        is ReconciliationTarget.OfAccount -> KIND_ACCOUNT
+        is ReconciliationTarget.OfCard -> KIND_CARD
+    }
+
+    private fun ReconciliationRow.toDomain() = ReconciliationEntry(
+        key = ReconciliationKey(
+            target = if (kind == KIND_CARD) ReconciliationTarget.OfCard(target_id) else ReconciliationTarget.OfAccount(target_id),
+            month = parseYearMonth(month),
+        ),
+        actualAmount = actual_amount,
+        status = ReconciliationStatus.valueOf(status),
+        reconcileDate = reconcile_date?.let(::parseIsoDate),
+    )
 }
 
 private fun Boolean.toLong(): Long = if (this) 1L else 0L

@@ -1,7 +1,10 @@
 package com.accountingapp.app.theme
 
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // The budget card of the stage 2 frames (QA round 4, part C).
 
@@ -42,3 +45,15 @@ fun tealFinanceBudgetCardHeight(hasBar: Boolean): Dp =
     TEAL_FINANCE_BUDGET_CARD_CONTENT_INSET * 2 + TEAL_FINANCE_BUDGET_TITLE_LINE + TEAL_FINANCE_BUDGET_CARD_GAP +
         tealFinanceBudgetSummaryHeight() + if (hasBar) TEAL_FINANCE_BUDGET_CARD_GAP + TEAL_FINANCE_BUDGET_BAR_HEIGHT else 0.dp
 
+
+/** The smallest size of a label or an amount of a budget card that does not fit its column, and the step between two sizes. */
+private val TEAL_FINANCE_BUDGET_SUMMARY_MIN_TEXT_SIZE = 8.sp
+private val TEAL_FINANCE_BUDGET_SUMMARY_TEXT_STEP = 0.5.sp
+
+/** A text of the summary of a budget card draws in the size of [style], and in a smaller one when it does not fit its column. */
+fun tealFinanceBudgetSummaryAutoSize(style: TextStyle): TextAutoSize =
+    TextAutoSize.StepBased(
+        minFontSize = TEAL_FINANCE_BUDGET_SUMMARY_MIN_TEXT_SIZE,
+        maxFontSize = style.fontSize,
+        stepSize = TEAL_FINANCE_BUDGET_SUMMARY_TEXT_STEP,
+    )

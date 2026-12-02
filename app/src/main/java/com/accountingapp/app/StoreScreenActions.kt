@@ -19,6 +19,48 @@ internal interface BlockingRunner {
     suspend fun <T> run(block: () -> T): T
 }
 
+/**
+ * The guarded launch that the action classes of the pages share: [launch] runs a block in [scope]; an error that no model caught
+ * (a cancelled coroutine is not one) calls [onFailure] and ends [working]; [tap] starts a tap that reads first only when no such
+ * tap runs, so a second tap does nothing.
+ */
+internal class GuardedLaunch(private val scope: CoroutineScope, private val onFailure: () -> Unit) {
+    /** True while a tap that reads first runs. */
+    var working = false
+        private set
+
+    fun failed() {
+        working = false
+        onFailure()
+    }
+
+    fun launch(after: () -> Unit = {}, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                rethrowCancellation(e)
+                failed()
+            } finally {
+                after()
+            }
+        }
+    }
+
+    /** Starts [run] when no tap runs and the model [accepts] taps; [working] is true until it ends, and then [after] runs. */
+    fun tap(accepts: Boolean, after: () -> Unit = {}, run: suspend () -> Unit) {
+        if (working || !accepts) return
+        working = true
+        launch(
+            after = {
+                working = false
+                after()
+            },
+            block = run,
+        )
+    }
+}
+
 /** What the add and edit dialog sends: one handler for each field and each button. */
 internal class StoreFormHandlers(
     val onName: (String) -> Unit,
@@ -46,28 +88,12 @@ internal class StoreScreenActions(
     var model by mutableStateOf<StoreListModel?>(null)
         private set
 
-    /** True while a tap that reads first (edit, disable) runs: a second tap does nothing. */
-    private var working = false
+    /** The guarded launches of the page; an error that no model caught (the database cannot open) shows the query failure. */
+    private val guard = GuardedLaunch(scope) { screen.failed(hasModel = model != null) }
 
-    /** An error that no model caught (the database cannot open): the query failure shows. */
-    private fun failed() {
-        working = false
-        screen.failed(hasModel = model != null)
-    }
+    private fun failed() = guard.failed()
 
-    /** Runs [block] in the scope; an error that no model caught shows the failure, and [after] runs at the end. */
-    private fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) {
-        scope.launch {
-            try {
-                block()
-            } catch (e: Exception) {
-                rethrowCancellation(e)
-                failed()
-            } finally {
-                after()
-            }
-        }
-    }
+    private fun launchGuarded(after: () -> Unit = {}, block: suspend () -> Unit) = guard.launch(after, block)
 
     /** Enters the page: [create] makes the model (it opens the database), then the page shows the loading state and the first read. */
     suspend fun enter(create: suspend () -> StoreListModel) {
@@ -85,9 +111,7 @@ internal class StoreScreenActions(
     /** One tap that reads first (edit, disable); a second tap while it runs does nothing. */
     private fun tap(run: suspend (StoreListModel) -> Unit) {
         val m = model ?: return
-        if (working || !m.acceptsTaps) return
-        working = true
-        launchGuarded(after = { working = false }) { run(m) }
+        guard.tap(m.acceptsTaps) { run(m) }
     }
 
     // --- the page ---

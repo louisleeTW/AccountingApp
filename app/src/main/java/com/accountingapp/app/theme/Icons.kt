@@ -110,6 +110,18 @@ object TealFinanceIcons {
 
     val Add: ImageVector = icon("add", 18f, "M14.25,9.75H9.75V14.25H8.25V9.75H3.75V8.25H8.25V3.75H9.75V8.25H14.25V9.75Z")
 
+    /** The `fact_check` icon of the button 對帳 on the home page (frame node 244:88, 18 across; path of the Figma asset). */
+    val FactCheck: ImageVector = icon(
+        "fact_check", 18f,
+        "M15 2.25H3C2.175 2.25 1.5 2.925 1.5 3.75V14.25C1.5 15.075 2.175 15.75 3 15.75H15C15.825 15.75 16.5 15.075 16.5 14.25V3.75C16.5 2.925 15.825 2.25 15 2.25ZM7.5 12.75H3.75V11.25H7.5V12.75ZM7.5 9.75H3.75V8.25H7.5V9.75ZM7.5 6.75H3.75V5.25H7.5V6.75ZM11.115 11.25L9 9.135L10.0575 8.0775L11.115 9.135L13.2375 7.0125L14.3025 8.25L11.115 11.25Z",
+    )
+
+    /** The `undo` icon of the row action 取消對帳 of the reconciliation page (frame node 261:318; path of the Figma asset). */
+    val Undo: ImageVector = icon(
+        "undo", 24f,
+        "M12.5 8C9.85 8 7.45 8.99 5.6 10.6L2 7V16H11L7.38 12.38C8.77 11.22 10.54 10.5 12.5 10.5C16.04 10.5 19.05 12.81 20.1 16L22.47 15.22C21.08 11.03 17.15 8 12.5 8Z",
+    )
+
     /** The Material `pause` action icon of an active recurring rule. */
     val Pause: ImageVector = ImageVector.Builder(
         name = "pause", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,

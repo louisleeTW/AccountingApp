@@ -5,8 +5,10 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,8 +22,8 @@ import kotlin.test.assertTrue
  */
 class AccountScreenLogicTest {
     private val accountRepo = InMemoryAccountRepository()
-    private val accounts = AccountService(accountRepo)
-    private val list = AccountListModel(accounts, BalanceService(accountRepo, InMemoryTransactionRepository()))
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
+    private val list = AccountListModel(accounts, BalanceService(accountRepo, InMemoryTransactionRepository(), InMemoryPointsRecordRepository()))
     private val formModel = AccountFormModel(accounts)
 
     private fun cardOf(name: String, showArchived: Boolean = false) = list.load(showArchived).rows.first { it.name == name }

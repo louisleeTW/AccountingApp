@@ -1,10 +1,20 @@
 package com.accountingapp.app
 
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.presentation.RecordFormModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.coroutines.CoroutineContext
+
+/** What a tap or an edit on the card rows of the record form does ([RecordFormSheetActions.cardHandlers]). */
+internal class RecordCardHandlers(
+    val onPaymentMethod: (String) -> Unit,
+    val onConsumptionCurrency: (String) -> Unit,
+    val onCredited: (String) -> Unit,
+    val onReward: (String) -> Unit,
+    val onRecalculate: () -> Unit,
+)
 
 /**
  * Every handler of the two sheets and the add store dialog of the record form: what a tap on a sort option, a store, a button, or a
@@ -52,5 +62,17 @@ internal class RecordFormSheetActions(
         onRetry = { if (screen.retryPastItems(m)) scope.launch { screen.loadPastItems(m, runner) } },
         onBringIn = { screen.bringInPastItems(m) },
         onCancel = { screen.cancelPastItems(m) },
+    )
+
+    /**
+     * The handlers of the card rows: each change goes to the model and its new state to the screen. An id that is no currency changes
+     * nothing (the options of 消費幣別 are the currency codes).
+     */
+    fun cardHandlers(m: RecordFormModel) = RecordCardHandlers(
+        onPaymentMethod = { id -> screen.edit(m) { selectPaymentMethod(id) } },
+        onConsumptionCurrency = { code -> Currency.entries.firstOrNull { it.name == code }?.let { c -> screen.edit(m) { selectConsumptionCurrency(c) } } },
+        onCredited = { text -> screen.edit(m) { setCredited(text) } },
+        onReward = { text -> screen.edit(m) { setReward(text) } },
+        onRecalculate = { screen.edit(m) { tapRecalculate() } },
     )
 }

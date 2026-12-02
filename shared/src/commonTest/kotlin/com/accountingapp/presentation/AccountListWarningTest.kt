@@ -9,9 +9,11 @@ import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
 import com.accountingapp.domain.balance.BalanceService
 import com.accountingapp.domain.balance.isBelowMinimumBalance
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.TransactionDraft
@@ -29,10 +31,10 @@ class AccountListWarningTest {
     private val accountRepo = InMemoryAccountRepository()
     private val categoryRepo = InMemoryCategoryRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val categories = CategoryService(categoryRepo)
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = InMemoryStoreRepository())
-    private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo))
+    private val model = AccountListModel(accounts, BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository()))
     private val food = categories.add(CategoryType.EXPENSE, "餐飲")
     private val salary = categories.add(CategoryType.INCOME, "薪資")
 
@@ -298,7 +300,7 @@ class AccountListWarningTest {
 
     private fun modelWithFailingSave(): Pair<AccountListModel, FaultyAccountRepository> {
         val repo = FaultyAccountRepository(accountRepo)
-        return AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo)) to repo
+        return AccountListModel(AccountService(repo, InMemoryPointsRecordRepository(), InMemoryCardRepository()), BalanceService(repo, transactionRepo, InMemoryPointsRecordRepository())) to repo
     }
 
     @Test
@@ -347,7 +349,7 @@ class AccountListWarningTest {
     fun anAccountThatVanishesDuringTheArchiveKeepsTheDialogOpenWithTheArchiveMessage() {
         val a = accounts.create(name = "活存A", type = AccountType.CURRENT, initialBalance = 0)
         val repo = VanishingAccountRepository(accountRepo)
-        val vanishing = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
+        val vanishing = AccountListModel(AccountService(repo, InMemoryPointsRecordRepository(), InMemoryCardRepository()), BalanceService(repo, transactionRepo, InMemoryPointsRecordRepository()))
 
         val outcome = vanishing.archive(a.id)
 
@@ -413,7 +415,7 @@ class AccountListWarningTest {
     @Test
     fun aFailedQueryGivesTheQueryFailureMessageAndTheTableKeepsThePreviousRows() {
         val repo = FaultyAccountRepository(accountRepo)
-        val failing = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
+        val failing = AccountListModel(AccountService(repo, InMemoryPointsRecordRepository(), InMemoryCardRepository()), BalanceService(repo, transactionRepo, InMemoryPointsRecordRepository()))
         accounts.create("一年期定存", AccountType.FIXED_DEPOSIT, 100_000)
         accounts.create("現金", AccountType.CASH, 3_200)
         val first = failing.load(false)
@@ -432,7 +434,7 @@ class AccountListWarningTest {
     @Test
     fun aCancelledSaveIsNotReportedAsAFailedSave() {
         val repo = FaultyAccountRepository(accountRepo)
-        val cancelling = AccountListModel(AccountService(repo), BalanceService(repo, transactionRepo))
+        val cancelling = AccountListModel(AccountService(repo, InMemoryPointsRecordRepository(), InMemoryCardRepository()), BalanceService(repo, transactionRepo, InMemoryPointsRecordRepository()))
         val active = accounts.create("活存A", AccountType.CURRENT, 0)
         val old = accounts.create("活存B", AccountType.CURRENT, 0)
         accounts.archive(old.id)

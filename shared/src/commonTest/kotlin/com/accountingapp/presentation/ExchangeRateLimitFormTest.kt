@@ -8,12 +8,14 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.balance.BalanceService
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.money.TwdConversion
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.rate.RateFetchResult
 import com.accountingapp.domain.recurring.RecurringFixture
 import com.accountingapp.domain.recurring.RecurringPeriod
@@ -30,6 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /** The texts of the upper limit of an exchange rate (9,999.999999), shared by the tests of the three forms. */
 private object RateLimitTexts {
@@ -47,7 +50,7 @@ private object RateLimitTexts {
 }
 
 class ExchangeRateLimitAccountFormTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val model = AccountFormModel(service)
 
     private fun form(rate: String, currency: Currency = Currency.USD) = AddAccountForm(
@@ -102,8 +105,8 @@ class ExchangeRateLimitAccountFormTest {
 
     @Test
     fun aNewAccountSavesTheLimitAndAFormAboveItSavesNothing() {
-        assertIs<AccountSaveOutcome.Saved>(model.create(form("9,999.999999")))
-        assertEquals(9_999_999_999L, service.list().single().initialRate!!.micros)
+        assertIs<AccountSaveOutcome.Saved>(model.create(form("9,999.999999")), "the form with the rate 9,999.999999 (9999999999 millionths) saves a new account")
+        assertEquals(9_999_999_999L, service.list().single().initialRate!!.micros, "the stored rate of the new account is 9999.999999 (9999999999 millionths)")
 
         val refused = model.create(form("10000").copy(name = "另一個"))
 
@@ -121,8 +124,8 @@ class ExchangeRateLimitAccountFormTest {
         assertEquals(AccountSaveOutcome.Failed("儲存失敗，請重新操作。"), refused)
         assertEquals(ExchangeRate.parse("31"), service.get(created.id)!!.initialRate)
 
-        assertIs<AccountSaveOutcome.Saved>(model.update(created.id, form("9999.999999")))
-        assertEquals(9_999_999_999L, service.get(created.id)!!.initialRate!!.micros)
+        assertIs<AccountSaveOutcome.Saved>(model.update(created.id, form("9999.999999")), "the form with the rate 9999.999999 (9999999999 millionths) saves a changed account")
+        assertEquals(9_999_999_999L, service.get(created.id)!!.initialRate!!.micros, "the stored rate of the changed account is 9999.999999 (9999999999 millionths)")
     }
 }
 
@@ -209,10 +212,10 @@ class ExchangeRateLimitRecordFormTest {
         assertFalse(m.view().canSave)
 
         m.setRate("9,999.999999")
-        assertNull(m.view().rateError)
-        assertTrue(m.view().canSave)
-        assertIs<SaveOutcome.Saved>(f.save(m))
-        assertEquals(9_999_999_999L, f.transactionRepo.get(saved.id)!!.rate!!.micros)
+        assertNull(m.view().rateError, "the rate 9,999.999999 has no message")
+        assertTrue(m.view().canSave, "the rate 9,999.999999 lets the save start")
+        assertIs<SaveOutcome.Saved>(f.save(m), "the edited record with the rate 9999.999999 (9999999999 millionths) saves")
+        assertEquals(9_999_999_999L, f.transactionRepo.get(saved.id)!!.rate!!.micros, "the stored rate of the edited record is 9999.999999 (9999999999 millionths)")
     }
 
     @Test
@@ -303,8 +306,11 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
         assertEquals("-", view.twdValueText)
         assertFalse(view.canSave)
-        assertNull(m.beginSave())
+        // The save runs when the form lets it start, so the store check below does not depend on the refusal of 儲存.
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
         // The fetch ended and set no fetch failure message.
         assertFalse(view.fetchingRate)
         assertNull(view.state.fetchError)
@@ -324,11 +330,46 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals(RateLimitTexts.RECORD_MESSAGE, view.rateError)
         assertEquals("", view.form.amountInText)
         assertFalse(view.canSave)
-        assertNull(m.beginSave())
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
         assertFalse(view.fetchingRate)
         assertNull(view.state.fetchError)
         assertNull(view.banner)
+    }
+
+    /**
+     * The store proof of step 1 alone: 儲存 is pressed on the refused form and the save runs when the form lets it start. The
+     * store check comes before the refusal check, so it fails when no later guard stops a rate above the limit.
+     */
+    @Test
+    fun step1ThePressOnSaveOfAFetchedRateOf10000OnAUsdExpenseWritesNoRecord() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
+    }
+
+    /** The store proof of step 2 alone, for the transfer from TWD to USD. */
+    @Test
+    fun step2ThePressOnSaveOfAFetchedRateOf10000OnATransferFromTwdToUsdWritesNoRecord() {
+        val m = f.transferForm(f.twd("活存"), f.usd("美元"))
+        m.setAmount("3215")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.transactionRepo.getAll())
+        assertNull(request)
     }
 
     @Test
@@ -343,6 +384,22 @@ class ExchangeRateLimitRecordFormTest {
         assertEquals("9999.999999", view.form.rateText)
         assertNull(view.rateError)
         assertTrue(view.canSave)
+    }
+
+    /** The control of steps 1 and 2: the same save path stores a record when the rate is the limit, so an empty store above means a refusal. */
+    @Test
+    fun aFetchedRateOfTheLimitSavesANewRecordThatHoldsThatRate() {
+        val m = f.expenseForm(f.usd("美元"))
+        m.setAmount("10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+        f.fetch(m)
+
+        assertIs<SaveOutcome.Saved>(f.save(m), "a fetched rate of 9999.999999 (9999999999 millionths) saves a new record")
+
+        assertEquals(
+            listOf(9_999_999_999L), f.transactionRepo.getAll().map { it.rate!!.micros },
+            "the new record holds the rate 9999.999999 (9999999999 millionths)",
+        )
     }
 }
 
@@ -443,10 +500,10 @@ class ExchangeRateLimitRuleFormTest {
         assertFalse(m.canSave)
 
         m.setRate("9,999.999999")
-        assertNull(m.error(RecurringField.Rate))
-        assertTrue(m.canSave)
-        assertIs<RecurringSaveOutcome.Saved>(f.save(m))
-        assertEquals(9_999_999_999L, f.storedRule().rate!!.micros)
+        assertNull(m.error(RecurringField.Rate), "the rate 9,999.999999 has no message")
+        assertTrue(m.canSave, "the rate 9,999.999999 lets the save start")
+        assertIs<RecurringSaveOutcome.Saved>(f.save(m), "the edited rule with the rate 9999.999999 (9999999999 millionths) saves")
+        assertEquals(9_999_999_999L, f.storedRule().rate!!.micros, "the stored rate of the edited rule is 9999.999999 (9999999999 millionths)")
     }
 
     // ---- case INVAL-006, steps 3 and 4: the rule form of a USD expense of USD 10.00 ----
@@ -461,12 +518,29 @@ class ExchangeRateLimitRuleFormTest {
         assertEquals("10000.00", m.state.form.rateText)
         assertEquals(RateLimitTexts.RECORD_MESSAGE, m.error(RecurringField.Rate))
         assertFalse(m.canSave)
-        assertNull(m.beginSave())
+        // The save runs when the form lets it start, so the store check below does not depend on the refusal of 儲存.
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
         assertEquals(emptyList(), f.fx.recurring.list())
+        assertNull(request)
         // The fetch ended and set no fetch failure message.
         assertFalse(m.state.fetchingRate)
         assertNull(m.state.fetchError)
         assertNull(m.view().fetchError)
+    }
+
+    /** The store proof of step 3 alone: 儲存 is pressed on the refused rule form and the save runs when the form lets it start. */
+    @Test
+    fun step3ThePressOnSaveOfAFetchedRateOf10000OnAUsdExpenseRuleWritesNoRule() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(10_000_000_000L)) }
+        f.fetch(m)
+
+        val request = m.beginSave()
+        if (request != null) m.finishSave(m.performSave(request))
+
+        assertEquals(emptyList(), f.fx.recurring.list())
+        assertNull(request)
     }
 
     @Test
@@ -480,14 +554,29 @@ class ExchangeRateLimitRuleFormTest {
         assertNull(m.error(RecurringField.Rate))
         assertTrue(m.canSave)
     }
+
+    /** The control of step 3: the same save path stores a rule when the rate is the limit, so an empty store above means a refusal. */
+    @Test
+    fun aFetchedRateOfTheLimitSavesANewRuleThatHoldsThatRate() {
+        val m = f.expenseOn(f.usd, amount = "10.00")
+        f.fetchAnswer = { RateFetchResult.Success(ExchangeRate.ofMicros(9_999_999_999L)) }
+        f.fetch(m)
+
+        assertIs<RecurringSaveOutcome.Saved>(f.save(m), "a fetched rate of 9999.999999 (9999999999 millionths) saves a new rule")
+
+        assertEquals(
+            listOf(9_999_999_999L), f.fx.recurring.list().map { it.rate!!.micros },
+            "the new rule holds the rate 9999.999999 (9999999999 millionths)",
+        )
+    }
 }
 
 /** The result that the user must see: an account with the largest balance at the largest rate does not fail a page. */
 class ExchangeRateLimitPagesTest {
     private val accountRepo = InMemoryAccountRepository()
     private val transactionRepo = InMemoryTransactionRepository()
-    private val accounts = AccountService(accountRepo)
-    private val balances = BalanceService(accountRepo, transactionRepo)
+    private val accounts = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository())
+    private val balances = BalanceService(accountRepo, transactionRepo, InMemoryPointsRecordRepository())
     private val list = AccountListModel(accounts, balances)
     private val home = HomeModel(list)
 
@@ -698,12 +787,40 @@ class ExchangeRateLimitServicesTest {
         f.transactions.edit(storedRecord.id, expense(accUsd, 1_000, ExchangeRate.parse("9999.999999")))
         f.recurring.update(storedRule.id, usdRule(accUsd, ExchangeRate.parse("9999.999999")), f.today)
 
-        assertEquals(9_999_999_999L, f.accounts.get(account.id)!!.initialRate!!.micros)
-        assertEquals(9_999_999_999L, f.transactionRepo.get(record.id)!!.rate!!.micros)
-        assertEquals(9_999_999_999L, f.recurring.get(rule.id)!!.rate!!.micros)
-        assertEquals(9_999_999_999L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros)
-        assertEquals(9_999_999_999L, f.recurring.get(storedRule.id)!!.rate!!.micros)
+        val rateIsLimit = "is 9999.999999 (9999999999 millionths)"
+        assertEquals(9_999_999_999L, f.accounts.get(account.id)!!.initialRate!!.micros, "the initial rate of the new account $rateIsLimit")
+        assertEquals(9_999_999_999L, f.transactionRepo.get(record.id)!!.rate!!.micros, "the rate of the new record $rateIsLimit")
+        assertEquals(9_999_999_999L, f.recurring.get(rule.id)!!.rate!!.micros, "the rate of the new rule $rateIsLimit")
+        assertEquals(9_999_999_999L, f.transactionRepo.get(storedRecord.id)!!.rate!!.micros, "the rate of the edited record $rateIsLimit")
+        assertEquals(9_999_999_999L, f.recurring.get(storedRule.id)!!.rate!!.micros, "the rate of the changed rule $rateIsLimit")
         assertEquals("9999.999999", f.recurring.get(storedRule.id)!!.rate.toString())
         assertEquals(limit, f.transactionRepo.get(record.id)!!.rate)
+    }
+
+    /**
+     * Case BOUND-001: the limit is exactly 9,999.999999 on both sides. The limit itself is saved (a limit one millionth
+     * lower refuses it), and one millionth above it is refused (a limit of 10,000 accepts it). Each message names the
+     * rate, so a failure of a lowered or raised limit shows the value.
+     */
+    @Test
+    fun theLimitIsExactly9999point999999AcceptedAtTheLimitAndRefusedOneMillionthAbove() {
+        val oneAbove = ExchangeRate.ofMicros(9_999_999_999L + 1)
+        assertEquals(9_999_999_999L, ExchangeRate.MAX_MICROS, "the limit is 9999.999999 (9999999999 millionths)")
+        assertEquals(9_999_999_999L, limit.micros, "the text 9999.999999 is 9999999999 millionths")
+
+        // The limit is accepted by the account, the record, and the rule.
+        val account = runCatching {
+            f.accounts.create("Edge USD", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = limit)
+        }.getOrElse { fail("an account with the rate 9999.999999 (9999999999 millionths) is refused: $it") }
+        runCatching { f.transactions.add(expense(account, 1_000, limit)) }
+            .getOrElse { fail("a record with the rate 9999.999999 (9999999999 millionths) is refused: $it") }
+        runCatching { f.recurring.create(usdRule(account, limit), f.today) }
+            .getOrElse { fail("a rule with the rate 9999.999999 (9999999999 millionths) is refused: $it") }
+
+        // One millionth above the limit is refused.
+        assertEquals(10_000_000_000L, oneAbove.micros, "one millionth above 9999.999999 is 10000.000000")
+        assertEquals(tooLarge, errorOf { f.accounts.create("Edge 2", AccountType.CURRENT, 100_000, currency = Currency.USD, initialRate = oneAbove) })
+        assertEquals(tooLarge, errorOf { f.transactions.add(expense(accUsd, 1_000, oneAbove)) })
+        assertEquals(tooLarge, errorOf { f.recurring.create(usdRule(accUsd, oneAbove), f.today) })
     }
 }

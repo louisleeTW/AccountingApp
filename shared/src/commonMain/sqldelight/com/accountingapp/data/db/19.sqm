@@ -1,0 +1,13 @@
+-- Stage 4: the monthly reconciliation (每月對帳): one row for each object (an account or a card) and month with the actual amount that the user
+-- entered, the status, and the date on which the month last became reconciled. Every account, category, record, line item, store, budget,
+-- points record, card, card payment and recurring rule of an installed stage-3 or earlier stage-4 database keeps its rows. A month that
+-- has no row is not reconciled.
+CREATE TABLE reconciliation (
+    kind TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    actual_amount INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    reconcile_date TEXT,
+    PRIMARY KEY (kind, target_id, month)
+);

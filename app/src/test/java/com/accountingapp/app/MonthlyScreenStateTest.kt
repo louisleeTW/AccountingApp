@@ -6,12 +6,14 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.category.CategoryType
 import com.accountingapp.domain.category.InMemoryCategoryRepository
 import com.accountingapp.domain.monthly.MonthlyService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.store.InMemoryStoreRepository
 import com.accountingapp.domain.transaction.InMemoryTransactionRepository
 import com.accountingapp.domain.transaction.Transaction
@@ -55,8 +57,8 @@ class MonthlyScreenStateTest {
     private val storeRepo = InMemoryStoreRepository()
     private val transactions = TransactionService(transactionRepo, accountRepo, categoryRepo, stores = storeRepo)
     private val food = CategoryService(categoryRepo).add(CategoryType.EXPENSE, "餐飲")
-    private val cash: Account = AccountService(accountRepo).create("隨身現金", AccountType.CASH, 0)
-    private val yen: Account = AccountService(accountRepo).create(
+    private val cash: Account = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository()).create("隨身現金", AccountType.CASH, 0)
+    private val yen: Account = AccountService(accountRepo, InMemoryPointsRecordRepository(), InMemoryCardRepository()).create(
         "日本旅遊現金", AccountType.CASH, 0, currency = Currency.JPY, initialRate = ExchangeRate.parse("0.2155"),
     )
 

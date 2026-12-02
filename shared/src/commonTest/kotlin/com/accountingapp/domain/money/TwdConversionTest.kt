@@ -136,6 +136,17 @@ class TwdConversionTest {
     }
 
     @Test
+    fun aRateAtAHalfOfTheSixthDecimalRoundsUp() {
+        // 1 / 2,000,000 = 0.0000005 exactly: the tie goes up
+        assertEquals("0.000001", TwdConversion.rateOf(1, 2_000_000, Currency.JPY)!!.toString())
+        // 1,000 / 3.00 = 333.3333333...; 2,000 / 3.00 = 666.6666666...
+        assertEquals("333.333333", TwdConversion.rateOf(1_000, 300, Currency.USD)!!.toString())
+        assertEquals("666.666667", TwdConversion.rateOf(2_000, 300, Currency.USD)!!.toString())
+        // 1 / 3,000,000 = 0.00000033: below the tie, the rate is 0
+        assertNull(TwdConversion.rateOf(1, 3_000_000, Currency.JPY))
+    }
+
+    @Test
     fun aRateThatRoundsToZeroIsNull() {
         assertNull(TwdConversion.rateOf(1, 999_999_999, Currency.JPY))
     }

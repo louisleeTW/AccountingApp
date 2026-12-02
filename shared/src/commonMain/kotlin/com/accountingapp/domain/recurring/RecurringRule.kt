@@ -1,6 +1,7 @@
 package com.accountingapp.domain.recurring
 
 import com.accountingapp.domain.CalendarDate
+import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.ExchangeRate
 import com.accountingapp.domain.transaction.Transaction
 import com.accountingapp.domain.transaction.TransactionRepository
@@ -15,6 +16,13 @@ enum class RecurringState { ACTIVE, PAUSED }
  * The values follow the currencies of the accounts (週期紀錄.md 金額與匯率): a TWD rule, and a transfer in one currency,
  * have only [amount]; an expense or income of a foreign account has [amount] and [rate]; a transfer between a TWD
  * account and a foreign account has [amount], [rate] and [amountIn]. The record that the rule generates copies them.
+ *
+ * An expense rule can be paid with a card ([cardId]): then [amount] is in [consumptionCurrency], and a foreign
+ * [consumptionCurrency] has the [rate] of the rule. The rule keeps no credited amount (入帳金額): each generated record
+ * works it out as amount x rate. The generated record is on the bound account of the card at that moment, not on [accountId].
+ *
+ * A transfer rule can have a [fee]. A transfer between two accounts of one foreign currency with a fee above 0 has the [rate]; with
+ * no fee it has none. The generated transfer copies the fee (and that rate) of the rule at that moment.
  */
 data class RecurringRule(
     val id: String,
@@ -49,6 +57,18 @@ data class RecurringRule(
     val rate: ExchangeRate? = null,
     /** The amount that the target account gets, in the smallest unit of its currency. Only for a transfer between a TWD account and a foreign account. */
     val amountIn: Long? = null,
+    /** The N of the cycle 每 N 天, 2 to 365. Null for every other cycle, and for every rule of stage 3. */
+    val intervalDays: Int? = null,
+    /** The card of the payment method (付款方式) of an expense rule, or null for 帳戶扣款 and for every rule of stage 3. */
+    val cardId: String? = null,
+    /** The currency of [amount] of a rule with a card: TWD or one of the ten foreign currencies. TWD for a rule without a card. */
+    val consumptionCurrency: Currency = Currency.TWD,
+    /**
+     * Only for a transfer: the fee that the source account pays for each generated transfer, in the smallest unit of the currency of
+     * [accountId], 0 to 999,999,999 whole units (0 is no fee). A transfer between two accounts of one foreign currency with a fee above 0
+     * has the [rate] of the rule. Every other rule, and every rule of stage 3, has 0.
+     */
+    val fee: Long = 0,
 )
 
 /** The values that the user enters to create or edit a rule. */
@@ -64,6 +84,14 @@ data class RecurringRuleDraft(
     val note: String = "",
     val rate: ExchangeRate? = null,
     val amountIn: Long? = null,
+    /** The N of the cycle 每 N 天, 2 to 365. Another cycle keeps no interval, whatever this holds. */
+    val intervalDays: Int? = null,
+    /** For an expense: the card of the payment method, or null for 帳戶扣款. Another type keeps no card, whatever this holds. */
+    val cardId: String? = null,
+    /** With a card: the currency of [amount]. Without a card the rule keeps TWD, whatever this holds. */
+    val consumptionCurrency: Currency = Currency.TWD,
+    /** For a transfer: the fee in the currency of the source account (0 is none). Another type keeps no fee, whatever this holds. */
+    val fee: Long = 0,
 )
 
 interface RecurringRuleRepository {

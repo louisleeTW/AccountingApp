@@ -15,6 +15,57 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /**
+ * The rows of the card parts of the record form, in the order that the frames draw them (`stage-4 新增紀錄 刷卡支出 外幣 已填寫`): 付款方式
+ * and 消費幣別 after 帳戶, 入帳金額 after 匯率 and 取得匯率, 回饋 and 重新計算 after 分類. The rule of each row (which account, type,
+ * card, and category show it) lives in [RecordFormView]; the screen only draws the rows that the view says show.
+ */
+internal enum class RecordCardRow { PaymentMethod, ConsumptionCurrency, Credited, Reward, Recalculate }
+
+/** The card rows that [view] shows, in drawing order. */
+internal fun recordCardRows(view: RecordFormView): List<RecordCardRow> = buildList {
+    if (view.showsPaymentMethod) add(RecordCardRow.PaymentMethod)
+    if (view.showsConsumptionCurrency) add(RecordCardRow.ConsumptionCurrency)
+    if (view.showsCredited) add(RecordCardRow.Credited)
+    if (view.showsReward) add(RecordCardRow.Reward)
+    if (view.showsRecalculate) add(RecordCardRow.Recalculate)
+}
+
+/**
+ * The rows that follow 轉入帳戶 on a transfer, in the order of the frames (`stage-4 新增紀錄 轉帳 手續費 外幣轉新台幣 已填寫`, `stage-4 新增紀錄 轉帳 同一種外幣 手續費 需填匯率`):
+ * 匯率 with 取得匯率, 轉入金額, and 手續費 last. The rule of each row (which accounts and which fee show it) lives in [RecordFormView]; the screen
+ * only draws the rows that the view says show. A form that is not a transfer has none.
+ */
+internal enum class RecordTransferRow { Rate, AmountIn, Fee }
+
+/** The transfer rows that [view] shows, in drawing order. */
+internal fun recordTransferRows(view: RecordFormView): List<RecordTransferRow> = buildList {
+    if (!view.showsToAccount) return@buildList
+    if (view.showsRate) add(RecordTransferRow.Rate)
+    if (view.showsAmountIn) add(RecordTransferRow.AmountIn)
+    if (view.showsFee) add(RecordTransferRow.Fee)
+}
+
+/**
+ * What the fee field draws (frames `stage-4 新增紀錄 轉帳 手續費 空白`, `... 已填寫`, `... 驗證錯誤 含小數`): the label and placeholder of `:shared`, the typed
+ * text, the currency code of the source account at the end of the field (none before a source account is chosen), and the message under it.
+ */
+internal data class RecordFeeField(val label: String, val placeholder: String, val text: String, val unit: String?, val error: String?)
+
+/** The fee field of [view], or null when the form is not a transfer. */
+internal fun recordFeeField(view: RecordFormView): RecordFeeField? =
+    if (view.showsFee) RecordFeeField(view.feeLabel, view.feePlaceholder, view.feeText, view.feeCurrencyCode, view.feeError) else null
+
+/**
+ * What 重新計算 does and says (the frames `stage-4 新增紀錄 刷卡支出 外幣 已填寫` and `stage-4 編輯紀錄 已入帳回饋 該卡沒有回饋率`): it takes a
+ * tap only when the view says so, and the title of a button that is off is the state description that the view holds (none while the
+ * card has a rate and 入帳金額 is not valid).
+ */
+internal data class RecalculateLook(val label: String, val enabled: Boolean, val disabledTitle: String?)
+
+internal fun recalculateLook(view: RecordFormView) =
+    RecalculateLook(view.recalculateLabel, view.recalculateEnabled, view.recalculateDisabledTitle.takeUnless { view.recalculateEnabled })
+
+/**
  * What the record form screen draws: the form, the open dialogs, and the add store dialog, each an immutable value that a model hands
  * out. [publish] puts every new value here after each call of a model, so each edit changes a Compose state that the body reads
  * (a state that is the same value draws nothing new). [choosing] is the sort option that the user picked and whose position is still

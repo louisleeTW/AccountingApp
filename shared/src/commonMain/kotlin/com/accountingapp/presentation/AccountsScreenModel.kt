@@ -30,6 +30,9 @@ enum class AddAccountError(val message: String, val field: AddAccountField) {
     InitialRateNotPositive("初始匯率需大於 0。", AddAccountField.InitialRate),
     InitialRateTooManyDecimals("初始匯率至多六位小數。", AddAccountField.InitialRate),
     InitialRateTooLarge("初始匯率不可大於 9,999.999999。", AddAccountField.InitialRate),
+    PointsUnitTooLong("點數單位最多 5 字。", AddAccountField.PointsUnit),
+    InitialPointsOutOfRange("初始點數需介於 0 與 999,999,999 之間。", AddAccountField.InitialPoints),
+    InitialPointsNotInteger("初始點數需為整數。", AddAccountField.InitialPoints),
 }
 
 sealed class AddAccountResult {
@@ -40,12 +43,13 @@ sealed class AddAccountResult {
 /** Screen logic of the account list and the add-account form. It has no Android types. */
 class AccountsScreenModel(private val service: AccountService) {
     fun accounts(): List<AccountListItem> = service.list().map {
-        AccountListItem(it.id, it.name, typeLabel(it.type), formatAmount(it.initialBalance))
+        AccountListItem(it.id, it.name, accountTypeLabel(it.type), formatAmount(it.initialBalance))
     }
 
     /**
      * Maturity date (from the date picker) and interest rate are optional and are read only for a fixed deposit.
-     * For other types they are ignored, because the form hides them.
+     * For other types they are ignored, because the form hides them. A points account is added by
+     * [AccountFormModel], which has its unit and its initial points; this model refuses it.
      */
     fun add(
         name: String,
@@ -54,6 +58,7 @@ class AccountsScreenModel(private val service: AccountService) {
         maturityDate: CalendarDate? = null,
         interestRateText: String = "",
     ): AddAccountResult {
+        require(type != AccountType.POINTS) { "A points account is added by AccountFormModel." }
         val balance = when (val parsed = parseBalance(balanceText)) {
             is ParsedBalance.Value -> parsed.amount
             is ParsedBalance.Error -> return AddAccountResult.Invalid(parsed.error)
@@ -87,12 +92,6 @@ class AccountsScreenModel(private val service: AccountService) {
     }
 
     private companion object {
-        fun typeLabel(type: AccountType): String = when (type) {
-            AccountType.CURRENT -> "活存"
-            AccountType.FIXED_DEPOSIT -> "定存"
-            AccountType.CASH -> "隨身現金"
-        }
-
         fun formatAmount(amount: Long): String = TwdFormat.twd(amount).replace("NT$ ", "")
     }
 }

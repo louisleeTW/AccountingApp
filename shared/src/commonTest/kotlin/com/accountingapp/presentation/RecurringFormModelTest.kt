@@ -5,7 +5,9 @@ import com.accountingapp.domain.account.Account
 import com.accountingapp.domain.account.AccountRepository
 import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
+import com.accountingapp.domain.card.InMemoryCardRepository
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import com.accountingapp.domain.recurring.RecurringFixture
 import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
@@ -73,7 +75,7 @@ class RecurringFormModelTest {
     private val flakyRules = FlakyRules(fx.ruleRepo)
     private val flakyAccounts = FlakyAccounts(fx.accountRepo)
     private val rules = RecurringService(flakyRules, fx.transactions, fx.accountRepo, fx.categoryRepo)
-    private val accountsForForm = AccountService(flakyAccounts)
+    private val accountsForForm = AccountService(flakyAccounts, InMemoryPointsRecordRepository(), InMemoryCardRepository())
 
     private fun model(editId: String? = null) =
         RecurringFormModel(rules, accountsForForm, fx.categories, today = { fx.today }, editId = editId)
@@ -338,12 +340,12 @@ class RecurringFormModelTest {
     }
 
     @Test
-    fun thePeriodOptionsAreDailyWeeklyMonthlyYearly() {
+    fun thePeriodOptionsAreDailyWeeklyMonthlyYearlyEveryNDays() {
         val m = opened()
 
-        assertEquals(listOf("每日", "每週", "每月", "每年"), labels(m.periodOptions))
+        assertEquals(listOf("每日", "每週", "每月", "每年", "每 N 天"), labels(m.periodOptions))
         assertEquals(
-            listOf(RecurringPeriod.DAILY, RecurringPeriod.WEEKLY, RecurringPeriod.MONTHLY, RecurringPeriod.YEARLY),
+            listOf(RecurringPeriod.DAILY, RecurringPeriod.WEEKLY, RecurringPeriod.MONTHLY, RecurringPeriod.YEARLY, RecurringPeriod.EVERY_N_DAYS),
             m.periodOptions.map { RecurringPeriod.valueOf(it.id) },
         )
     }
@@ -1519,7 +1521,7 @@ class RecurringFormModelTest {
         assertTrue(view.showsCategory)
         assertEquals(listOf("薪資"), labels(view.categoryOptions))
         assertEquals(listOf("活存", "現金"), labels(view.accountOptions))
-        assertEquals(listOf("每日", "每週", "每月", "每年"), labels(view.periodOptions))
+        assertEquals(listOf("每日", "每週", "每月", "每年", "每 N 天"), labels(view.periodOptions))
     }
 
     @Test

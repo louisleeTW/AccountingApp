@@ -5,14 +5,17 @@ import com.accountingapp.domain.account.AccountService
 import com.accountingapp.domain.account.AccountType
 import com.accountingapp.domain.account.InMemoryAccountRepository
 import com.accountingapp.domain.account.InterestRate
+import com.accountingapp.domain.card.InMemoryCardRepository
+import com.accountingapp.domain.points.InMemoryPointsRecordRepository
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AccountsScreenModelTest {
-    private val service = AccountService(InMemoryAccountRepository())
+    private val service = AccountService(InMemoryAccountRepository(), InMemoryPointsRecordRepository(), InMemoryCardRepository())
     private val model = AccountsScreenModel(service)
 
     @Test
@@ -115,5 +118,12 @@ class AccountsScreenModelTest {
         val saved = assertIs<AddAccountResult.Saved>(result)
         assertNull(saved.account.maturityDate)
         assertNull(saved.account.interestRate)
+    }
+
+    @Test
+    fun aPointsAccountIsRefusedBecauseTheAccountFormModelAddsIt() {
+        assertFailsWith<IllegalArgumentException> { model.add("航空哩程", AccountType.POINTS, "0") }
+
+        assertTrue(model.accounts().isEmpty())
     }
 }

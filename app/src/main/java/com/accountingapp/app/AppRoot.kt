@@ -29,8 +29,11 @@ import com.accountingapp.app.theme.TEAL_FINANCE_SNACKBAR_SIDE_MARGIN
 import com.accountingapp.app.theme.TealFinanceIcons
 import com.accountingapp.app.theme.tealFinanceSecondaryTextColor
 import com.accountingapp.domain.category.CategoryType
+import com.accountingapp.presentation.CardPageNavigation
 import com.accountingapp.presentation.CatchUpReloadHold
 import com.accountingapp.presentation.FormLink
+import com.accountingapp.presentation.PaymentFormEntry
+import com.accountingapp.presentation.PaymentFormOrigin
 import com.accountingapp.presentation.PageKind
 import com.accountingapp.presentation.UserMessage
 import com.accountingapp.presentation.nextMessage
@@ -73,7 +76,7 @@ internal class MonthReturnSignal {
     }
 }
 
-private sealed class Page {
+internal sealed class Page {
     data class Main(val tab: Tab) : Page()
     data class AccountForm(val editId: String?) : Page()
     data class RecordForm(val editId: String?) : Page()
@@ -81,10 +84,23 @@ private sealed class Page {
     /** The store list, opened from the home page; it keeps the bottom bar with 首頁 selected (frame 90:2). */
     data object StoreList : Page()
     data class RecurringForm(val editId: String?) : Page()
+    /** The points account page, opened from a points row of the account list; it has no bottom bar (frames 214:103 and the others). */
+    data class PointsAccount(val accountId: String) : Page()
+    /** The card page, opened from a card row of the account list; it has no bottom bar (frames 198:29 and the others). */
+    data class CardPage(val cardId: String) : Page()
+    /** The card add form ([editId] null) or edit form, opened from the account list or the card page; it has no bottom bar (frames 200:28 and the others). */
+    data class CardForm(val editId: String?) : Page()
+    /**
+     * The payment form of the card [cardId]: an add ([entry] `Add`) or the edit of a payment, opened from the card page; [origin] is the page that
+     * opened it. It has no bottom bar (frames 202:584 and the others).
+     */
+    data class PaymentForm(val cardId: String, val entry: PaymentFormEntry, val origin: PaymentFormOrigin) : Page()
+    /** The reconciliation page, opened by the button 對帳 of the home page; it has no bottom bar (frames 260:3 and the others). */
+    data object Reconciliation : Page()
 }
 
 /** The kind of each page, for the decision of `:shared` about the end of a catch-up. */
-private fun Page.kind(): PageKind = when (this) {
+internal fun Page.kind(): PageKind = when (this) {
     is Page.Main -> when (tab) {
         Tab.Home -> PageKind.Home
         Tab.Accounts -> PageKind.AccountList
@@ -98,6 +114,13 @@ private fun Page.kind(): PageKind = when (this) {
     // A page that opens from the home page, with the bottom bar: the snackbar and the catch-up treat it as the home page.
     Page.StoreList -> PageKind.Home
     is Page.RecurringForm -> PageKind.RecurringForm
+    is Page.PointsAccount -> PageKind.PointsAccount
+    is Page.CardPage -> PageKind.CardPage
+    is Page.CardForm -> PageKind.CardForm
+    is Page.PaymentForm -> paymentFormPageKind(entry)
+    // A page of the account area with no bottom bar and no text field of its own: it takes the snackbar 16 above the screen bottom, the
+    // reload after a catch-up, and no keyboard inset, as the card page does.
+    Page.Reconciliation -> PageKind.CardPage
 }
 
 /**
@@ -108,6 +131,8 @@ private fun Page.kind(): PageKind = when (this) {
 fun AppRoot(app: AppContainer, starts: Int = 0) {
     var page by remember { mutableStateOf<Page>(Page.Main(Tab.Home)) }
     var returnTab by remember { mutableStateOf(Tab.Home) }
+    // The card page that the record form was opened from (a tap on a card expense or a card refund): the end of the form returns to it.
+    var recordReturnCard by remember { mutableStateOf<String?>(null) }
     val monthReturn = remember { MonthReturnSignal() }
     var reload by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<UserMessage?>(null) }
@@ -153,21 +178,74 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
     fun openLink(link: FormLink) {
         when (link) {
             // The account form returns to the account list after a save or a cancel.
-            FormLink.ToAddAccount -> { returnTab = Tab.Accounts; page = Page.AccountForm(null) }
-            is FormLink.ToAddCategory -> { pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
+            FormLink.ToAddAccount -> { recordReturnCard = null; returnTab = Tab.Accounts; page = Page.AccountForm(null) }
+            is FormLink.ToAddCategory -> { recordReturnCard = null; pendingCategoryAdd = link.type; page = Page.Main(Tab.Categories) }
         }
     }
     fun back(text: String?, error: Boolean) {
         text?.let { say(it, error) }
         reload++
-        monthReturn.onBackFromRecord(returnTab)
-        page = Page.Main(returnTab)
+        val card = recordReturnCard
+        recordReturnCard = null
+        if (card != null) {
+            // The edit of a card record ends: the card page shows again and reads its rows again.
+            monthReturn.onBackFromRecord(Tab.Accounts)
+            page = Page.CardPage(card)
+        } else {
+            monthReturn.onBackFromRecord(returnTab)
+            page = Page.Main(returnTab)
+        }
+    }
+    // A tap on a record of the card page: the existing edit of a record opens; a tap on a payment row or on 繳款 opens the payment form.
+    fun openFromCardPage(cardId: String, navigation: CardPageNavigation) {
+        when (navigation) {
+            is CardPageNavigation.Record -> { recordReturnCard = cardId; page = Page.RecordForm(navigation.recordId) }
+            // The edit form of the card; its end returns to the card page (信用卡-新增編輯.md 情境).
+            CardPageNavigation.EditCard -> { recordReturnCard = null; page = Page.CardForm(cardId) }
+            // The payment form: an add for this card, or the edit of a payment row (信用卡-信用卡頁.md 點擊繳款, 點擊紀錄列); its end returns to the card page.
+            is CardPageNavigation.Payment -> { recordReturnCard = null; page = Page.PaymentForm(cardId, PaymentFormEntry.Edit(navigation.paymentId), PaymentFormOrigin.CardPage) }
+            CardPageNavigation.NewPayment -> { recordReturnCard = null; page = Page.PaymentForm(cardId, PaymentFormEntry.Add(cardId), PaymentFormOrigin.CardPage) }
+        }
+    }
+    // The card form ends: the page before it shows again and reads again, with the message (an error or a success). The model can name the
+    // card page or the account list ([cardFormDestination]).
+    fun leaveCardForm(editId: String?, leave: CardFormLeave) {
+        leave.message?.let { say(it, leave.isError) }
+        reload++
+        monthReturn.onBackFromRecord(Tab.Accounts)
+        when (val destination = cardFormDestination(editId, leave.target)) {
+            CardFormDestination.AccountList -> { returnTab = Tab.Accounts; page = Page.Main(Tab.Accounts) }
+            is CardFormDestination.CardPage -> page = Page.CardPage(destination.cardId)
+        }
+    }
+
+    // The payment form ends: the page before it shows again (it reads again when the form says so), with the message (an error or a success).
+    fun leavePaymentForm(cardId: String, leave: PaymentFormLeave) {
+        leave.message?.let { say(it, leave.isError) }
+        if (leave.reload) reload++
+        when (val destination = paymentFormDestination(leave.returnTo, cardId)) {
+            is PaymentFormDestination.CardPage -> {
+                monthReturn.onBackFromRecord(Tab.Accounts)
+                page = Page.CardPage(destination.cardId)
+            }
+            is PaymentFormDestination.MonthList -> {
+                returnTab = Tab.Month
+                monthReturn.onBackFromRecord(Tab.Month)
+                page = Page.Main(Tab.Month)
+            }
+        }
     }
 
     val current = page
     if (current is Page.Main && current.tab != Tab.Home) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.RecurringList) BackHandler { page = Page.Main(Tab.Home); reload++ }
     if (current is Page.StoreList) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    // The system back key of the reconciliation page returns to the home page, as `arrow_back` does; the home page reads again.
+    if (current is Page.Reconciliation) BackHandler { page = Page.Main(Tab.Home); reload++ }
+    // The system back key of the points account page returns to the account list, as `arrow_back` does.
+    if (current is Page.PointsAccount) BackHandler { back(null, false) }
+    // The system back key of the card page returns to the account list, as `arrow_back` does.
+    if (current is Page.CardPage) BackHandler { back(null, false) }
 
     CompositionLocalProvider(LocalDialogLayers provides dialogLayers) {
         // A form page moves above the keyboard (`takesKeyboardInset` of `:shared`). `imePadding` sits outside the Scaffold, so the
@@ -210,24 +288,60 @@ fun AppRoot(app: AppContainer, starts: Int = 0) {
                                 onAddRecord = { returnTab = Tab.Home; page = Page.RecordForm(null) },
                                 onOpenRecurring = { page = Page.RecurringList },
                                 onOpenStores = { page = Page.StoreList },
+                                onOpenReconciliation = { page = Page.Reconciliation },
                             )
                             Tab.Accounts -> AccountListScreen(
                                 app, reload, ::say,
                                 onAdd = { returnTab = Tab.Accounts; page = Page.AccountForm(null) },
                                 onEdit = { returnTab = Tab.Accounts; page = Page.AccountForm(it) },
                                 onDialogChange = ::dialogChanged,
+                                onOpenPoints = { returnTab = Tab.Accounts; page = Page.PointsAccount(it) },
+                                onOpenCard = { returnTab = Tab.Accounts; page = Page.CardPage(it) },
+                                onAddCard = { returnTab = Tab.Accounts; page = Page.CardForm(null) },
                             )
                             Tab.Categories -> CategoryScreen(
                                 app, reload, ::say, ::dialogChanged, pendingCategoryAdd,
                             ) { pendingCategoryAdd = null }
-                            Tab.Month -> MonthlyScreen(app, reload, ::say, monthReturn.returning) { returnTab = Tab.Month; page = Page.RecordForm(it) }
+                            Tab.Month -> MonthlyScreen(
+                app, reload, ::say, monthReturn.returning,
+                onOpenRecord = { returnTab = Tab.Month; page = Page.RecordForm(it) },
+                // The edit of a payment row: it returns to the month list of the month in view (the card is not needed to return there).
+                onOpenPayment = { paymentId, month -> returnTab = Tab.Month; page = Page.PaymentForm("", PaymentFormEntry.Edit(paymentId), PaymentFormOrigin.MonthList(month)) },
+            )
                             Tab.Budget -> BudgetScreen(app, reload, ::say)
                         }
                         is Page.StoreList -> StoreListScreen(
                             app, ::say, ::dialogChanged,
                             onBack = { page = Page.Main(Tab.Home); reload++ },
                         )
+                        is Page.Reconciliation -> ReconciliationScreen(
+                            app, reload, ::say, ::dialogChanged,
+                            onBack = { page = Page.Main(Tab.Home); reload++ },
+                        )
+                        is Page.PointsAccount -> PointsAccountScreen(
+                            app, current.accountId, reload, ::say, ::dialogChanged,
+                            onBack = { back(null, false) },
+                            // The account is gone or is not a points account: the list shows the message of the page.
+                            onLeave = { text -> back(text, true) },
+                        )
+                        is Page.CardPage -> CardPageScreen(
+                            app, current.cardId, reload, ::say, ::dialogChanged,
+                            onBack = { back(null, false) },
+                            // The card cannot be read: the account list shows the message of the page.
+                            onLeave = { text -> back(text, true) },
+                            onNavigate = { openFromCardPage(current.cardId, it) },
+                        )
                         is Page.AccountForm -> AccountFormScreen(app, current.editId, ::say, ::back)
+                        is Page.CardForm -> CardFormScreen(
+                            app, current.editId, ::say,
+                            onLeave = { leaveCardForm(current.editId, it) },
+                            // The account form returns to the account list after a save or a cancel; the input of this form is not kept.
+                            onLink = ::openLink,
+                        )
+                        is Page.PaymentForm -> PaymentFormScreen(
+                            app, current.entry, current.origin, ::say,
+                            onLeave = { leavePaymentForm(current.cardId, it) },
+                        )
                         is Page.RecordForm -> TransactionFormScreen(app, current.editId, onDone = ::back, onLink = ::openLink, onMessage = ::say)
                         is Page.RecurringList -> RecurringListScreen(
                             app, reload, ::say, ::dialogChanged,

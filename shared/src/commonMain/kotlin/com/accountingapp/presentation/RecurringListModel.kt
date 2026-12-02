@@ -4,6 +4,7 @@ import com.accountingapp.domain.CalendarDate
 import com.accountingapp.domain.DomainError
 import com.accountingapp.domain.DomainException
 import com.accountingapp.domain.account.AccountService
+import com.accountingapp.domain.card.CardService
 import com.accountingapp.domain.category.CategoryService
 import com.accountingapp.domain.money.Currency
 import com.accountingapp.domain.money.MoneyFormat
@@ -11,6 +12,9 @@ import com.accountingapp.domain.recurring.RecurringPeriod
 import com.accountingapp.domain.recurring.RecurringRule
 import com.accountingapp.domain.recurring.RecurringService
 import com.accountingapp.domain.recurring.RecurringState
+import com.accountingapp.domain.recurring.RecurringStats
+import com.accountingapp.domain.recurring.RecurringStatsEntry
+import com.accountingapp.domain.recurring.RecurringStatsKind
 import com.accountingapp.domain.recurring.RuleBlocker
 import com.accountingapp.domain.transaction.TransactionType
 import kotlin.concurrent.Volatile
@@ -31,16 +35,22 @@ data class RecurringRowItem(
     val typeText: String,
     /**
      * `NT$ 12,000` for TWD, the code and the amount for a foreign currency (`USD 1,234.56`, `JPY 12,000`), and
-     * `NT$ 3,200 → USD 100.00` (amount out → amount in) for a transfer between a TWD account and a foreign account.
+     * `NT$ 3,200 → USD 100.00` (amount out → amount in) for a transfer between a TWD account and a foreign account. A rule
+     * with a card shows its consumption currency.
      */
     val amountText: String,
-    /** The account name; a transfer shows `source → target`. The full text is the tooltip. */
+    /** The account name; a transfer shows `source → target`; a rule with a card adds `（card name）`. The full text is the tooltip. */
     val accountText: String,
     /** The category name, `-` for a transfer. */
     val categoryText: String,
+    /** 每日, 每週, 每月, 每年, or `每 30 天` for the cycle 每 N 天. */
     val periodText: String,
     val startDateText: String,
     val stateText: String,
+    /** The note on one line (line breaks become spaces); `-` when the rule has none. The column cuts a long note with an ellipsis. */
+    val noteText: String,
+    /** The full note, the tooltip of the column; `-` when the rule has none. */
+    val noteTooltip: String,
     /** The reasons why the rule generates no record, one per line; empty when there is none. */
     val reasons: List<String>,
     val actions: List<RecurringAction>,
@@ -69,7 +79,9 @@ data class RecurringDeleteDialog(val ruleId: String, val saving: Boolean, val er
 /**
  * What the list page shows. While [loading], the table area shows a loading indicator. [busy] is the mask over the
  * list during pause, resume, and the reload after an action. [emptyText] is set only after a successful load that
- * found no rule. [message] is shown once, as a success or an error.
+ * found no rule. [message] is shown once, as a success or an error. [stats] holds the totals and the chart figures of the page
+ * (no counted rule gives [RecurringStats.Empty]); it is null while the page loads and after a failed first read, where the totals
+ * and the charts stay blank.
  */
 data class RecurringListState(
     val loading: Boolean,
@@ -78,6 +90,7 @@ data class RecurringListState(
     val emptyText: String?,
     val message: ActionOutcome?,
     val deleteDialog: RecurringDeleteDialog?,
+    val stats: RecurringStats? = null,
 ) {
     /** The page with every mask off and the content unchanged, for an error that the model did not catch. */
     fun stopLoading(): RecurringListState = copy(loading = false, busy = false)
@@ -126,6 +139,8 @@ class RecurringListModel(
     private val categories: CategoryService,
     private val today: () -> CalendarDate,
     private val memory: RecurringListMemory = RecurringListMemory(),
+    /** The cards of the card rules (their names in 帳戶 and 說明). Null: a list of an earlier stage, which shows no card name. */
+    private val cards: CardService? = null,
 ) {
     // Read by the main thread (taps) while the IO thread runs load().
     @Volatile private var pendingLoad = false
@@ -161,7 +176,8 @@ class RecurringListModel(
         val message = pendingMessage
         pendingMessage = null
         state = try {
-            val rows = rules.list().map(::item)
+            val list = rules.list()
+            val rows = list.map(::item)
             RecurringListState(
                 loading = false,
                 busy = false,
@@ -169,6 +185,7 @@ class RecurringListModel(
                 emptyText = EMPTY.takeIf { rows.isEmpty() },
                 message = message,
                 deleteDialog = null,
+                stats = RecurringStats.of(list.mapNotNull(::statsEntry)),
             ).also { memory.content = it.copy(message = null) }
         } catch (e: Exception) {
             rethrowCancellation(e)
@@ -360,20 +377,26 @@ class RecurringListModel(
                 TransactionType.TRANSFER -> "轉帳"
             },
             amountText = amountText(rule),
-            accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" } ?: account,
-            categoryText = rule.categoryId?.let(::categoryName) ?: "-",
+            accountText = rule.toAccountId?.let { "$account → ${accountName(it)}" }
+                ?: rule.cardId?.let { "$account（${cardName(it)}）" }
+                ?: account,
+            categoryText = categoryTextOf(rule),
             periodText = when (rule.period) {
                 RecurringPeriod.DAILY -> "每日"
                 RecurringPeriod.WEEKLY -> "每週"
                 RecurringPeriod.MONTHLY -> "每月"
                 RecurringPeriod.YEARLY -> "每年"
+                RecurringPeriod.EVERY_N_DAYS -> "每 ${rule.intervalDays} 天"
             },
             startDateText = formatDate(rule.startDate),
             stateText = if (paused) "暫停中" else "啟用中",
+            noteText = if (rule.note.isBlank()) NO_NOTE else noteLineOf(rule),
+            noteTooltip = if (rule.note.isBlank()) NO_NOTE else rule.note,
             reasons = rules.blockers(rule).map {
                 when (it) {
                     is RuleBlocker.ArchivedAccount -> "帳戶「${accountName(it.accountId)}」已封存，暫不產生紀錄"
                     is RuleBlocker.DisabledCategory -> "分類「${categoryName(it.categoryId)}」已停用，暫不產生紀錄"
+                    is RuleBlocker.ArchivedCard -> "信用卡「${cardName(it.cardId)}」已封存，暫不產生紀錄"
                 }
             },
             actions = listOf(
@@ -384,23 +407,63 @@ class RecurringListModel(
         )
     }
 
+    /**
+     * The rule as a figure of the totals, or null when it does not count: a paused rule, a rule that cannot generate, and a transfer
+     * rule without a fee. A transfer counts only with its fee, as an expense, in the currency of the source account.
+     */
+    private fun statsEntry(rule: RecurringRule): RecurringStatsEntry? {
+        if (rule.state != RecurringState.ACTIVE || rules.blockers(rule).isNotEmpty()) return null
+        val note = rule.note.takeIf { it.isNotBlank() }?.let { "（${noteLineOf(rule)}）" } ?: ""
+        val (kind, amount, currency, name) = when (rule.type) {
+            TransactionType.INCOME ->
+                StatsFigure(RecurringStatsKind.INCOME, rule.amount, amountCurrencyOf(rule), categoryTextOf(rule))
+            TransactionType.EXPENSE ->
+                StatsFigure(RecurringStatsKind.EXPENSE, rule.amount, amountCurrencyOf(rule), categoryTextOf(rule))
+            TransactionType.TRANSFER -> {
+                if (rule.fee <= 0) return null
+                StatsFigure(RecurringStatsKind.EXPENSE, rule.fee, currencyOf(rule.accountId), FEE_NAME)
+            }
+        }
+        return RecurringStatsEntry(kind, amount, currency, rule.rate, rule.period, rule.intervalDays, name + note)
+    }
+
+    private data class StatsFigure(val kind: RecurringStatsKind, val amount: Long, val currency: Currency, val name: String)
+
     private fun accountName(id: String): String = accounts.get(id)?.name ?: "-"
 
     /** An account that cannot be read counts as TWD, the currency of every rule before stage 3. */
     private fun currencyOf(id: String?): Currency = id?.let { accounts.get(it)?.currency } ?: Currency.TWD
 
-    /** The amount of the rule in the currency of its account; a rule with an amount in shows `amount out → amount in`. */
+    private fun cardName(id: String): String = cards?.get(id)?.name ?: "-"
+
+    /**
+     * The amount of the rule in the currency of its account, or in the consumption currency of a rule with a card; a rule with
+     * an amount in shows `amount out → amount in`.
+     */
     private fun amountText(rule: RecurringRule): String {
-        val out = MoneyFormat.format(rule.amount, currencyOf(rule.accountId))
+        val out = MoneyFormat.format(rule.amount, amountCurrencyOf(rule))
         val amountIn = rule.amountIn ?: return out
         return "$out → ${MoneyFormat.format(amountIn, currencyOf(rule.toAccountId))}"
     }
 
     private fun categoryName(id: String): String = categories.get(id)?.name ?: "-"
 
+    /** The category of the rule as the page shows it; `-` when the rule has none. */
+    private fun categoryTextOf(rule: RecurringRule): String = rule.categoryId?.let(::categoryName) ?: "-"
+
+    /** The note of the rule on one line: each line break is a space. */
+    private fun noteLineOf(rule: RecurringRule): String = rule.note.replace(LINE_BREAK, " ")
+
+    /** The currency of `rule.amount`: the consumption currency of a rule with a card, else the currency of its account. */
+    private fun amountCurrencyOf(rule: RecurringRule): Currency =
+        if (rule.cardId != null) rule.consumptionCurrency else currencyOf(rule.accountId)
+
     companion object {
         const val QUERY_FAILURE = "查詢失敗，請重新操作。"
         private const val DELETE_FAILURE = "刪除失敗，請重新操作。"
         private const val EMPTY = "尚無週期紀錄"
+        private const val NO_NOTE = "-"
+        private const val FEE_NAME = "手續費"
+        private val LINE_BREAK = Regex("\\r\\n|\\r|\\n")
     }
 }

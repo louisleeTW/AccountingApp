@@ -1,0 +1,17 @@
+-- Stage 4: the payment method of a record and the payments of a card. Every account, category, record, line item,
+-- store, budget, points record, card and recurring rule of an installed stage-3 or earlier stage-4 database keeps its
+-- rows. A record that exists has no card (card_id NULL: 帳戶扣款, in TWD, no credited amount) and the new table starts empty.
+ALTER TABLE record ADD COLUMN card_id TEXT;
+ALTER TABLE record ADD COLUMN consumption_currency TEXT;
+ALTER TABLE record ADD COLUMN twd_amount INTEGER;
+
+CREATE TABLE card_payment (
+    id TEXT NOT NULL PRIMARY KEY,
+    card_id TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    note TEXT NOT NULL,
+    created_order INTEGER NOT NULL,
+    saved_at INTEGER NOT NULL
+);
