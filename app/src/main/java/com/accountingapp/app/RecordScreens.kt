@@ -9,6 +9,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.layout
 import kotlin.math.ceil
+import com.accountingapp.app.theme.tealFinanceNameMinWidthPx
 import com.accountingapp.app.theme.TEAL_FINANCE_FULL_LINE_HEIGHT_STYLE
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_AMOUNT_GAP
 import com.accountingapp.app.theme.TEAL_FINANCE_MONTH_AMOUNT_LINE
@@ -1009,12 +1010,16 @@ private fun HomeFigure(label: String, amountText: String, modifier: Modifier = M
  * The line 信用卡未繳 of an account with an active card stands in the left column under the type, and the balance is centred on the block of
  * name, type and line (node 244:32). The balance column keeps its width first; when the line does not fit in the rest of the width (narrow
  * phone with a larger font, a long amount), it takes its own row under the name row, from the left edge, over the whole width of the card.
+ * When the balance leaves less than [TEAL_FINANCE_NAME_MIN_CHARACTERS] characters for the name (a large font with a long balance), the balance takes its
+ * own row under the name and the type, at the right edge; a balance that is wider than the card (a points balance of nine digits with a
+ * unit of five characters) then takes a second line and is not cut.
  */
 @Composable
 private fun HomeAccountCard(account: HomeAccount) {
     val infoLines = homeInfoLines(account)
     val secondary = tealFinanceSecondaryTextColor(MaterialTheme.colorScheme)
     val balanceLines = homeBalanceLines(account)
+    val nameStyle = MaterialTheme.typography.titleSmall
     Layout(
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1022,7 +1027,7 @@ private fun HomeAccountCard(account: HomeAccount) {
                 Text(infoLines.first(), style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(balanceLines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                Text(balanceLines.first(), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 balanceLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1) }
             }
             infoLines.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
@@ -1034,8 +1039,21 @@ private fun HomeAccountCard(account: HomeAccount) {
         val width = constraints.maxWidth
         val balance = measurables[1].measure(Constraints(maxWidth = width))
         val leftMax = (width - balance.width - gap).coerceAtLeast(0)
-        val left = measurables[0].measure(Constraints(maxWidth = leftMax))
         val cardLine = measurables.getOrNull(2)
+        val leftNeeds = measurables[0].maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(tealFinanceNameMinWidthPx(nameStyle))
+        if (leftMax < leftNeeds) {
+            // No room for the name beside the balance: the name and the type take the whole width, the balance its own row under them.
+            val left = measurables[0].measure(Constraints(maxWidth = width))
+            val line = cardLine?.measure(Constraints(maxWidth = width))
+            val balanceTop = left.height + lineGap
+            val lineTop = balanceTop + balance.height + lineGap
+            return@Layout layout(width, if (line == null) balanceTop + balance.height else lineTop + line.height) {
+                left.placeRelative(0, 0)
+                balance.placeRelative(width - balance.width, balanceTop)
+                line?.placeRelative(0, lineTop)
+            }
+        }
+        val left = measurables[0].measure(Constraints(maxWidth = leftMax))
         when {
             cardLine == null -> {
                 val rowHeight = maxOf(left.height, balance.height)

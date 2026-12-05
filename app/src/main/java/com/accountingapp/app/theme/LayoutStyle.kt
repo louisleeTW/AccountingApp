@@ -14,9 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.ceil
 
 // Layout values of the account list, the account form, its dialogs and the home page (QA round 4, part E1). Every value is
 // taken from the frame node named in its comment, in dp, and the screens use these constants.
@@ -24,6 +26,14 @@ import androidx.compose.ui.window.DialogProperties
 // Text boxes. A Compose `Text` is as high as the glyphs of its line (about 1.17 x the size for Latin text, 1.45 x for CJK text),
 // not as high as its line height, so a part that the frame places by line boxes (name 24, balance 27, label 18 ...) moves with
 // the text. [lineBox] and [exactLineBox] give such a text the height of its frame line box and centre it in it.
+
+/**
+ * The least width, in pixels, that a name of the text [style] keeps beside an amount: [TEAL_FINANCE_NAME_MIN_CHARACTERS] characters of the
+ * font. With less room, the row puts the amount under the name (the card row of the account list, the account card of the home page).
+ */
+fun Density.tealFinanceNameMinWidthPx(style: TextStyle): Int = ceil(style.fontSize.toPx() * TEAL_FINANCE_NAME_MIN_CHARACTERS).toInt()
+
+const val TEAL_FINANCE_NAME_MIN_CHARACTERS: Int = 3
 
 /** At least [minHeight] high (the line box of the frame); a taller text, for example at a larger font size, makes it taller. */
 fun Modifier.lineBox(minHeight: Dp): Modifier = this.heightIn(min = minHeight).wrapContentHeight(Alignment.CenterVertically)
