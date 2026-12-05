@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.accountingapp.app.theme.tealFinanceNameMinWidthPx
 import com.accountingapp.app.theme.DialogKind
 import com.accountingapp.app.theme.DrawnControlSizes
 import com.accountingapp.app.theme.LayerKind
@@ -698,7 +699,12 @@ internal fun CardSubRow(row: AccountCardRow, onOpen: () -> Unit) {
                 }
             },
             amount = {
-                Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_ITEM_GAP), verticalAlignment = Alignment.CenterVertically) {
+                // The label and the amount on one line; when the card is too narrow for both (a large amount with a large system font),
+                // the amount goes under the label, so it always shows whole.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_ITEM_GAP, Alignment.End),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(content.unpaidLabel, Modifier.lineBox(TEAL_FINANCE_CARD_ROW_LABEL_LINE), style = MaterialTheme.typography.bodyMedium, color = secondary, maxLines = 1, softWrap = false)
                     Text(
                         content.unpaidText,
@@ -720,7 +726,9 @@ internal fun CardSubRow(row: AccountCardRow, onOpen: () -> Unit) {
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 content.billing.forEach { line ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_BILLING_GAP), verticalAlignment = Alignment.CenterVertically) {
+                    // A label and its amount on one line; an amount that has no room beside its label (the largest amount with the largest
+                    // system font) goes under it, so it always shows whole.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(TEAL_FINANCE_CARD_ROW_BILLING_GAP), itemVerticalAlignment = Alignment.CenterVertically) {
                         Text(line.label, Modifier.lineBox(TEAL_FINANCE_CARD_ROW_BILLING_LINE), style = MaterialTheme.typography.bodySmall, color = secondary, maxLines = 1, softWrap = false)
                         Text(
                             line.value,
@@ -743,11 +751,13 @@ internal fun CardSubRow(row: AccountCardRow, onOpen: () -> Unit) {
  */
 @Composable
 private fun NameAndAmount(name: @Composable () -> Unit, amount: @Composable () -> Unit) {
+    val nameStyle = MaterialTheme.typography.titleSmall
     Layout(content = { name(); amount() }, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
         val gap = TEAL_FINANCE_CARD_ROW_ITEM_GAP.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val amount = measurables[1].measure(loose)
-        val nameNeeds = measurables[0].minIntrinsicWidth(Constraints.Infinity).coerceAtMost(CARD_ROW_NAME_MIN_WIDTH.roundToPx())
+        // The width of the whole name, up to the least width: a short name shows whole beside the amount or goes above it.
+        val nameNeeds = measurables[0].maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(tealFinanceNameMinWidthPx(nameStyle))
         val beside = constraints.maxWidth - amount.width - gap >= nameNeeds
         val name = measurables[0].measure(loose.copy(maxWidth = if (beside) constraints.maxWidth - amount.width - gap else constraints.maxWidth))
         val height = if (beside) maxOf(name.height, amount.height) else name.height + amount.height
@@ -757,6 +767,3 @@ private fun NameAndAmount(name: @Composable () -> Unit, amount: @Composable () -
         }
     }
 }
-
-/** The least width that the name of a card row keeps beside the amount; a name that has less goes above the amount. */
-private val CARD_ROW_NAME_MIN_WIDTH = 96.dp
