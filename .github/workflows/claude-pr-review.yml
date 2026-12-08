@@ -1,0 +1,49 @@
+name: Claude PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: claude-pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    # fork 來的 PR 拿不到 secret，只審查本倉庫分支開的 PR
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Claude review
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            你是這個記帳 APP 專案的程式碼審查員，請用繁體中文審查這個 Pull Request。
+            重點檢查：
+            1. 邏輯錯誤與邊界情況（特別是金額計算、小數精度、時區與日期處理）
+            2. 安全問題（密鑰外洩、輸入驗證、資料儲存）
+            3. 效能與可維護性
+            4. 缺少的測試
+
+            請先用 gh pr diff 與 gh pr view 讀取變更內容。
+            針對具體的程式行用行內留言回報問題；
+            最後用 gh pr comment 留一則總結，列出整體評價與最重要的 3 個建議。
+            若沒有明顯問題，簡短說明即可，不要為了留言而硬挑毛病。
+          claude_args: |
+            --model claude-sonnet-5-5
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
