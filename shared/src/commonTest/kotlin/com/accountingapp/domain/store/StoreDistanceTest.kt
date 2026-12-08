@@ -77,7 +77,8 @@ class StoreDistanceTest {
         pairs.forEach { (from, to) ->
             val meters = Distance.meters(from, to)
 
-            assertEquals(20_015_086.80, meters, 0.01, "$from to $to")
+            // Near opposite points one rounding step of `a` moves the result by about 0.13 m, and CPUs round differently.
+            assertEquals(20_015_086.80, meters, 0.5, "$from to $to")
             assertEquals("20015.1 km", Distance.text(meters), "$from to $to")
         }
     }
