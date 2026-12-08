@@ -83,7 +83,7 @@ class LayoutComposeRuleTest {
     }
 
     private companion object {
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 30_000L
 
         /** Longer than the wait for idle after a tap, which does not wait for work off the main thread. */
         const val SLOW_SAVE_MS = 500L

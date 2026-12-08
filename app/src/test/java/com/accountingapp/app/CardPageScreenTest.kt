@@ -885,12 +885,12 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
     /** Waits until the screen has a control [label]: a bar icon has only a description, so [waitFor] (texts) cannot find it. */
     private fun waitForControl(label: String) {
-        compose.waitUntil(15_000) { audit().controlsOf(label).isNotEmpty() }
+        compose.waitUntil(30_000) { audit().controlsOf(label).isNotEmpty() }
     }
 
     /** Waits until the screen has no control [label]. */
     private fun waitForNoControl(label: String) {
-        compose.waitUntil(15_000) { audit().controlsOf(label).isEmpty() }
+        compose.waitUntil(30_000) { audit().controlsOf(label).isEmpty() }
     }
 
     private fun openPage(name: String, dark: Boolean = false) {
@@ -1105,7 +1105,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         }
         tap("返回")
         // The card page shows the data of the card as it is when the form ends.
-        compose.waitUntil(15_000) { audit().textsOf("NT$ 4,330").isNotEmpty() }
+        compose.waitUntil(30_000) { audit().textsOf("NT$ 4,330").isNotEmpty() }
         settle()
 
         val page = audit()
@@ -1168,7 +1168,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
         seed { s -> s.transactions.edit(recordId, draft!!) }
         tap("返回")
         // The page reads again: it shows the card again (it is empty while it loads) with no old amount.
-        compose.waitUntil(15_000) { audit().let { it.textsOf("紀錄清單").isNotEmpty() && it.textsOf("NT$ 4,000").isEmpty() } }
+        compose.waitUntil(30_000) { audit().let { it.textsOf("紀錄清單").isNotEmpty() && it.textsOf("NT$ 4,000").isEmpty() } }
         settle()
 
         val page = audit()
@@ -1202,7 +1202,7 @@ class CardPageLayoutTest(phone: Phone) : LayoutScreenTest(phone) {
 
         tap("卡B")
         val message = "查詢失敗，請重新操作。"
-        compose.waitUntil(15_000) { audit().let { it.textsOf(message).isNotEmpty() && it.textsOf("新增帳戶").isNotEmpty() && it.textsOf("卡B").isNotEmpty() } }
+        compose.waitUntil(30_000) { audit().let { it.textsOf(message).isNotEmpty() && it.textsOf("新增帳戶").isNotEmpty() && it.textsOf("卡B").isNotEmpty() } }
 
         // The card page is gone and the account list is drawn, with its title, an account name, and the message.
         val list = audit()

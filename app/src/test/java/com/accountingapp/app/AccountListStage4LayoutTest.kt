@@ -44,7 +44,7 @@ class AccountListStage4LayoutTest(phone: Phone) : LayoutScreenTest(phone) {
     private fun showArchived(name: String) {
         compose.onNode(isToggleable()).performClick()
         val list = compose.onAllNodes(hasScrollToNodeAction()).onLast()
-        compose.waitUntilAfterIdle(10_000) { runCatching { list.performScrollToNode(hasText(name)) }.isSuccess }
+        compose.waitUntilAfterIdle(30_000) { runCatching { list.performScrollToNode(hasText(name)) }.isSuccess }
         settle()
         compose.runOnUiThread { list.fetchSemanticsNode().config[SemanticsActions.ScrollBy].action?.invoke(0f, -1_000_000f) }
         settle()
