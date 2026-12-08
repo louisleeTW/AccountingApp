@@ -28,7 +28,7 @@ jobs:
           cache: gradle
 
       - name: Unit tests
-        run: ./gradlew --no-daemon :shared:jvmTest :app:testDebugUnitTest
+        run: ./gradlew --no-daemon --continue :shared:jvmTest :app:testDebugUnitTest
 
       - name: Upload test reports
         if: failure()
