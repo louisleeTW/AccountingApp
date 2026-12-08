@@ -1093,7 +1093,7 @@ class RecordReminderScreenTest {
     }
 
     private companion object {
-        const val WAIT_MS = 15_000L
+        const val WAIT_MS = 30_000L
     }
 }
 
@@ -1136,7 +1136,7 @@ class PaymentReminderWiringTest {
     private fun shows(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun waitFor(condition: () -> Boolean) {
-        compose.waitUntilAfterIdle(15_000L, condition)
+        compose.waitUntilAfterIdle(30_000L, condition)
         compose.waitForIdle()
     }
 

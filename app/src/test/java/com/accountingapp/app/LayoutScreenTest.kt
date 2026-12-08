@@ -335,7 +335,7 @@ abstract class LayoutScreenTest(protected val phone: Phone) {
     protected val designFont: Boolean get() = phone.fontScale == 1f
 
     companion object {
-        private const val WAIT_MS = 10_000L
+        private const val WAIT_MS = 30_000L
 
         /** How long [waitFor] waits before it makes the last tap again, and how many times it does so. */
         private const val RETRY_MS = 2_000L

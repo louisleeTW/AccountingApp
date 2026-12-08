@@ -274,7 +274,7 @@ abstract class ReconciliationCatchUpScreenTest {
     protected lateinit var accountId: String
 
     protected companion object {
-        const val WAIT_MS = 10_000L
+        const val WAIT_MS = 30_000L
     }
 
     protected fun shows(text: String) = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

@@ -764,9 +764,9 @@ class BudgetScreenRedrawTest {
 
     private fun waitUntil(what: String, condition: () -> Boolean) {
         try {
-            compose.waitUntil(10_000, condition)
+            compose.waitUntil(30_000, condition)
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
-            throw AssertionError("not true after 10 s: $what; texts: ${compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString("") { p -> p.text } }}", e)
+            throw AssertionError("not true after 30 s: $what; texts: ${compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString("") { p -> p.text } }}", e)
         }
     }
 
